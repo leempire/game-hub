@@ -54,7 +54,9 @@ def messages_for(view):
 
 
 async def decide(view, user_id, operation_id, is_current=lambda: True):
-    result = await ai_service.call_json(messages_for(view), user_id, operation_id, is_current)
+    result = await ai_service.call_json(
+        messages_for(view), user_id, operation_id, is_current,
+        parallel=view.get('phase') in ('vote', 'runoff'), max_tokens=4096)
     if result is None:
         return None
     field = 'text' if view.get('can_clue') else 'target_id'

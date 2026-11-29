@@ -315,7 +315,7 @@ def test_add_paid_bot_low_credit_message(account):
 
 def test_undercover_agent_private_plan_never_becomes_public(monkeypatch):
     captured=[]
-    async def call(messages,*args):
+    async def call(messages,*args,**kwargs):
         captured.append(json.loads(messages[1]['content']))
         return {'plan':{'camp':'undercover','civilian_word':'雨伞'},'text':'下雨出门会带上','secret':'hidden'}
     monkeypatch.setattr(ai_service,'call_json',call)
@@ -325,3 +325,125 @@ def test_undercover_agent_private_plan_never_becomes_public(monkeypatch):
     assert result=={'text':'下雨出门会带上'}
     assert 'roles' not in captured[0] and 'words' not in captured[0]
     assert 'private_word' not in captured[0]['clues'][0]
+
+
+@pytest.mark.parametrize('phase', ['vote', 'runoff'])
+def test_votes_really_overlap_and_one_failure_does_not_block_peers(account, monkeypatch, phase):
+    room = _room()
+    gs = rm.start_game(room['code'], 1)
+    gs.update(phase=phase, votes={}, vote_targets=list(gs['alive']))
+    updates, errors, entered = [], [], []
+    _mock_provider(monkeypatch, lambda payload: json.dumps({
+        'target_id': json.loads(payload['messages'][1]['content'])['candidate_ids'][0]}))
+    fake_post = httpx.AsyncClient.post
+
+    async def scenario():
+        all_entered = asyncio.Event()
+        async def barrier(self, url, **kwargs):
+            view = json.loads(kwargs['json']['messages'][1]['content'])
+            entered.append(view)
+            if len(entered) == 3:
+                all_entered.set()
+            await asyncio.wait_for(all_entered.wait(), 2)
+            if view['your_id'] == room['players'][1]['id']:
+                raise httpx.ReadTimeout('private provider detail must not be logged')
+            return await fake_post(self, url, **kwargs)
+        monkeypatch.setattr(httpx.AsyncClient, 'post', barrier)
+        await undercover_bots._run(room, updates.append, lambda uid, msg: errors.append(msg))
+    _run_async(scenario())
+    assert len(entered) == 3
+    assert len(gs['votes']) == 2
+    assert len(errors) == 1
+    assert len(updates) == 2
+    assert len(gs['_ai_attempted']) == 3
+    assert all(view['your_vote'] is None for view in entered)
+    assert all(not {'roles', 'votes', 'word_pair'} & view.keys() for view in entered)
+
+
+def test_parallel_gateway_limits_and_charges_every_inflight_call(account, monkeypatch):
+    # At zero, concurrently admitted requests are allowed; every actual usage is
+    # charged even when another response has since made the balance negative.
+    _mock_provider(monkeypatch)
+    fake_post = httpx.AsyncClient.post
+    entered = []
+    async def scenario():
+        full, release = asyncio.Event(), asyncio.Event()
+        async def delayed(self, url, **kwargs):
+            entered.append(True)
+            if len(entered) == ai_service.MAX_PARALLEL_CALLS:
+                full.set()
+            await release.wait()
+            return await fake_post(self, url, **kwargs)
+        monkeypatch.setattr(httpx.AsyncClient, 'post', delayed)
+        tasks = [asyncio.create_task(ai_service.call_json([], 1, f'parallel-{i}', parallel=True))
+                 for i in range(ai_service.MAX_PARALLEL_CALLS + 1)]
+        await asyncio.wait_for(full.wait(), 2)
+        assert len(entered) == ai_service.MAX_PARALLEL_CALLS
+        release.set()
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        assert sum(isinstance(r, ValueError) for r in results) == 1
+    _run_async(scenario())
+    assert ai_credits.balance_units(1) == -ai_service.MAX_PARALLEL_CALLS * (50 + 50*50 + 10*200)
+
+
+def test_truncated_output_is_billed_and_diagnosed_without_content(account, monkeypatch):
+    _mock_provider(monkeypatch)
+    fake_post = httpx.AsyncClient.post
+    async def truncated(self, url, **kwargs):
+        response = await fake_post(self, url, **kwargs)
+        result = response.json()
+        result['choices'][0].update(finish_reason='length')
+        result['choices'][0]['message']['content'] = None
+        return httpx.Response(200, request=response.request, json=result)
+    monkeypatch.setattr(httpx.AsyncClient, 'post', truncated)
+    with pytest.raises(ai_service.AIResponseError, match='^output_truncated$'):
+        _run_async(undercover_agent.decide({'can_clue': True}, 1, 'truncated'))
+    assert ai_credits.balance_units(1) < 0
+
+
+def test_undercover_output_budget_and_vote_parallel_option(account, monkeypatch):
+    payloads = _mock_provider(monkeypatch, '{"target_id":2}')
+    _run_async(undercover_agent.decide({'phase': 'vote'}, 1, 'budget'))
+    assert payloads[0][1]['max_tokens'] == 4096
+
+
+@pytest.mark.parametrize('invalidate', ['phase', 'offline', 'shutdown'])
+def test_parallel_votes_settle_after_invalidation(account, monkeypatch, invalidate):
+    room = _room()
+    gs = rm.start_game(room['code'], 1)
+    gs.update(phase='vote', votes={}, vote_targets=list(gs['alive']))
+    _mock_provider(monkeypatch, '{"target_id":1}')
+    fake_post = httpx.AsyncClient.post
+    updates, entered = [], []
+
+    async def scenario():
+        ready, release = asyncio.Event(), asyncio.Event()
+        async def delayed(self, url, **kwargs):
+            entered.append(True)
+            if len(entered) == 3:
+                ready.set()
+            await release.wait()
+            return await fake_post(self, url, **kwargs)
+        monkeypatch.setattr(httpx.AsyncClient, 'post', delayed)
+        undercover_bots.schedule(room, updates.append, lambda uid, msg: None)
+        await asyncio.wait_for(ready.wait(), 2)
+        worker = undercover_bots._tasks[room['code']]
+        if invalidate == 'phase':
+            # Keep the human as next speaker so no new AI action starts.
+            gs.update(phase='clue', phase_id=gs['phase_id'] + 1, pending_speakers=[1])
+        elif invalidate == 'offline':
+            room['players'][0]['connected'] = False
+        else:
+            stopping = asyncio.create_task(undercover_bots.shutdown())
+            await asyncio.sleep(0)
+        release.set()
+        await worker
+        if invalidate == 'shutdown':
+            await stopping
+        assert not undercover_bots._tasks
+    _run_async(scenario())
+    # Graceful shutdown retains valid in-flight actions before saving rooms;
+    # a changed phase or all humans offline makes the answers stale.
+    assert len(gs['votes']) == (3 if invalidate == 'shutdown' else 0)
+    assert len(updates) == (3 if invalidate == 'shutdown' else 0)
+    assert ai_credits.balance_units(1) == 100 * ai_credits.UNITS - 3 * (50 + 50*50 + 10*200)

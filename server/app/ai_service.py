@@ -1,7 +1,8 @@
 """Shared paid AI gateway. All games use this entry for JSON model calls.
 
-Owner locks span games and rooms. One logical operation gets at most one request;
-usage is settled even if the answer is invalid or the game has moved on.
+Owner limits span games and rooms. Votes may opt into bounded concurrency.
+One logical operation gets at most one request; usage is settled even if the
+answer is invalid or the game has moved on.
 """
 
 import asyncio
@@ -20,6 +21,12 @@ REASONING_EFFORT = 'low'
 PAID_BOT_GAMES = frozenset({'undercover'})
 ALWAYS_AI_GAMES = frozenset({'turtle_soup'})
 _HOST_LOCKS = WeakValueDictionary()
+_HOST_SLOTS = WeakValueDictionary()
+MAX_PARALLEL_CALLS = 7
+
+
+class AIResponseError(ValueError):
+    """Safe diagnostic code; never contains provider content or private words."""
 
 
 def uses_paid_ai(room):
@@ -56,9 +63,26 @@ def _host_lock(user_id):
     return lock
 
 
-async def call_json(messages, user_id, operation_id, is_current=lambda: True):
-    """Never retry a potentially billable request. Charge even if the phase expired."""
+def _host_slots(user_id):
+    key = (asyncio.get_running_loop(), user_id)
+    slots = _HOST_SLOTS.get(key)
+    if slots is None:
+        slots = asyncio.Semaphore(MAX_PARALLEL_CALLS)
+        _HOST_SLOTS[key] = slots
+    return slots
+
+
+async def call_json(messages, user_id, operation_id, is_current=lambda: True,
+                    *, parallel=False, max_tokens=1024):
+    if parallel:
+        return await _call_json(messages, user_id, operation_id, is_current, max_tokens)
     async with _host_lock(user_id):
+        return await _call_json(messages, user_id, operation_id, is_current, max_tokens)
+
+
+async def _call_json(messages, user_id, operation_id, is_current, max_tokens):
+    """Never retry a potentially billable request. Charge even if the phase expired."""
+    async with _host_slots(user_id):
         if not is_current():
             return None
         key = os.environ.get('ARK_AGENT_API_KEY')
@@ -67,7 +91,7 @@ async def call_json(messages, user_id, operation_id, is_current=lambda: True):
         if not ai_credits.begin_call(operation_id, user_id, MODEL):
             return None
         payload = {
-            'model': MODEL, 'reasoning_effort': REASONING_EFFORT, 'max_tokens': 1024,
+            'model': MODEL, 'reasoning_effort': REASONING_EFFORT, 'max_tokens': max_tokens,
             'messages': messages,
             'response_format': {'type': 'json_object'}, 'stream': False,
         }
@@ -82,7 +106,18 @@ async def call_json(messages, user_id, operation_id, is_current=lambda: True):
         except (httpx.HTTPError, ValueError, KeyError, TypeError, asyncio.CancelledError):
             ai_credits.mark_unknown(operation_id)
             raise
-        action = json.loads(result['choices'][0]['message']['content'])
+        choice = result['choices'][0]
+        if choice.get('finish_reason') == 'length':
+            raise AIResponseError('output_truncated')
+        if choice.get('finish_reason') == 'content_filter':
+            raise AIResponseError('content_filtered')
+        content = choice['message']['content']
+        if not content:
+            raise AIResponseError('empty_content')
+        try:
+            action = json.loads(content)
+        except (ValueError, TypeError) as exc:
+            raise AIResponseError('invalid_json') from exc
         if not isinstance(action, dict):
-            raise ValueError('AI 返回的操作格式无效')
+            raise AIResponseError('invalid_action_object')
         return action
