@@ -478,7 +478,7 @@ async def _handle_start(code: str, user_id: int):
                 and all(p["ready"] for p in room["players"] if p["id"] != user_id)):
             players = [p["id"] for p in room["players"]]
             round_number = room.get("round", 0)
-            prepared = await asyncio.to_thread(rm.spider.create_game)
+            prepared = await asyncio.to_thread(rm.prepare_spider_game, room)
             if rm.get_room(code) is not room or players != [p["id"] for p in room["players"]]:
                 await _send_error(code, user_id, "房间人数已变化，请重新开始")
                 return
@@ -500,11 +500,15 @@ async def _handle_start(code: str, user_id: int):
             await _send_ws(ws, {"type": "error", "message": "无法开始游戏"})
         return
     if room["game"] == "spider":
+        challenge = rm.challenge_info(room)
         for pid, board in gs["boards"].items():
             if rm.get_room(code) is not room or room["game_state"] is not gs or room["status"] != "playing":
                 return
+            view = rm.spider.game_to_sync(board)
+            if challenge is not None:
+                view["challenge"] = challenge
             await _send_to(code, pid, {"type": "game_start", "room": rm.room_to_dict(room),
-                                      "game": rm.spider.game_to_sync(board)})
+                                      "game": view})
         return
     if room["game"] == "minesweeper":
         players_info = rm._get_players_info(room)
@@ -548,7 +552,10 @@ async def _handle_start(code: str, user_id: int):
         _send_concentration_update(room, kind="game_start")
         return
     if room["game"] == "fish":
-        _stasis_send_all(code, {"type": "game_start", "game": fish.snapshot(gs)})
+        view = fish.snapshot(gs)
+        if challenge := rm.challenge_info(room):
+            view["challenge"] = challenge
+        _stasis_send_all(code, {"type": "game_start", "game": view})
         return
     if room["game"] == "abyss":
         _stasis_send_all(code, {"type": "game_start", "game": abyss.snapshot(gs)})

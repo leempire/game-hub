@@ -2,10 +2,12 @@
 
 import json
 
-from app.competition_rules import rule_scope
+from app.competition_rules import RANKED_COMPLETION_GAMES, rule_scope
+from app.game.concentration import CARD_COUNTS
 
 
 _COLUMNS = {"rules_key": "TEXT", "rules_label": "TEXT", "competition_indexed": "INTEGER NOT NULL DEFAULT 0"}
+_ROSTER_SCOPE_GAMES = ("concentration", "turtle_soup", "undercover")
 
 
 def create_schema(conn):
@@ -17,9 +19,13 @@ def create_schema(conn):
                     ON game_records(game, rules_key, practice, has_bots, ended_at, id)""")
     # Legacy scores with unknown rule settings remain in personal history, but
     # cannot silently enter a public board that claims a known standard scope.
-    rows = conn.execute("""SELECT id, game, room_code, players_json, results_json, snapshot_json
-                         FROM game_records WHERE competition_indexed = 0""").fetchall()
+    reindex_games = (*_ROSTER_SCOPE_GAMES, *RANKED_COMPLETION_GAMES)
+    placeholders = ", ".join("?" for _ in reindex_games)
+    rows = conn.execute(f"""SELECT id, game, players_json, snapshot_json, competition_indexed
+                          FROM game_records WHERE competition_indexed = 0
+                          OR (competition_indexed = 1 AND game IN ({placeholders}))""", reindex_games).fetchall()
     for row in rows:
+        game = row["game"]
         try:
             players = json.loads(row["players_json"])
             snap = json.loads(row["snapshot_json"])
@@ -27,14 +33,14 @@ def create_schema(conn):
             players, snap = [], {}
         if not isinstance(players, list) or not isinstance(snap, dict):
             players, snap = [], {}
-        # These legacy games had fixed rules; use actual dimensions to verify.
-        room = _legacy_room(row["game"], players, snap)
+        room = _legacy_room(game, players, snap)
         if room is not None:
             key, label = rule_scope(room)
             conn.execute("UPDATE game_records SET rules_key = ?, rules_label = ? WHERE id = ?",
                          (key, label, row["id"]))
-        _enrich_legacy_completion(conn, row["id"], row["game"], snap)
-        conn.execute("UPDATE game_records SET competition_indexed = 1 WHERE id = ?", (row["id"],))
+        if row["competition_indexed"] == 0 or game in RANKED_COMPLETION_GAMES:
+            _enrich_snapshot_completion(conn, row["id"], game, snap)
+        conn.execute("UPDATE game_records SET competition_indexed = 2 WHERE id = ?", (row["id"],))
 
 
 def _legacy_room(game, players, snapshot):
@@ -50,10 +56,17 @@ def _legacy_room(game, players, snapshot):
         return {"game": game, "players": players}
     if game in ("xiangqi", "uttt") and snapshot.get("game") == game:
         return {"game": game, "players": players}
+    if game in _ROSTER_SCOPE_GAMES and snapshot.get("game") == game:
+        if game == "concentration":
+            cards = snapshot.get("card_count")
+            if cards not in CARD_COUNTS:
+                return None
+            return {"game": game, "players": players, "concentration_cards": cards}
+        return {"game": game, "players": players}
     return None
 
 
-def _enrich_legacy_completion(conn, record_id, game, snapshot):
+def _enrich_snapshot_completion(conn, record_id, game, snapshot):
     rows = conn.execute("SELECT user_id, metrics_json FROM game_participants WHERE record_id = ?",
                         (record_id,)).fetchall()
     ranking = snapshot.get("ranking") or []
@@ -61,24 +74,34 @@ def _enrich_legacy_completion(conn, record_id, game, snapshot):
         metrics = json.loads(row["metrics_json"])
         completed = game == "minesweeper" and snapshot.get("reason") == "cleared"
         for entry in ranking:
-            if isinstance(entry, dict) and entry.get("user_id", entry.get("uid")) == row["user_id"]:
+            if isinstance(entry, dict) and entry.get("user_id", entry.get("uid", entry.get("id"))) == row["user_id"]:
                 reason = entry.get("finish_reason")
-                metrics["finish_reason"] = reason
+                if reason is not None:
+                    metrics["finish_reason"] = reason
                 if game == "2048":
                     completed = reason in ("reach_2048", "stuck")
                 elif game == "tetris":
                     completed = reason == "top_out"
+                elif game == "fish":
+                    rank = entry.get("rank")
+                    completed = snapshot.get("reason") in ("time", "no_survivors") and type(rank) is int and rank > 0
+                elif game == "stasis":
+                    completed = snapshot.get("winner") == "players" and entry.get("surrendered") is False
+                break
         metrics["completed"] = bool(completed)
         conn.execute("UPDATE game_participants SET metrics_json = ? WHERE record_id = ? AND user_id = ?",
                      (json.dumps(metrics, ensure_ascii=False), record_id, row["user_id"]))
 
 
-def enrich_record(conn, record_id: int, room: dict):
+def enrich_record(conn, record_id: int, room: dict, players: list[dict], snapshot: dict):
     """Called inside save_game_record's transaction after participant insertion."""
-    key, label = rule_scope(room)
-    conn.execute("""UPDATE game_records SET rules_key = ?, rules_label = ?, competition_indexed = 1
+    key, label = rule_scope({**room, "players": players})
+    conn.execute("""UPDATE game_records SET rules_key = ?, rules_label = ?, competition_indexed = 2
                     WHERE id = ?""", (key, label, record_id))
     gs, game = room["game_state"], room["game"]
+    if game in RANKED_COMPLETION_GAMES:
+        _enrich_snapshot_completion(conn, record_id, game, snapshot)
+        return
     for seat, player in enumerate(room["players"]):
         uid = player["id"]
         row = conn.execute("""SELECT metrics_json FROM game_participants
@@ -95,6 +118,11 @@ def enrich_record(conn, record_id: int, room: dict):
         elif game == "tetris":
             metrics["completed"] = reason == "top_out"
             metrics["start_level"] = gs.get("start_level", 1)
+        elif game == "spider" and room.get("challenge_date"):
+            board = gs["boards"].get(uid, {})
+            metrics["completed"] = board.get("reason") == "completed"
+            if metrics["completed"]:
+                metrics["move_count"] = board["move_count"]
         if reason is not None:
             metrics["finish_reason"] = reason
         conn.execute("UPDATE game_participants SET metrics_json = ? WHERE record_id = ? AND user_id = ?",

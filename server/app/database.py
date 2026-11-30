@@ -259,7 +259,7 @@ def save_game_record(room: dict):
             )
             conn.execute("""UPDATE game_records SET has_bots = ?, participants_indexed = 1
                             WHERE id = ?""", (int(has_bots), cursor.lastrowid))
-            competition_records.enrich_record(conn, cursor.lastrowid, room)
+            competition_records.enrich_record(conn, cursor.lastrowid, room, players, snapshot)
         conn.commit()
     finally:
         conn.close()

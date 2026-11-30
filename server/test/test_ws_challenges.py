@@ -6,6 +6,7 @@ from copy import deepcopy
 import pytest
 
 from app import database, daily_challenges, persistence, room_manager as rm, security, ws as ws_module
+from app.game import fish
 from app.game.game2048 import move_with_trace
 from app.competition_rules import challenge_seed
 
@@ -17,13 +18,14 @@ def client(ws_client, monkeypatch, tmp_path):
     monkeypatch.setattr(database, "_db_path", str(tmp_path / "daily.db"))
     database.init_db(database._db_path)
     monkeypatch.setattr(security, "_jwt_secret", "daily-test-secret-that-is-at-least-32-bytes")
-    for name in ("_rooms", "_dc_tasks", "_bot_tasks"):
+    for name in ("_rooms", "_dc_tasks", "_bot_tasks", "_fish_tasks"):
         monkeypatch.setattr(rm, name, {})
     monkeypatch.setattr(rm, "_game_end_callback", database.save_game_record)
     monkeypatch.setattr(rm, "_game_end_listeners", [])
     monkeypatch.setattr(ws_module, "_connections", {})
     monkeypatch.setattr(persistence, "_enabled", False)
     monkeypatch.setattr(daily_challenges, "utc_today", lambda: TODAY)
+    monkeypatch.setattr(rm, "utc_today", lambda: daily_challenges.utc_today())
     return ws_client
 
 
@@ -34,12 +36,12 @@ def user(client, name):
     return data["user"]["id"], data["token"], {"Authorization": f"Bearer {data['token']}"}
 
 
-def recv(ws, kind):
+def recv(ws, *kinds):
     for _ in range(30):
         message = ws.receive_json()
-        if message["type"] == kind:
+        if message["type"] in kinds:
             return message
-    raise AssertionError(f"missing {kind}")
+    raise AssertionError(f"missing {kinds}")
 
 
 def challenge(client, person, game):
@@ -48,6 +50,10 @@ def challenge(client, person, game):
     result = response.json()
     assert result["challenge"]["date"] == TODAY
     return result
+
+
+def daily_status(client, person):
+    return client.get("/api/challenges/today?catalog_version=2", headers=person[2]).json()
 
 
 def connect_start(client, stack, person, room):
@@ -68,6 +74,15 @@ def test_endpoints_require_auth_and_reject_unknown_games(client):
     assert client.get("/api/leaderboards/2048?limit=500", headers=person[2]).status_code == 422
 
 
+def test_expanded_catalog_requires_client_support_for_its_score_labels(client):
+    person = user(client, "daily_catalog")
+    legacy = client.get("/api/challenges/today", headers=person[2]).json()
+    assert [item["game"] for item in legacy["games"]] == ["2048", "tetris", "minesweeper"]
+    assert [item["game"] for item in daily_status(client, person)["games"]] == [
+        "2048", "tetris", "minesweeper", "spider", "fish",
+    ]
+
+
 def test_private_lobby_reuses_pending_room_and_ignores_client_date(client):
     host, other = user(client, "daily_host"), user(client, "daily_other")
     room = challenge(client, host, "2048")
@@ -83,7 +98,7 @@ def test_private_lobby_reuses_pending_room_and_ignores_client_date(client):
     assert not status["games"][0]["completed"]
 
 
-@pytest.mark.parametrize("game", ["2048", "tetris", "minesweeper"])
+@pytest.mark.parametrize("game", ["2048", "tetris", "minesweeper", "spider", "fish"])
 def test_all_clients_receive_same_seed_and_challenge_metadata(client, game):
     people = [user(client, f"same_{game}_{i}") for i in range(2)]
     rooms = [challenge(client, person, game) for person in people]
@@ -91,12 +106,24 @@ def test_all_clients_receive_same_seed_and_challenge_metadata(client, game):
         sockets, states = zip(*(connect_start(client, stack, person, room)
                                 for person, room in zip(people, rooms)))
         assert states[0]["challenge"] == states[1]["challenge"]
+        assert states[0]["challenge"]["date"] == TODAY
         if game == "2048":
             assert states[0]["board"] == states[1]["board"]
             assert states[0]["seed"] == states[1]["seed"]
         elif game == "tetris":
             assert states[0]["current"] == states[1]["current"]
             assert states[0]["next_pieces"] == states[1]["next_pieces"]
+        elif game == "spider":
+            boards = [rm.get_room(room["code"])["game_state"]["boards"][person[0]]
+                      for person, room in zip(people, rooms)]
+            assert boards[0]["columns"] == boards[1]["columns"]
+            assert boards[0]["stock"] == boards[1]["stock"]
+            assert states[0]["columns"] == states[1]["columns"]
+            assert any(None in column for column in states[0]["columns"])
+        elif game == "fish":
+            assert states[0]["fish"] == states[1]["fish"]
+            assert states[0]["players"][0]["x"] == states[1]["players"][0]["x"]
+            assert states[0]["players"][0]["y"] == states[1]["players"][0]["y"]
         else:
             assert states[0]["challenge"]["first_reveal"] == {"x": 4, "y": 4}
             for socket in sockets:
@@ -108,6 +135,96 @@ def test_all_clients_receive_same_seed_and_challenge_metadata(client, game):
                 assert not recv(socket, "revealed")["hit_mine"]
             boards = [rm.get_room(room["code"])["game_state"]["mine_positions"] for room in rooms]
             assert boards[0] == boards[1]
+
+
+def test_daily_spider_lobby_stays_single_player_after_restore(client, monkeypatch):
+    person = user(client, "daily_spider_restore")
+    room = challenge(client, person, "spider")
+    saved = rm._rooms.pop(room["code"])
+    monkeypatch.setattr(persistence, "load_all_rooms", lambda: [saved])
+    assert rm.restore_rooms() == 1
+    recovered = client.get(f"/api/rooms/{room['code']}", headers=person[2]).json()
+    assert recovered["max_players"] == 1
+    assert recovered["challenge"] == {"date": TODAY}
+
+
+@pytest.mark.parametrize(("game", "metric", "attempts", "best"), [
+    ("spider", "moves", (39, 24), 25),
+    ("fish", "score", (30, 45), 45),
+])
+def test_new_daily_games_rank_best_natural_finish(client, game, metric, attempts, best):
+    person = user(client, f"daily_finish_{game}")
+    for value in attempts:
+        finish_new_daily_game(client, person, challenge(client, person, game), value)
+
+    status = daily_status(client, person)
+    item = next(item for item in status["games"] if item["game"] == game)
+    assert item["completed"] and item["streak"] == 1
+    assert item["best_value"] == best
+    assert item["metric"] == metric
+    board = client.get(f"/api/leaderboards/{game}?metric={metric}&challenge_date={TODAY}", headers=person[2])
+    assert board.status_code == 200, board.text
+    assert board.json()["own"]["value"] == best
+
+
+def finish_new_daily_game(client, person, room, value):
+    with ExitStack() as stack:
+        socket, state = connect_start(client, stack, person, room)
+        gs = rm.get_room(room["code"])["game_state"]
+        if room["game"] == "spider":
+            # A legal last move collects the eighth run and increments the step count.
+            gs["boards"][person[0]].update(columns=[[1], list(range(13, 1, -1))] + [[] for _ in range(8)],
+                                           face_up=[0] * 10, stock=[], completed=7, move_count=value)
+            socket.send_json({"type": "spider_action", "action": "move", "revision": state["revision"],
+                              "source": 0, "index": 0, "target": 1})
+            assert recv(socket, "spider_state")["game"]["reason"] == "completed"
+        else:
+            def arrange_final_tick():
+                gs["players"][person[0]]["score"] = value
+                gs["fish"] = []
+                gs["frame"] = state["duration"] * fish.HZ - 1
+
+            client.portal.call(arrange_final_tick)
+        recv(socket, "game_over")
+
+
+@pytest.mark.parametrize(("game", "best"), [("spider", 21), ("fish", 20)])
+def test_finished_daily_checkpoint_recovers_missing_record_once(client, monkeypatch, game, best):
+    person = user(client, f"daily_save_{game}")
+    room = challenge(client, person, game)
+    with monkeypatch.context() as before_crash:
+        before_crash.setattr(rm, "_game_end_callback", None)
+        finish_new_daily_game(client, person, room, 20)
+
+    checkpoint = deepcopy(rm.get_room(room["code"]))
+    monkeypatch.setattr(persistence, "load_all_rooms", lambda: [deepcopy(checkpoint)])
+    for _ in range(2):
+        rm._rooms.pop(room["code"])
+        assert rm.restore_rooms() == 1
+
+    status = daily_status(client, person)
+    item = next(item for item in status["games"] if item["game"] == game)
+    assert item["completed"] and item["best_value"] == best
+    assert client.get("/api/history/mine", headers=person[2]).json()["total"] == 1
+
+
+@pytest.mark.parametrize(("game", "metric"), [("spider", "moves"), ("fish", "score")])
+def test_new_daily_games_exclude_early_exits(client, game, metric):
+    person = user(client, f"daily_quit_{game}")
+    room = challenge(client, person, game)
+    with ExitStack() as stack:
+        socket, state = connect_start(client, stack, person, room)
+        if game == "spider":
+            socket.send_json({"type": "spider_action", "action": "end", "revision": state["revision"]})
+            recv(socket, "game_over")
+        else:
+            assert client.post(f"/api/rooms/{room['code']}/leave", headers=person[2]).status_code == 200
+    status = daily_status(client, person)
+    item = next(item for item in status["games"] if item["game"] == game)
+    assert not item["completed"] and item["best_value"] is None
+    response = client.get(f"/api/leaderboards/{game}?metric={metric}&challenge_date={TODAY}", headers=person[2])
+    assert response.status_code == 200
+    assert response.json()["items"] == []
 
 
 def test_2048_undo_is_rejected_and_surrender_does_not_complete(client):
@@ -173,6 +290,10 @@ def test_cross_midnight_room_keeps_original_seed_and_completion_date(client, mon
         assert next_room["challenge"]["date"] == "2026-11-05"
         socket.send_json({"type": "surrender"})
         recv(socket, "game_over")
+        socket.send_json({"type": "start"})
+        result = recv(socket, "error", "game_start")
+        assert result["type"] == "error"
+        assert "已过期" in result["message"]
     conn = database.get_conn()
     record = conn.execute("SELECT challenge_date FROM game_records").fetchone()
     conn.close()

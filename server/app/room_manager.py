@@ -15,7 +15,7 @@ from app import room_settings
 from app import talents
 from app.quick_phrases import phrases_for as quick_phrases_for
 from app import room_timing
-from app.competition_rules import challenge_seed, challenge_info
+from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, utc_today
 from app.game import spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
@@ -319,7 +319,7 @@ def _normalize_restored_rules(room: dict) -> None:
 
 
 def _restore_spider(room: dict) -> None:
-    room["max_players"] = 4
+    room["max_players"] = 1 if room.get("challenge_date") else 4
     legacy = room.get("game_state")
     if room["status"] != "playing" or not legacy or "boards" in legacy:
         return
@@ -392,6 +392,10 @@ def restore_rooms() -> int:
         if room["game"] == "guandan" and (room.get("game_state") or {}).get("phase") == "finished":
             _notify_game_end(room)
         if room["game"] == "concentration" and (room.get("game_state") or {}).get("finished"):
+            _notify_game_end(room)
+        if (room.get("challenge_date") and room["game"] in ("spider", "fish")
+                and (room.get("game_state") or {}).get("finished")):
+            # The final room checkpoint precedes the idempotent record insert.
             _notify_game_end(room)
         restored += 1
     return restored
@@ -526,11 +530,11 @@ def create_room(
     name: str | None,
     password: str | None,
     game: str = "gomoku",
+    *,
+    challenge_date: str | None = None,
 ) -> dict:
     """Create a new room."""
-    if game not in ("gomoku", "reversi", "minesweeper", "battleship", "dots", "ludo",
-                    "2048", "xiangqi", "connect4", "tetris", "uno", "stasis", "luzhanqi", "spider", "uttt",
-                    "abyss", "undercover", "doudizhu", "guandan", "fish", "concentration", "turtle_soup"):
+    if game not in ROOM_GAMES:
         raise ValueError("不支持的游戏类型")
     code = _generate_code()
     room_name = name or f"{user['username']}的房间"
@@ -554,10 +558,12 @@ def create_room(
         # 待答的换位请求（等待大厅专用，见 `request_swap`）。开局即清空。
         "swap_requests": [],
     }
+    if challenge_date:
+        room.update(challenge_date=challenge_date, max_players=1)
     if game == "minesweeper":
-        room["difficulty"] = DEFAULT_MINE_DIFFICULTY
+        room["difficulty"] = "beginner" if challenge_date else DEFAULT_MINE_DIFFICULTY
         # 每日固定盘（v1.18.1）：雷盘种子取 UTC 日期
-        room["mine_daily"] = False
+        room["mine_daily"] = bool(challenge_date)
     if game == "stasis":
         # 地图由房主在等待大厅里选（v9）。**默认不写这个键**：`create_game` 收到
         # `None` 会退回 `stasis_map.DEFAULT_MAP_ID`，不必在这里复制一份默认值。
@@ -976,6 +982,8 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         return None
     if room["status"] == "playing":
         return None
+    if (day := room.get("challenge_date")) and day != utc_today():
+        raise ValueError("这间挑战房已过期，请返回每日挑战开始今天的挑战")
     # 房主点击开始即视为就绪，不要求房主 ready（与前端 UX 一致）
     if not all(p["ready"] for p in room["players"] if p["id"] != room["host_id"]):
         return None
@@ -1048,12 +1056,18 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
     return game_state
 
 
+def prepare_spider_game(room: dict) -> dict:
+    if day := room.get("challenge_date"):
+        return spider.create_game(seed=challenge_seed("spider", day))
+    return spider.create_game()
+
+
 def _start_spider(room: dict, prepared: dict | None = None) -> dict:
     previous = room.get("game_state") or {}
     # 续开版本必须跳过上一局所有玩家的版本，迟到的旧操作才能被拒绝。
     last_revision = max((board["revision"] for board in previous.get("boards", {}).values()),
                         default=previous.get("revision", -1))
-    initial = prepared if prepared is not None else spider.create_game()
+    initial = prepared if prepared is not None else prepare_spider_game(room)
     initial["revision"] = last_revision + 1
     gs = {"boards": {p["id"]: deepcopy(initial) for p in room["players"]}, "finished": False}
     room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
@@ -1811,7 +1825,9 @@ _fish_tasks: dict[str, asyncio.Task] = {}
 
 
 def _start_fish(room: dict) -> dict:
-    gs = fish.create(room["players"], random.randrange(2**32), room.get("fish_map_size", "medium"),
+    day = room.get("challenge_date")
+    seed = challenge_seed("fish", day) if day else random.randrange(2**32)
+    gs = fish.create(room["players"], seed, room.get("fish_map_size", "medium"),
                      room.get("fish_items", True), room.get("fish_events", True))
     room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
     persistence.save_room(room)

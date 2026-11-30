@@ -23,8 +23,12 @@ def leaderboard(game: str, metric: str = "wins", window: str = "all",
 
 
 @router.get("/challenges/today")
-def challenges_today(user_id: int = Depends(get_current_user_id)):
+def challenges_today(catalog_version: int = Query(1, ge=1), user_id: int = Depends(get_current_user_id)):
     result = daily_challenges.get_daily_status(user_id)
+    # Older clients infer the leaderboard metric from the original three game IDs.
+    if catalog_version == 1:
+        result["games"] = [item for item in result["games"]
+                           if item["game"] in ("2048", "tetris", "minesweeper")]
     for item in result["games"]:
         for room in list(rm._rooms.values()):
             if (room.get("challenge_date") == result["date"] and room["game"] == item["game"]

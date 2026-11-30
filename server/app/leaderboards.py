@@ -3,10 +3,12 @@
 from datetime import datetime, timedelta, timezone
 
 from app.database import get_conn
-from app.competition_rules import GAMES, default_room, rule_scope
+from app.competition_rules import (
+    CHALLENGE_METRICS, METRIC_FIELDS, RANKED_COMPLETION_GAMES, ROOM_GAMES, SCORE_GAMES, default_room, rule_scope,
+)
 
 _WINDOWS = {"all", "day", "week", "month"}
-_METRICS = {"wins", "score", "time"}
+_METRICS = {"wins", *METRIC_FIELDS}
 
 
 def _cutoff(window: str) -> str | None:
@@ -19,14 +21,16 @@ def _cutoff(window: str) -> str | None:
 
 
 def _validate(game, metric, window, difficulty, challenge_date):
-    if game not in GAMES:
+    if game not in ROOM_GAMES:
         raise ValueError("没有这个游戏")
     if metric not in _METRICS or window not in _WINDOWS:
         raise ValueError("不支持的榜单指标或时间范围")
-    if metric == "score" and game not in ("2048", "tetris"):
+    if metric == "score" and game not in SCORE_GAMES:
         raise ValueError("这款游戏没有分数榜")
     if metric == "time" and game != "minesweeper":
         raise ValueError("目前仅扫雷支持最快通关榜")
+    if metric == "moves" and (game != "spider" or not challenge_date):
+        raise ValueError("目前仅蜘蛛纸牌每日挑战支持最少步数榜")
     if game == "minesweeper" and difficulty not in ("beginner", "intermediate", "advanced"):
         raise ValueError("没有这个扫雷难度")
     if challenge_date:
@@ -36,7 +40,7 @@ def _validate(game, metric, window, difficulty, challenge_date):
             raise ValueError("挑战日期应为 YYYY-MM-DD") from None
         if parsed.isoformat() != challenge_date:
             raise ValueError("挑战日期应为 YYYY-MM-DD")
-        if game not in ("2048", "tetris", "minesweeper"):
+        if game not in CHALLENGE_METRICS:
             raise ValueError("这款游戏没有每日挑战")
 
 
@@ -50,24 +54,25 @@ def _query(game, metric, window, difficulty, challenge_date, limit, user_id, sco
         conditions.append("r.ended_at >= ?")
         params.append(cutoff)
     if challenge_date:
-        conditions.extend(["r.challenge_date = ?", "json_extract(p.metrics_json, '$.completed') = 1"])
+        conditions.append("r.challenge_date = ?")
         params.append(challenge_date)
     else:
         conditions.append("r.challenge_date IS NULL")
+    if challenge_date or metric == "time" or game in RANKED_COMPLETION_GAMES:
+        conditions.append("json_extract(p.metrics_json, '$.completed') = 1")
     if metric == "wins":
-        conditions.append("p.result = 'win'")
+        if game != "stasis":
+            conditions.append("p.result = 'win'")
         value = "1"
         aggregate = "COUNT(*)"
         direction = "DESC"
     else:
-        key = "score" if metric == "score" else "elapsed_ms"
+        key = METRIC_FIELDS[metric]
         value = f"json_extract(p.metrics_json, '$.{key}')"
         conditions.append(f"json_type(p.metrics_json, '$.{key}') IN ('integer', 'real')")
         conditions.append(f"{value} >= 0")
         aggregate = "MAX(metric_value)" if metric == "score" else "MIN(metric_value)"
         direction = "DESC" if metric == "score" else "ASC"
-        if metric == "time":
-            conditions.append("json_extract(p.metrics_json, '$.completed') = 1")
     sql = f"""
         WITH eligible AS (
             SELECT p.user_id, r.id AS record_id, {value} AS metric_value
