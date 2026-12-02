@@ -40,6 +40,7 @@ const ROUTE_BY_PATH: Record<string, string> = {
   doudizhu: 'Doudizhu',
   guandan: 'Guandan',
   concentration: 'Concentration',
+  'fruit-bell': 'FruitBell',
   stasis: 'Stasis',
   abyss: 'Abyss',
   fish: 'Fish',

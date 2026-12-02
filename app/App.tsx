@@ -39,6 +39,7 @@ const LINKING = {
       Doudizhu: 'doudizhu/:code',
       Guandan: 'guandan/:code',
       Concentration: 'concentration/:code',
+      FruitBell: 'fruit-bell/:code',
       Stasis: 'stasis/:code',
       Abyss: 'abyss/:code',
       Fish: 'fish/:code',

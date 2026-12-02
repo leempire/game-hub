@@ -9,7 +9,7 @@ from app import room_settings
 ROOM_GAMES = (
     "gomoku", "reversi", "xiangqi", "luzhanqi", "connect4", "uttt", "dots",
     "battleship", "ludo", "uno", "minesweeper", "2048", "tetris", "stasis", "spider",
-    "abyss", "concentration", "doudizhu", "fish", "guandan", "turtle_soup", "undercover",
+    "abyss", "concentration", "doudizhu", "fish", "fruit_bell", "guandan", "turtle_soup", "undercover",
 )
 _DEFAULT_PLAYER_COUNTS = {
     "2048": 1, "tetris": 1, "minesweeper": 1, "spider": 1, "abyss": 1, "fish": 1,

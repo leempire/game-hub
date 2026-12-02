@@ -29,6 +29,7 @@ import UnoScreen from './screens/UnoScreen';
 import DoudizhuScreen from './screens/DoudizhuScreen';
 import GuandanScreen from './screens/GuandanScreen';
 import ConcentrationScreen from './screens/ConcentrationScreen';
+import FruitBellScreen from './screens/FruitBellScreen';
 import UndercoverScreen from './screens/UndercoverScreen';
 import TurtleSoupScreen from './screens/TurtleSoupScreen';
 import StasisScreen from './screens/StasisScreen';
@@ -72,6 +73,7 @@ export type RootStackParamList = {
   Doudizhu: { code: string };
   Guandan: { code: string };
   Concentration: { code: string };
+  FruitBell: { code: string };
   Undercover: { code: string };
   TurtleSoup: { code: string };
   Stasis: { code: string };
@@ -320,6 +322,8 @@ function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any 
           navigation.navigate('Guandan', { code: c });
         } else if (game === 'concentration') {
           navigation.navigate('Concentration', { code: c });
+        } else if (game === 'fruit_bell') {
+          navigation.navigate('FruitBell', { code: c });
         } else if (game === 'turtle_soup') {
           navigation.navigate('TurtleSoup', { code: c });
         } else if (game === 'undercover') {
@@ -425,6 +429,11 @@ function GuandanScreenWrapper({ route }: { route: { params: RootStackParamList['
 
 function ConcentrationScreenWrapper({ route }: { route: { params: RootStackParamList['Concentration'] } }) {
   return <ConcentrationScreen key={route.params.code} code={route.params.code} />;
+}
+
+function FruitBellScreenWrapper({ route }: { route: { params: RootStackParamList['FruitBell'] } }) {
+  const code = route.params.code.toUpperCase();
+  return <FruitBellScreen key={code} code={code} />;
 }
 
 function TurtleSoupScreenWrapper({ route }: { route: { params: RootStackParamList['TurtleSoup'] } }) {
@@ -650,6 +659,11 @@ export default function AppNavigation() {
             name="Concentration"
             component={ConcentrationScreenWrapper}
             options={{ orientation: 'default', title: gameTitle('concentration') }}
+          />
+          <Stack.Screen
+            name="FruitBell"
+            component={FruitBellScreenWrapper}
+            options={{ headerShown: false, orientation: 'default', title: gameTitle('fruit_bell') }}
           />
           <Stack.Screen
             name="TurtleSoup"

@@ -437,6 +437,18 @@ def _build_players_record(room: dict) -> list[dict]:
 def _build_results_record(room: dict) -> list[dict]:
     """Build the per-player result list."""
     gs = room.get("game_state") or {}
+    if room["game"] == "fruit_bell":
+        scores = {row["id"]: row for row in _build_snapshot(room)["scores"]}
+        metric = "score" if gs["mode"] == "simple" else "card_count"
+        results = []
+        for player in room["_fruit_bell_roster"]:
+            row = scores[player["id"]]
+            result = "lose"
+            if row["rank"] == 1 and not row["forfeited"]:
+                result = "draw" if gs["winner"] == "draw" else "win"
+            results.append({"username": player["username"], "result": result,
+                            "rank": row["rank"], "score": row[metric]})
+        return results
     if room["game"] == "concentration":
         from app.game.concentration import score_rows
         scores = {row["id"]: row for row in score_rows(gs)}
@@ -591,6 +603,9 @@ def _build_snapshot(room: dict) -> dict:
     if room["game"] in ("undercover", "turtle_soup"):
         return gs["summary"]
     game = room["game"]
+    if game == "fruit_bell":
+        from app.room_manager import fruit_bell_rules
+        return fruit_bell_rules(gs["mode"]).snapshot(gs)
     if game == "concentration":
         from app.game.concentration import snapshot
         return snapshot(gs)

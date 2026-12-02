@@ -418,6 +418,24 @@ _GAMES: dict[str, list[Setting]] = {
     "tetris": _tetris_settings(),
     "uno": [_uno_preset_setting(), *_uno_rule_settings(), _spectator_setting()],
     "doudizhu": _doudizhu_settings(),
+    "fruit_bell": [
+        Setting(
+            key="fruit_bell_mode", label="玩法", kind=KIND_CHOICE, store="fruit_bell_mode",
+            default="classic", in_summary=True,
+            choices=(
+                {"value": "classic", "label": "经典版", "blurb": "轮流翻牌，恰好五个抢铃，以持牌数结算。"},
+                {"value": "simple", "label": "简化版", "blurb": "自动亮牌，按果单抢铃，30 拍后按积分结算。"},
+            ),
+        ),
+        Setting(
+            key="fruit_bell_pace", label="节奏", kind=KIND_CHOICE, store="fruit_bell_pace",
+            default="standard", in_summary=True,
+            choices=(
+                {"value": "standard", "label": "标准", "blurb": "经典版观察期 1.1 秒，简化版抢铃窗最长 2 秒。"},
+                {"value": "relaxed", "label": "舒缓", "blurb": "经典版观察期 1.8 秒，简化版抢铃窗最长 3.2 秒。"},
+            ),
+        ),
+    ],
     "concentration": [Setting(
         key="concentration_cards", label="牌数", kind=KIND_CHOICE,
         store="concentration_cards", default=concentration.DEFAULT_CARD_COUNT,

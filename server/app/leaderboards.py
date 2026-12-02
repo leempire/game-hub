@@ -23,6 +23,8 @@ def _cutoff(window: str) -> str | None:
 def _validate(game, metric, window, difficulty, challenge_date):
     if game not in ROOM_GAMES:
         raise ValueError("没有这个游戏")
+    if game == "fruit_bell":
+        raise ValueError("果篮抢铃仅提供房内名次和个人战绩")
     if metric not in _METRICS or window not in _WINDOWS:
         raise ValueError("不支持的榜单指标或时间范围")
     if metric == "score" and game not in SCORE_GAMES:

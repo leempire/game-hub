@@ -25,6 +25,10 @@ function closeTopModal(): void {
   modalStack.pop()?.close();
 }
 
+export function hasOpenModal(): boolean {
+  return modalStack.length > 0;
+}
+
 // ---------- Web 浏览器返回 ----------
 // 对局页返回不直接离开：拦截 popstate（本监听必须在 linking 之前注册，模块加载即挂），
 // stopImmediatePropagation 让 linking 感知不到这次返回，forward() 恢复条目，
@@ -35,7 +39,7 @@ function closeTopModal(): void {
 // 玩家看到的就是闪一下。深空休眠（`Stasis`）就这么漏了一整轮。
 // `test/visual_audit.py` 的 `audit_back_wiring` 拿 navigation.tsx 的路由表逐个对账，
 // **新增对局屏时那条静态检查会直接报红**，别再靠人肉记。
-const PROTECTED_SCREENS = new Set(['Gomoku', 'Minesweeper', 'Reversi', 'Battleship', 'Dots', 'Ludo', 'Game2048', 'Xiangqi', 'ConnectFour', 'Tetris', 'Uno', 'Luzhanqi', 'Stasis', 'Spider', 'UltimateTicTacToe', 'Abyss', 'TurtleSoup', 'Undercover', 'Doudizhu', 'Guandan', 'Concentration', 'Fish']);
+const PROTECTED_SCREENS = new Set(['Gomoku', 'Minesweeper', 'Reversi', 'Battleship', 'Dots', 'Ludo', 'Game2048', 'Xiangqi', 'ConnectFour', 'Tetris', 'Uno', 'Luzhanqi', 'Stasis', 'Spider', 'UltimateTicTacToe', 'Abyss', 'TurtleSoup', 'Undercover', 'Doudizhu', 'Guandan', 'Concentration', 'FruitBell', 'Fish']);
 let suppressPop = false;
 let suppressTimer: ReturnType<typeof setTimeout> | null = null;
 let webListenerInstalled = false;
@@ -205,10 +209,11 @@ export function useWebKeys(
 // 原生端 no-op。键名统一转小写（ArrowUp → arrowup），处理器返回 true 表示
 // 这个键被消费 → preventDefault，避免方向键滚走页面。输入框与组合键不接管。
 export function useWebHeldKeys(
-  onDown: (key: string, repeated: boolean) => boolean | void,
+  onDown: (key: string, repeated: boolean, event: KeyboardEvent) => boolean | void,
   onUp: (key: string) => void,
   onBlur: () => void,
   enabled = true,
+  capture = false,
 ): void {
   const ref = useRef({ onDown, onUp, onBlur });
   ref.current = { onDown, onUp, onBlur };
@@ -220,19 +225,22 @@ export function useWebHeldKeys(
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
         || target.isContentEditable)) return;
-      if (ref.current.onDown(keyOf(e), e.repeat)) e.preventDefault();
+      if (ref.current.onDown(keyOf(e), e.repeat, e)) {
+        e.preventDefault();
+        if (capture) e.stopPropagation();
+      }
     };
     const up = (e: KeyboardEvent) => ref.current.onUp(keyOf(e));
     const blur = () => ref.current.onBlur();
-    window.addEventListener('keydown', down);
+    window.addEventListener('keydown', down, capture);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
-      window.removeEventListener('keydown', down);
+      window.removeEventListener('keydown', down, capture);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [enabled]);
+  }, [capture, enabled]);
 }
 
 // 弹窗打开期间，返回键优先关闭弹窗

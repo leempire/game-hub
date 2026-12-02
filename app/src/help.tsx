@@ -17,10 +17,30 @@ interface HelpSection {
   body: string;
 }
 
-interface HelpEntry {
+export interface HelpEntry {
   title: string;
   sections: HelpSection[];
 }
+
+export const FRUIT_BELL_HELP = {
+  classic: {
+    title: '果篮抢铃 · 经典版',
+    sections: [
+      { heading: '看顶牌，恰好五个就抢铃', body: '只数每个明堆最上面的一张。桌上有 2 个柠檬加 3 个柠檬时可以抢铃。柠檬有 6 个时，再看别的果种是否恰好有 5 个。' },
+      { heading: '轮流翻牌', body: '首张牌可立即翻。之后每张牌先留观察时间，标准 1.1 秒，舒缓 1.8 秒。接着轮到的人可翻牌，其他人仍可抢铃。8 秒没翻时系统代翻，轮到离线玩家时可能更早。' },
+      { heading: '收牌与罚牌', body: '抢中者拿走所有明堆和中央奖池，并翻下一张。错铃时向每个仍在局的对手付 1 张暗牌。暗牌不够就出局，自己的牌进入奖池。暗堆虽空，只要还有明堆，就能抢铃翻盘。' },
+      { heading: '两人尾盘与结算', body: '进入两人尾盘后再裁决两次铃。无人可翻时保留最后一次抢铃。场上只剩一席时立即结束，其他情况按持牌数排名。网页也可以松开空格抢铃。' },
+    ],
+  },
+  simple: {
+    title: '果篮抢铃 · 简化版',
+    sections: [
+      { heading: '看果单和四只篮子', body: '本局依次出现三张果单，目标为 3、4、5。只数果单点名的那一种水果，四篮合起来恰好达到目标才抢铃。每张果单 10 拍，每拍最多提交一次。' },
+      { heading: '自动亮牌', body: '首拍亮出四篮，随后每拍换一篮。标准档果单预告 1.5 秒、每拍最多 2 秒，舒缓档分别为 2.5 秒和 3.2 秒。网页也可以松开空格抢铃。' },
+      { heading: '积分与名次', body: '最先抢中和近同时抢中各得 1 分，错铃扣 1 分，跳过不扣分。每拍结束后公布实数和积分变化，30 拍结束后按积分排名。' },
+    ],
+  },
+} satisfies Record<'classic' | 'simple', HelpEntry>;
 
 export const GAME_HELP: Record<GameKey | 'lighthouse', HelpEntry> = {
   lighthouse: {
@@ -441,6 +461,14 @@ export const GAME_HELP: Record<GameKey | 'lighthouse', HelpEntry> = {
       { heading: '胜负与房规', body: '最后一对收走后，配对最多的人获胜，同分并列。房主可以在大厅选择 16 张快局或 24 张标准局。网页版可用方向键选牌，Enter 或空格翻牌。' },
     ],
   },
+  fruit_bell: {
+    title: '果篮抢铃玩法',
+    sections: [
+      { heading: '经典版', body: '2–6 席轮流翻牌。任一果种在所有明堆顶牌上恰好有 5 个时抢铃，收牌与罚牌决定胜负。' },
+      { heading: '简化版', body: '系统自动亮出果篮。只数果单指定的水果，恰好达到目标就抢铃，30 拍后按积分结算。' },
+      { heading: '房间设置', body: '房主可在等待大厅选择玩法和节奏。加好人机或等真人准备后即可开局。' },
+    ],
+  },
   turtle_soup: {
     title: '海龟汤规则',
     sections: [
@@ -528,13 +556,13 @@ export const GAME_HELP: Record<GameKey | 'lighthouse', HelpEntry> = {
 interface GameHelpButtonProps {
   game: keyof typeof GAME_HELP;
   size?: number;
+  entry?: HelpEntry;
 }
 
-function GameHelpButtonImpl({ game, size = 28 }: GameHelpButtonProps) {
+function GameHelpButtonImpl({ game, size = 28, entry = GAME_HELP[game] }: GameHelpButtonProps) {
   const [visible, setVisible] = useState(false);
   useModalBackGuard(visible, () => setVisible(false));
 
-  const entry = GAME_HELP[game];
   const iconSize = Math.round(size * 0.7);
   // 规则正文**只在弹窗打开时才建**：深空休眠的规则有十几节、每节都要过一遍
   // `boldSegments`，原来对局屏每刷新一次（2.5 Hz）就整份重建一遍，哪怕弹窗是关着的。

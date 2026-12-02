@@ -5,6 +5,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { gameTitle } from './games';
 import type { GameKey } from './games';
 import { GameHelpButton } from './help';
+import type { HelpEntry } from './help';
 import { AppModal } from './ui';
 import { GameClock, ObservedClock } from './GameClock';
 import { colors, fontSize, radius, shadow, spacing } from './theme';
@@ -25,6 +26,8 @@ export interface GameShellProps {
   game: GameKey;
   code: string;
   connected: boolean;
+  titleDetail?: React.ReactNode;
+  helpEntry?: HelpEntry;
   players?: ShellPlayer[];
   status?: React.ReactNode;
   actions?: React.ReactNode;
@@ -54,17 +57,17 @@ export function GamePlayers({ players = [], stacked = false }: { players?: Shell
   </View>;
 }
 
-export default function GameShell({ game, code, connected, players, status, actions, children, style, clock,
+export default function GameShell({ game, code, connected, titleDetail, helpEntry, players, status, actions, children, style, clock,
   compact = false }: GameShellProps) {
   return <View style={[styles.shell, style]} testID={`game-shell-${game}`}>
     <View style={[styles.header, compact && styles.compact]}>
       <Text numberOfLines={1} style={styles.title}>{gameTitle(game)}{compact && players?.length
-        ? ` · ${players.map(player => player.name).join(' · ')}` : ''}</Text>
+        ? ` · ${players.map(player => player.name).join(' · ')}` : ''}{titleDetail}</Text>
       <Text style={styles.code}>#{code}</Text>
       <Text accessibilityLiveRegion="polite" style={[styles.connection, !connected && styles.offline]}>
         {connected ? '已连接' : '重连中…'}
       </Text>
-      <GameHelpButton game={game} size={28} />
+      <GameHelpButton game={game} size={28} entry={helpEntry} />
     </View>
     {!compact && <GamePlayers players={players} />}
     <GameClock clock={clock} game={game} />

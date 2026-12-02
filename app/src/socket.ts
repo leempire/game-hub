@@ -65,7 +65,7 @@ export class RoomSocket {
 
   private doConnect(): void {
     if (this.closed) return;
-    const url = `${WS_BASE}/ws/room/${this.code}?token=${encodeURIComponent(this.token)}`;
+    const url = `${WS_BASE}/ws/room/${this.code}?token=${encodeURIComponent(this.token)}&game_capability=fruit_bell`;
     try {
       this.ws = new WebSocket(url);
     } catch {

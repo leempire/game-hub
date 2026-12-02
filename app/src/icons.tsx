@@ -4,7 +4,7 @@ import React from 'react';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rect, Stop, Text } from 'react-native-svg';
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
-import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors } from './theme';
+import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -453,6 +453,17 @@ export function GuandanIcon({ size = 44 }: { size?: number }) {
       <Path d="M31 31 C26 27 23 24 23 21 C23 16 29 15 31 19 C34 15 39 16 39 21 C39 24 36 27 31 31 Z"
         fill={colors.danger} />
     </G>
+  </Svg>;
+}
+
+export function FruitBellIcon({ size = 44 }: { size?: number }) {
+  return <Svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>
+    <Circle cx={24} cy={24} r={23} fill={fruitBellColors.felt} />
+    <Path d="M22 13 V9 H26 V13 M10 34 H38" stroke={fruitBellColors.gold} strokeWidth={3} strokeLinecap="round" />
+    <Path d="M12 30 C15 28 16 25 16 22 A8 8 0 0 1 32 22 C32 25 33 28 36 30 Z" fill={fruitBellColors.gold} />
+    <Path d="M21 37 Q24 42 27 37 M9 17 L6 15 M39 17 L42 15" stroke={fruitBellColors.gold}
+      strokeWidth={2} strokeLinecap="round" fill="none" />
+    <Path d="M20 23 Q20 19 23 18" stroke={colors.white} strokeWidth={2} strokeLinecap="round" fill="none" />
   </Svg>;
 }
 

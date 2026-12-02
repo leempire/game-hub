@@ -47,6 +47,13 @@ export const gameSurfaces = {
   selection: '#EEF2FF', // 浅色选中表面，状态另有primary描边
 };
 
+export const fruitBellColors = {
+  felt: '#17463E', feltEdge: '#337566',
+  paper: '#FFF9EB', empty: '#E4EFE5', paperEdge: '#BDCFC0', leaf: '#315D39', ink: '#244939',
+  gold: '#F5D17C', goldPressed: '#E9B64D', selected: '#B45309', selectedPaper: '#FFF2CB',
+  lemon: '#EABC35', pear: '#94B94A', peach: '#E78978', pineapple: '#D89239', cherry: '#BD3152',
+};
+
 /**
  * 五子棋的落点提示：**这一手直接连五**（实心点）/ **不堵就输**（空心环）。
  * 木色棋盘 `boardBg #DEB887` 上，绿只有 1.78、琥珀只有 0.87 —— **两个自己都不达标**，

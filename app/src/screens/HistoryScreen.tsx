@@ -6,6 +6,8 @@ import { undercoverWinnerLabels, type UndercoverSnapshot } from '../undercover';
 import { doudizhuRole, formatDoudizhuResult, type DoudizhuSnapshot } from '../doudizhu';
 import { formatGuandanResult } from '../guandan';
 import type { ConcentrationSnapshot } from '../concentration';
+import FruitBellStandings from '../FruitBellStandings';
+import { fruitBellModeLabels } from '../fruitBell';
 // 历史战绩页面：列表 + 点击展开棋盘快照详情。
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
@@ -17,7 +19,7 @@ import RecordShareActions from '../RecordShareActions';
 import { useAuth } from '../auth';
 import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot } from '../api';
 import { replayStepCount, snapshotAtStep } from '../replay';
-import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon } from '../icons';
+import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
 import LuzhanqiBoardView from './LuzhanqiBoardView';
 import { LzqView } from '../luzhanqi';
@@ -109,6 +111,7 @@ export default function HistoryScreen() {
     if (game === 'doudizhu') return <DoudizhuIcon size={36} />;
     if (game === 'guandan') return <GuandanIcon size={36} />;
     if (game === 'concentration') return <ConcentrationIcon size={36} />;
+    if (game === 'fruit_bell') return <FruitBellIcon size={36} />;
     if (game === 'abyss') return <AbyssIcon size={36} />;
     if (game === 'uttt') return <UltimateTicTacToeIcon size={36} />;
     if (game === 'spider') return <SpiderIcon size={36} />;
@@ -160,7 +163,8 @@ export default function HistoryScreen() {
               <View style={styles.iconWrap}>{renderGameIcon(rec.game)}</View>
               <View style={styles.info}>
                 <View style={styles.topLine}>
-                  <Text style={styles.gameLabel}>{gameTitle(rec.game)}</Text>
+                  <Text style={styles.gameLabel}>{gameTitle(rec.game)}{rec.snapshot?.game === 'fruit_bell'
+                    ? ` · ${fruitBellModeLabels[rec.snapshot.mode]}` : ''}</Text>
                   <View style={[styles.badge, { backgroundColor: RESULT_COLORS[resultKey] }]}>
                     <Text style={styles.badgeText}>{RESULT_LABELS[resultKey]}</Text>
                   </View>
@@ -172,7 +176,7 @@ export default function HistoryScreen() {
                     .map(player => player.nickname || player.username).join('、')).join(' vs ') : rec.players.map((p) => {
                     const difficulty = p.ai_difficulty && { easy: '简单', normal: '普通', hard: '困难' }[p.ai_difficulty];
                     return `${p.nickname || p.username}${difficulty ? ' · ' + difficulty : ''}`;
-                  }).join(['turtle_soup', 'abyss', 'undercover', 'doudizhu', 'concentration'].includes(rec.game) ? ' / ' : ' vs ')}
+                  }).join(['turtle_soup', 'abyss', 'undercover', 'doudizhu', 'concentration', 'fruit_bell'].includes(rec.game) ? ' / ' : ' vs ')}
                 </Text>
               </View>
               <Text style={styles.arrow}>{expanded ? '∨' : '›'}</Text>
@@ -193,7 +197,7 @@ export default function HistoryScreen() {
                 )}
                 <BoardSnapshot rec={rec} viewerId={user?.id} />
                 <RecordShareActions token={token} recordId={rec.id}
-                  resultOnly={rec.game === 'undercover' || rec.game === 'concentration' ? rec.game : undefined} />
+                  resultOnly={rec.game === 'undercover' || rec.game === 'concentration' || rec.game === 'fruit_bell' ? rec.game : undefined} />
               </View>
             )}
           </TouchableOpacity>
@@ -234,6 +238,13 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
       onChange={setStep}
     />
   ) : null;
+
+  if (view.game === 'fruit_bell') {
+    const names = new Map(rec.players.map(player => [player.user_id, player.nickname || player.username]));
+    return <View testID="fruit-bell-history">
+      <FruitBellStandings snapshot={view} viewerId={viewerId} name={id => names.get(id) ?? `玩家 ${id}`} />
+    </View>;
+  }
 
   if (view.game === 'fish') {
     return <View>

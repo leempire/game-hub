@@ -2,7 +2,7 @@
 
 import asyncio
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
 
 from app.database import get_conn, row_to_user
 from app.security import get_current_user_id
@@ -12,6 +12,16 @@ from app import room_manager as rm
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 ROOM_NAME_MAX = 20
 ROOM_PASSWORD_MAX = 32
+FRUIT_BELL_UPDATE = "请更新 GameHub 后加入果篮抢铃"
+
+
+def _supports_fruit_bell(capability: str = Header("", alias="X-GameHub-Game-Capability")) -> bool:
+    return capability == "fruit_bell"
+
+
+def _require_supported_game(game: str, supports_fruit_bell: bool) -> None:
+    if game == "fruit_bell" and not supports_fruit_bell:
+        raise HTTPException(409, FRUIT_BELL_UPDATE)
 
 
 def _get_user(user_id: int) -> dict:
@@ -26,7 +36,9 @@ def _get_user(user_id: int) -> dict:
 
 
 @router.post("")
-def create_room(req: CreateRoomRequest, user_id: int = Depends(get_current_user_id)):
+def create_room(req: CreateRoomRequest, user_id: int = Depends(get_current_user_id),
+                supports_fruit_bell: bool = Depends(_supports_fruit_bell)):
+    _require_supported_game(req.game, supports_fruit_bell)
     # 房名随房间列表广播给所有人：限长，空白当作没填（用默认房名）
     name = (req.name or "").strip() or None
     if name is not None and len(name) > ROOM_NAME_MAX:
@@ -46,19 +58,24 @@ def create_room(req: CreateRoomRequest, user_id: int = Depends(get_current_user_
 
 @router.get("")
 def list_rooms(
-    game: str = "", user_id: int = Depends(get_current_user_id)
+    game: str = "", user_id: int = Depends(get_current_user_id),
+    supports_fruit_bell: bool = Depends(_supports_fruit_bell),
 ):
     rooms = rm.get_all_rooms()
+    if not supports_fruit_bell:
+        rooms = [r for r in rooms if r["game"] != "fruit_bell"]
     if game:
         rooms = [r for r in rooms if r["game"] == game]
     return {"items": [rm.room_to_dict(r) for r in rooms]}
 
 
 @router.get("/{code}")
-def get_room(code: str, user_id: int = Depends(get_current_user_id)):
+def get_room(code: str, user_id: int = Depends(get_current_user_id),
+             supports_fruit_bell: bool = Depends(_supports_fruit_bell)):
     room = rm.get_room(code)
     if not room:
         raise HTTPException(404, "房间不存在")
+    _require_supported_game(room["game"], supports_fruit_bell)
     # in_game：请求者还算不算这局的在局玩家。房间页拿它做**自愈**——万一漏收了
     # game_start 广播（僵尸连接），主动查一次就能自己进对局页，不会永远卡在房间页。
     return {**rm.room_to_dict(room), "in_game": rm.user_in_game(room, user_id)}
@@ -66,9 +83,13 @@ def get_room(code: str, user_id: int = Depends(get_current_user_id)):
 
 @router.post("/{code}/join")
 async def join_room(
-    code: str, req: JoinRoomRequest, user_id: int = Depends(get_current_user_id)
+    code: str, req: JoinRoomRequest, user_id: int = Depends(get_current_user_id),
+    supports_fruit_bell: bool = Depends(_supports_fruit_bell),
 ):
     user = await asyncio.to_thread(_get_user, user_id)
+    existing = rm.get_room(code)
+    if existing:
+        _require_supported_game(existing["game"], supports_fruit_bell)
     try:
         room = rm.join_room(code, user, req.password)
     except ValueError as e:
@@ -81,7 +102,7 @@ async def join_room(
             raise HTTPException(409, msg)
         raise HTTPException(409, msg)
     # Mark player connected if reconnecting
-    if room["game"] not in ("turtle_soup", "undercover", "guandan", "concentration"):
+    if room["game"] not in ("turtle_soup", "undercover", "guandan", "concentration", "fruit_bell"):
         rm.handle_player_reconnect(code, user["id"])
     return rm.room_to_dict(room)
 
@@ -93,7 +114,7 @@ async def leave_room(code: str, background_tasks: BackgroundTasks, user_id: int 
         return {"ok": True}
     if not any(p["id"] == user_id for p in room["players"]):
         raise HTTPException(403, "你不在房间中")
-    if room["game"] in ("turtle_soup", "uttt", "abyss", "undercover", "doudizhu", "guandan", "fish", "concentration"):
+    if room["game"] in ("turtle_soup", "uttt", "abyss", "undercover", "doudizhu", "guandan", "fish", "concentration", "fruit_bell"):
         from app.ws import _handle_leave
         await _handle_leave(code, user_id)
         return {"ok": True}
