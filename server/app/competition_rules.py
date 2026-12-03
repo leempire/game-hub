@@ -6,12 +6,20 @@ from datetime import datetime, timezone
 
 from app import room_settings
 
-GAMES = (
+ROOM_GAMES = (
     "gomoku", "reversi", "xiangqi", "luzhanqi", "connect4", "uttt", "dots",
     "battleship", "ludo", "uno", "minesweeper", "2048", "tetris", "stasis", "spider",
+    "abyss", "concentration", "doudizhu", "fish", "fruit_bell", "gold_miner", "guandan", "turtle_soup", "undercover",
 )
-CHALLENGE_GAMES = ("2048", "tetris", "minesweeper")
-_SINGLE_PLAYER = {"2048", "tetris", "minesweeper", "spider"}
+_DEFAULT_PLAYER_COUNTS = {
+    "2048": 1, "tetris": 1, "minesweeper": 1, "spider": 1, "abyss": 1, "fish": 1, "gold_miner": 1,
+    "turtle_soup": 1, "doudizhu": 3, "guandan": 4, "undercover": 4,
+}
+CHALLENGE_METRICS = {"2048": "score", "tetris": "score", "minesweeper": "time",
+                     "spider": "moves", "fish": "score"}
+METRIC_FIELDS = {"score": "score", "time": "elapsed_ms", "moves": "move_count"}
+SCORE_GAMES = {"2048", "tetris", "fish"}
+RANKED_COMPLETION_GAMES = ("fish", "stasis")
 
 
 def utc_today() -> str:
@@ -29,7 +37,8 @@ def challenge_seed(game: str, day: str) -> int:
 
 
 def default_room(game: str, difficulty: str = "intermediate", *, challenge=False) -> dict:
-    room = {"game": game, "players": [None] * (1 if game in _SINGLE_PLAYER else 2)}
+    count = 1 if challenge else _DEFAULT_PLAYER_COUNTS.get(game, 2)
+    room = {"game": game, "players": [None] * count}
     if game == "minesweeper":
         room.update(difficulty="beginner" if challenge else difficulty, mine_daily=challenge)
     return room

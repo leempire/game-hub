@@ -10,12 +10,12 @@ import time as _time
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from app import persistence
+from app import gold_miner_timing, persistence
 from app import room_settings
 from app import talents
 from app.quick_phrases import phrases_for as quick_phrases_for
 from app import room_timing
-from app.competition_rules import challenge_seed, challenge_info
+from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, utc_today
 from app.game import spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
@@ -283,6 +283,12 @@ def _finish_action(code: str, result: dict):
 
 def _destroy_room(code: str):
     """彻底销毁房间：取消任务 + 移出内存 + 删除落盘行。"""
+    room = _rooms.get(code)
+    if room and room["game"] == "fruit_bell":
+        from app import fruit_bell_bots
+        fruit_bell_bots.cancel(code)
+    if room and room["game"] == "gold_miner":
+        gold_miner_timing.forget(code)
     room_timing.forget(code)
     _cancel_all_dc_tasks(code)
     _stop_stasis_tick(code)
@@ -319,7 +325,7 @@ def _normalize_restored_rules(room: dict) -> None:
 
 
 def _restore_spider(room: dict) -> None:
-    room["max_players"] = 4
+    room["max_players"] = 1 if room.get("challenge_date") else 4
     legacy = room.get("game_state")
     if room["status"] != "playing" or not legacy or "boards" in legacy:
         return
@@ -380,6 +386,8 @@ def restore_rooms() -> int:
                 p["connected"] = False
                 if room["game"] == "undercover":
                     p["disconnected_at"] = _time.time()
+                elif room["game"] in ("fruit_bell", "gold_miner"):
+                    p.pop("disconnected_at", None)
         if room.get("status") == "playing":
             if room.get("empty_since") is None:
                 room["empty_since"] = _time.time()
@@ -392,6 +400,21 @@ def restore_rooms() -> int:
         if room["game"] == "guandan" and (room.get("game_state") or {}).get("phase") == "finished":
             _notify_game_end(room)
         if room["game"] == "concentration" and (room.get("game_state") or {}).get("finished"):
+            _notify_game_end(room)
+        if room["game"] == "fruit_bell" and room.get("game_state"):
+            state = room["game_state"]
+            if state["finished"]:
+                _notify_game_end(room)
+            elif room["status"] == "playing":
+                fruit_bell_rules(state["mode"]).pause(state)
+        if room["game"] == "gold_miner" and (state := room.get("game_state")):
+            if state["finished"]:
+                _notify_game_end(room)
+            elif room["status"] == "playing":
+                state["paused"] = True
+        if (room.get("challenge_date") and room["game"] in ("spider", "fish")
+                and (room.get("game_state") or {}).get("finished")):
+            # The final room checkpoint precedes the idempotent record insert.
             _notify_game_end(room)
         restored += 1
     return restored
@@ -526,18 +549,18 @@ def create_room(
     name: str | None,
     password: str | None,
     game: str = "gomoku",
+    *,
+    challenge_date: str | None = None,
 ) -> dict:
     """Create a new room."""
-    if game not in ("gomoku", "reversi", "minesweeper", "battleship", "dots", "ludo",
-                    "2048", "xiangqi", "connect4", "tetris", "uno", "stasis", "luzhanqi", "spider", "uttt",
-                    "abyss", "undercover", "doudizhu", "guandan", "fish", "concentration", "turtle_soup"):
+    if game not in ROOM_GAMES:
         raise ValueError("不支持的游戏类型")
     code = _generate_code()
     room_name = name or f"{user['username']}的房间"
     # 深空休眠 6 人（12 间舱室 / 12 个座位），其余多人游戏 4 人上限
     max_players = {"turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
-                   "concentration": concentration.MAX_PLAYERS}.get(
-        game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish") else 2)
+                   "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6}.get(
+        game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish", "gold_miner") else 2)
     room = {
         "code": code,
         "name": room_name,
@@ -554,10 +577,12 @@ def create_room(
         # 待答的换位请求（等待大厅专用，见 `request_swap`）。开局即清空。
         "swap_requests": [],
     }
+    if challenge_date:
+        room.update(challenge_date=challenge_date, max_players=1)
     if game == "minesweeper":
-        room["difficulty"] = DEFAULT_MINE_DIFFICULTY
+        room["difficulty"] = "beginner" if challenge_date else DEFAULT_MINE_DIFFICULTY
         # 每日固定盘（v1.18.1）：雷盘种子取 UTC 日期
-        room["mine_daily"] = False
+        room["mine_daily"] = bool(challenge_date)
     if game == "stasis":
         # 地图由房主在等待大厅里选（v9）。**默认不写这个键**：`create_game` 收到
         # `None` 会退回 `stasis_map.DEFAULT_MAP_ID`，不必在这里复制一份默认值。
@@ -600,7 +625,7 @@ def join_room(code: str, user: dict, password: str | None) -> dict:
             if room["game"] in ("abyss", "fish") and room["status"] == "playing" and not user_in_game(room, user["id"]):
                 activity = "本次试潜" if room["game"] == "abyss" else "本局"
                 raise ValueError(f"你已退出{activity}，请等待下一局")
-            if room["game"] == "undercover" and room["status"] == "playing":
+            if room["game"] in ("undercover", "gold_miner") and room["status"] == "playing":
                 return room  # Only a WebSocket reconnect can release the paused deadline.
             room["empty_since"] = None
             # 房主已不在房里时把房主转给回来的这位
@@ -638,7 +663,8 @@ def add_bot(code: str, host_id: int, difficulty: str | None = None) -> dict:
     if room["status"] == "playing":
         raise ValueError("只能在等待大厅添加人机")
     if room["game"] not in ("gomoku", "reversi", "battleship", "dots", "ludo", "xiangqi",
-                            "connect4", "uno", "stasis", "luzhanqi", "uttt", "doudizhu", "guandan", "undercover"):
+                            "connect4", "uno", "stasis", "luzhanqi", "uttt", "doudizhu", "guandan", "undercover",
+                            "fruit_bell", "gold_miner"):
         raise ValueError("该游戏不支持人机")
     # 满员即止：双人游戏 max_players=2，加一个 bot 后自然无法再加；
     # 飞行棋/UNO max_players=4，可连加 3 个凑满 4 人局
@@ -648,7 +674,7 @@ def add_bot(code: str, host_id: int, difficulty: str | None = None) -> dict:
     bot_names = {p.get("nickname") for p in room["players"] if p.get("is_bot")}
     seq = next(i for i in range(1, room["max_players"] + 1) if _bot_nickname(i) not in bot_names)
     bot = _make_bot_player(code, seq)
-    if room["game"] == "undercover":
+    if room["game"] in ("undercover", "gold_miner"):
         bot["username"] = f"bot_{code}_{abs(bot['id'])}"
     bot["ai_difficulty"] = normalize_difficulty(difficulty)
     room["players"].append(bot)
@@ -810,6 +836,10 @@ def leave_room(code: str, user_id: int) -> tuple[str, dict | None]:
     # 结算别人的对局。无变更时不返回房间，避免传输层广播虚假的淘汰/大厅事件。
     if not any(p["id"] == user_id for p in room["players"]):
         return ("removed", None)
+    if room["game"] == "fruit_bell":
+        return _leave_fruit_bell(room, user_id, "leave")
+    if room["game"] == "gold_miner":
+        return _leave_gold_miner(room, user_id, "leave")
     is_host = user_id == room["host_id"]
     if room["status"] == "playing":
         if room["game"] == "spider":
@@ -960,6 +990,8 @@ def start_game(code: str, user_id: int, *, prepared_spider: dict | None = None) 
     room = _rooms.get(code)
     if gs is not None and room is not None:
         room_timing.initialize(room)
+        if room["game"] == "gold_miner":
+            gold_miner_timing.refresh(room)
         _touch_activity(room)
     return gs
 
@@ -976,6 +1008,8 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         return None
     if room["status"] == "playing":
         return None
+    if (day := room.get("challenge_date")) and day != utc_today():
+        raise ValueError("这间挑战房已过期，请返回每日挑战开始今天的挑战")
     # 房主点击开始即视为就绪，不要求房主 ready（与前端 UX 一致）
     if not all(p["ready"] for p in room["players"] if p["id"] != room["host_id"]):
         return None
@@ -1017,6 +1051,10 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         return _start_undercover(room)
     if room["game"] == "concentration":
         return _start_concentration(room)
+    if room["game"] == "fruit_bell":
+        return _start_fruit_bell(room)
+    if room["game"] == "gold_miner":
+        return _start_gold_miner(room)
     if room["game"] == "fish":
         return _start_fish(room)
     if room["game"] == "abyss":
@@ -1048,12 +1086,18 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
     return game_state
 
 
+def prepare_spider_game(room: dict) -> dict:
+    if day := room.get("challenge_date"):
+        return spider.create_game(seed=challenge_seed("spider", day))
+    return spider.create_game()
+
+
 def _start_spider(room: dict, prepared: dict | None = None) -> dict:
     previous = room.get("game_state") or {}
     # 续开版本必须跳过上一局所有玩家的版本，迟到的旧操作才能被拒绝。
     last_revision = max((board["revision"] for board in previous.get("boards", {}).values()),
                         default=previous.get("revision", -1))
-    initial = prepared if prepared is not None else spider.create_game()
+    initial = prepared if prepared is not None else prepare_spider_game(room)
     initial["revision"] = last_revision + 1
     gs = {"boards": {p["id"]: deepcopy(initial) for p in room["players"]}, "finished": False}
     room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
@@ -1776,6 +1820,154 @@ def _leave_concentration(room: dict, user_id: int, reason: str) -> tuple[str, di
     return ("game_over" if room["status"] == "waiting" else "removed", room)
 
 
+def fruit_bell_rules(mode: str):
+    if mode == "simple":
+        from app.game import fruit_bell_simple
+        return fruit_bell_simple
+    from app.game import fruit_bell
+    return fruit_bell
+
+
+def _start_fruit_bell(room: dict) -> dict:
+    players = room["players"]
+    humans = [player for player in players if not player.get("is_bot")]
+    if not 2 <= len(players) <= 6 or not humans:
+        raise ValueError("果篮抢铃需要 2–6 个座位，至少一名真人")
+    if any(not player["connected"] for player in humans):
+        raise ValueError("请等待所有真人玩家上线后再开始")
+    mode = room["fruit_bell_mode"]
+    match_id = uuid4().hex
+    state = fruit_bell_rules(mode).create_game(
+        [player["id"] for player in players], match_id, room["fruit_bell_pace"], random.SystemRandom(),
+    )
+    state["_record_key"] = match_id
+    room["_fruit_bell_roster"] = [
+        {key: player[key] for key in ("id", "username", "nickname", "is_bot", "ai_difficulty") if key in player}
+        for player in players
+    ]
+    room.update(status="playing", game_started_at=_now_iso(), empty_since=None, game_state=state)
+    return state
+
+
+def fruit_bell_view(room: dict, user_id: int) -> dict:
+    state = room["game_state"]
+    players = {player["id"]: player for player in room["players"]}
+    view = fruit_bell_rules(state["mode"]).view(state, user_id)
+    view["players"] = [
+        {"id": seat["id"], "nickname": seat["nickname"], "is_bot": bool(seat.get("is_bot")),
+         "ai_difficulty": seat.get("ai_difficulty"), "connected": bool(players.get(seat["id"], {}).get("connected"))}
+        for seat in room["_fruit_bell_roster"]
+    ]
+    view["your_uid"] = user_id
+    return view
+
+
+def _fruit_bell_humans(room: dict) -> list[dict]:
+    state = room["game_state"]
+    return [player for player in room["players"]
+            if not player.get("is_bot") and player["id"] in state["player_ids"]
+            and player["id"] not in state["forfeited"]]
+
+
+def _commit_fruit_bell(room: dict, *, departure: str | None = None) -> None:
+    state = room["game_state"]
+    rules = fruit_bell_rules(state["mode"])
+    if not state["finished"]:
+        humans = _fruit_bell_humans(room)
+        if departure and not humans:
+            rules.finish(state, departure)
+        elif not any(player["connected"] for player in humans):
+            rules.pause(state)
+        else:
+            if state["paused"]:
+                rules.resume(state)
+            if state["mode"] == "classic" and not state["finished"]:
+                next_flipper = next((player for player in room["players"]
+                                     if player["id"] == state["next_flipper"]), None)
+                rules.set_flipper_offline(state, bool(next_flipper and not next_flipper["connected"]))
+    if state["finished"]:
+        _back_to_lobby(room)
+        room["empty_since"] = None if _has_human_online(room) else _time.time()
+        room_timing.forget(room["code"])
+    _touch_activity(room)
+    if state["finished"]:
+        _notify_game_end(room)
+    else:
+        room_timing.schedule(room)
+
+
+def expire_fruit_bell(room: dict) -> bool:
+    if room["status"] != "playing":
+        return False
+    state = room["game_state"]
+    rules = fruit_bell_rules(state["mode"])
+    if not rules.expire(state):
+        return False
+    while not state["finished"] and rules.expire(state):
+        # A delayed task can pass both the observation period and the flip timeout.
+        pass
+    _commit_fruit_bell(room)
+    return True
+
+
+def _settle_fruit_bell(room: dict) -> bool:
+    return room_timing.settle(room) == "fruit_bell" and expire_fruit_bell(room)
+
+
+def fruit_bell_action(room: dict, user_id: int, data: dict) -> tuple[str, str | None, bool]:
+    """Check time and apply an input before yielding to another room action."""
+    changed = _settle_fruit_bell(room)
+    state = room.get("game_state")
+    if not state or data.get("match_id") != state["match_id"]:
+        return "stale", "对局已更新", changed
+    if room["status"] != "playing" or user_id not in state["active"]:
+        return "unavailable", "当前席位不能操作", changed
+    revision = state["revision"]
+    rules = fruit_bell_rules(state["mode"])
+    try:
+        if data["type"] == "fruit_bell_flip":
+            if state["mode"] != "classic":
+                return "unavailable", "简化版由系统翻牌", changed
+            rules.flip(state, user_id, data.get("turn_id"))
+            status = "applied"
+        else:
+            status = rules.ring(state, user_id, data.get("reveal_id"))
+    except ValueError as error:
+        return getattr(error, "status", "unavailable"), str(error), changed
+    _commit_fruit_bell(room)
+    return status, None, changed or revision != state["revision"]
+
+
+def fruit_bell_forfeit(room: dict, user_id: int, reason: str) -> bool:
+    changed = _settle_fruit_bell(room)
+    if room["status"] != "playing":
+        return changed
+    state = room["game_state"]
+    if not fruit_bell_rules(state["mode"]).forfeit(state, user_id, reason):
+        return changed
+    _commit_fruit_bell(room, departure=reason)
+    return True
+
+
+def _leave_fruit_bell(room: dict, user_id: int, reason: str) -> tuple[str, dict]:
+    was_playing = room["status"] == "playing"
+    _settle_fruit_bell(room)
+    room["players"] = [player for player in room["players"] if player["id"] != user_id]
+    _transfer_host(room)
+    _prune_swap_requests(room)
+    task = _dc_tasks.pop((room["code"], user_id), None)
+    if task and not task.done():
+        task.cancel()
+    if room["status"] == "playing":
+        state = room["game_state"]
+        fruit_bell_rules(state["mode"]).forfeit(state, user_id, reason)
+        _commit_fruit_bell(room, departure=reason)
+    else:
+        _touch_activity(room)
+    _maybe_destroy_or_mark(room)
+    return ("game_over" if was_playing and room["status"] == "waiting" else "removed", room)
+
+
 def set_room_setting(code: str, user_id: int, key: str, value) -> dict:
     """**房主在等待大厅里改一条房间级设置**（v1.15 统一入口）。
 
@@ -1810,8 +2002,60 @@ def set_room_setting(code: str, user_id: int, key: str, value) -> dict:
 _fish_tasks: dict[str, asyncio.Task] = {}
 
 
+def _start_gold_miner(room: dict) -> dict:
+    from app.game import gold_miner
+
+    humans = [player for player in room["players"] if not player.get("is_bot")]
+    if not humans or not all(player["connected"] for player in humans):
+        raise ValueError("所有真人在线后才能开始采矿")
+    state = gold_miner.create_game(room["players"], random.getrandbits(64), uuid4().hex)
+    state["_record_key"] = state["match_id"]
+    room["_gold_miner_roster"] = deepcopy(room["players"])
+    room.update(status="playing", game_state=state, game_started_at=_now_iso(), empty_since=None)
+    return state
+
+
+def finish_gold_miner(room: dict) -> None:
+    gold_miner_timing.forget(room["code"])
+    _back_to_lobby(room)
+    room["empty_since"] = None if _has_human_online(room) else _time.time()
+    _touch_activity(room)
+    _notify_game_end(room)
+
+
+def forfeit_gold_miner(room: dict, user_id: int, reason: str) -> bool:
+    from app.game import gold_miner
+
+    changed = gold_miner_timing.settle(room)
+    if room["status"] == "playing" and gold_miner.forfeit(room["game_state"], user_id, reason):
+        gold_miner_timing.record_change(room)
+        return True
+    return changed
+
+
+def _leave_gold_miner(room: dict, user_id: int, reason: str) -> tuple[str, dict | None]:
+    was_playing = room["status"] == "playing"
+    # Settle while this connection still contributes to the running clock.
+    gold_miner_timing.settle(room)
+    room["players"] = [player for player in room["players"] if player["id"] != user_id]
+    _transfer_host(room)
+    _prune_swap_requests(room)
+    code = room["code"]
+    task = _dc_tasks.pop((code, user_id), None)
+    if task is not None and not task.done():
+        task.cancel()
+    if not forfeit_gold_miner(room, user_id, reason):
+        _touch_activity(room)
+    _maybe_destroy_or_mark(room)
+    if _rooms.get(code) is not room:
+        return "closed", None
+    return ("game_over" if was_playing and room["status"] == "waiting" else "removed"), room
+
+
 def _start_fish(room: dict) -> dict:
-    gs = fish.create(room["players"], random.randrange(2**32), room.get("fish_map_size", "medium"),
+    day = room.get("challenge_date")
+    seed = challenge_seed("fish", day) if day else random.randrange(2**32)
+    gs = fish.create(room["players"], seed, room.get("fish_map_size", "medium"),
                      room.get("fish_items", True), room.get("fish_events", True))
     room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
     persistence.save_room(room)
@@ -2691,6 +2935,11 @@ def user_in_game(room: dict, user_id: int) -> bool:
         return user_id in gs.get("alive", ())
     if game == "concentration":
         return concentration.is_active(gs, user_id)
+    if game == "fruit_bell":
+        return user_id in gs["player_ids"] and user_id not in gs["forfeited"]
+    if game == "gold_miner":
+        player = gs["players"].get(user_id)
+        return player is not None and not player.get("finish_reason")
     if game == "spider":
         board = gs.get("boards", {}).get(user_id)
         return board is not None and not board["finished"]
@@ -3907,6 +4156,10 @@ def handle_player_disconnect(code: str, user_id: int, loop: asyncio.AbstractEven
                 return
             if room["game"] == "undercover" and room_timing.settle(room) == "undercover":
                 expire_undercover(room)
+            if room["game"] == "fruit_bell":
+                _settle_fruit_bell(room)
+            if room["game"] == "gold_miner":
+                gold_miner_timing.settle(room)
             p["connected"] = False
             p["disconnected_at"] = _time.time()   # 供重连倒计时算剩余秒数
             break
@@ -3917,6 +4170,18 @@ def handle_player_disconnect(code: str, user_id: int, loop: asyncio.AbstractEven
             _start_dc_timer(code, user_id, loop)
         if not room_timing.undercover_online(room):
             room_timing.cancel(code)
+        _maybe_destroy_or_mark(room)
+        return
+    if room["game"] == "fruit_bell" and room["status"] == "playing":
+        _commit_fruit_bell(room)
+        _start_dc_timer(code, user_id, loop)
+        _maybe_destroy_or_mark(room)
+        return
+    if room["game"] == "gold_miner" and room["status"] == "playing":
+        gold_miner_timing.refresh(room)
+        _touch_activity(room)
+        # An already forfeited seat also needs to leave the lobby after its grace.
+        _start_dc_timer(code, user_id, loop)
         _maybe_destroy_or_mark(room)
         return
     if room["game"] == "fish" and room["status"] == "playing":
@@ -3951,24 +4216,31 @@ def handle_player_reconnect(code: str, user_id: int):
     room = _rooms.get(code)
     if not room:
         return False
-    if room["game"] == "undercover" and room["status"] == "playing":
+    if room["game"] == "fruit_bell":
+        _settle_fruit_bell(room)
+    if room["game"] == "gold_miner":
+        gold_miner_timing.settle(room)
+    key = (code, user_id)
+    seat_reserved = room["game"] in ("fruit_bell", "gold_miner") and key in _dc_tasks
+    resume = False
+    if (room["game"] in ("undercover", "fruit_bell", "gold_miner") and room["status"] == "playing"
+            or seat_reserved):
         player = next((p for p in room["players"] if p["id"] == user_id), None)
         if player is None:
             return False
         disconnected_at = player.get("disconnected_at")
-        if (not player["connected"] and disconnected_at is not None and user_in_game(room, user_id)
+        if (not player["connected"] and disconnected_at is not None
+                and (seat_reserved or user_in_game(room, user_id))
                 and (_time.time() - disconnected_at) >= _disconnect_timeout):
             task = _dc_tasks.get((code, user_id))
             if task is not None:
                 task.cancel()
             _on_dc_timeout(code, user_id)
             return False
-        gs = room["game_state"]
-        observing_ai = gs.get("ai_owner_id") and user_id not in gs.get("forfeited", ())
-        resume = (user_in_game(room, user_id) or observing_ai) and not room_timing.undercover_online(room)
-    else:
-        resume = False
-    key = (code, user_id)
+        if room["game"] == "undercover":
+            gs = room["game_state"]
+            observing_ai = gs.get("ai_owner_id") and user_id not in gs.get("forfeited", ())
+            resume = (user_in_game(room, user_id) or observing_ai) and not room_timing.undercover_online(room)
     task = _dc_tasks.pop(key, None)
     if task and not task.done():
         task.cancel()
@@ -3988,18 +4260,27 @@ def handle_player_reconnect(code: str, user_id: int):
                 for other in room["players"]:
                     if not other.get("is_bot") and not other["connected"] and (code, other["id"]) not in _dc_tasks:
                         _start_dc_timer(code, other["id"], asyncio.get_running_loop())
-            if room["game"] == "concentration" and user_in_game(room, user_id):
+            if room["status"] == "playing" and (
+                room["game"] in ("fruit_bell", "gold_miner")
+                or room["game"] == "concentration" and user_in_game(room, user_id)
+            ):
                 try:
                     loop = asyncio.get_running_loop()
                 except RuntimeError:
                     loop = None
                 if loop is not None:
                     for other in room["players"]:
-                        if (not other["connected"] and user_in_game(room, other["id"])
+                        if (not other.get("is_bot") and not other["connected"]
+                                and (room["game"] in ("fruit_bell", "gold_miner") or user_in_game(room, other["id"]))
                                 and (code, other["id"]) not in _dc_tasks):
                             other["disconnected_at"] = _time.time()
                             _start_dc_timer(code, other["id"], loop)
-            _touch_activity(room)
+            if room["game"] == "fruit_bell" and room["status"] == "playing":
+                _commit_fruit_bell(room)
+            else:
+                if room["game"] == "gold_miner":
+                    gold_miner_timing.refresh(room)
+                _touch_activity(room)
             return True
     return False
 
@@ -4016,7 +4297,7 @@ def _start_dc_timer(code: str, user_id: int, loop: asyncio.AbstractEventLoop):
     async def _timeout():
         try:
             await asyncio.sleep(_disconnect_timeout)
-            if room and room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration") and (
+            if room and room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
                 _rooms.get(code) is not room or room.get("game_state") is not state
                 or _dc_tasks.get(key) is not asyncio.current_task()
             ):
@@ -4045,6 +4326,32 @@ def _on_dc_timeout(code: str, user_id: int):
     """Called when 120s disconnect timer expires."""
     _dc_tasks.pop((code, user_id), None)
     room = _rooms.get(code)
+    if room and room["game"] == "gold_miner" and room.get("game_state"):
+        if not any(player["id"] == user_id and not player["connected"] for player in room["players"]):
+            return
+        state = room["game_state"]
+        action, _ = _leave_gold_miner(room, user_id, "disconnect")
+        if _dc_timeout_callback:
+            try:
+                asyncio.get_running_loop().create_task(_dc_timeout_callback(
+                    code, user_id, {"game": "gold_miner", "game_state": state, "action": action}))
+            except RuntimeError:
+                pass
+        return
+    if room and room["game"] == "fruit_bell" and room.get("game_state"):
+        if not any(p["id"] == user_id and not p["connected"] for p in room["players"]):
+            return
+        state = room["game_state"]
+        lobby_only = room["status"] == "waiting"
+        _leave_fruit_bell(room, user_id, "disconnect")
+        if _dc_timeout_callback:
+            try:
+                asyncio.get_running_loop().create_task(_dc_timeout_callback(
+                    code, user_id, {"game": "fruit_bell", "game_state": state,
+                                    "revision": state["revision"], "lobby_only": lobby_only}))
+            except RuntimeError:
+                pass
+        return
     if not room or room["status"] != "playing" or room["game"] == "spider":
         return
     if room["game"] in ("doudizhu", "guandan"):

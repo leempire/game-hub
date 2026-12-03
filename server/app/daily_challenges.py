@@ -6,11 +6,12 @@ from datetime import date, timedelta
 
 from app.database import get_conn
 from app import room_manager as rm
-from app.competition_rules import CHALLENGE_GAMES, utc_today
+from app.competition_rules import CHALLENGE_METRICS, METRIC_FIELDS, utc_today
 
 _START_LOCK = threading.Lock()
 
-TITLES = {"2048": "2048 每日挑战", "tetris": "方块每日挑战", "minesweeper": "扫雷每日挑战"}
+TITLES = {"2048": "2048 每日挑战", "tetris": "方块每日挑战", "minesweeper": "扫雷每日挑战",
+          "spider": "蜘蛛纸牌每日挑战", "fish": "潮汐鱼群每日挑战"}
 
 
 def _streak(days: set[str], today: str) -> int:
@@ -38,22 +39,22 @@ def get_daily_status(user_id: int) -> dict:
     finally:
         conn.close()
     games = []
-    for game in CHALLENGE_GAMES:
+    for game, metric in CHALLENGE_METRICS.items():
         mine = [row for row in rows if row["game"] == game]
         days = {row["challenge_date"] for row in mine}
-        key = "elapsed_ms" if game == "minesweeper" else "score"
+        key = METRIC_FIELDS[metric]
         values = [json.loads(row["metrics_json"]).get(key)
                   for row in mine if row["challenge_date"] == today]
         values = [value for value in values if isinstance(value, (int, float)) and value >= 0]
-        best = (min(values) if game == "minesweeper" else max(values)) if values else None
-        games.append({"game": game, "title": TITLES[game], "completed": today in days,
+        best = (max(values) if metric == "score" else min(values)) if values else None
+        games.append({"game": game, "title": TITLES[game], "metric": metric, "completed": today in days,
                       "streak": _streak(days, today), "best_value": best, "room_code": None})
     return {"date": today, "games": games}
 
 
 def start_challenge(user: dict, game: str) -> dict:
     """Create/reuse a private personal lobby; normal WS start remains authoritative."""
-    if game not in CHALLENGE_GAMES:
+    if game not in CHALLENGE_METRICS:
         raise ValueError("这款游戏没有每日挑战")
     with _START_LOCK:
         today = utc_today()
@@ -63,9 +64,4 @@ def start_challenge(user: dict, game: str) -> dict:
                     and any(p["id"] == user["id"] for p in room["players"])
                     and (room["status"] == "playing" or not room.get("round"))):
                 return room
-        room = rm.create_room(user, TITLES[game], None, game=game)
-        room.update(challenge_date=today, max_players=1)
-        if game == "minesweeper":
-            room.update(difficulty="beginner", mine_daily=True)
-        rm._touch_activity(room)
-        return room
+        return rm.create_room(user, TITLES[game], None, game=game, challenge_date=today)

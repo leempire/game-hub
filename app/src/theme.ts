@@ -47,6 +47,21 @@ export const gameSurfaces = {
   selection: '#EEF2FF', // 浅色选中表面，状态另有primary描边
 };
 
+export const fruitBellColors = {
+  felt: '#17463E', feltEdge: '#337566',
+  paper: '#FFF9EB', empty: '#E4EFE5', paperEdge: '#BDCFC0', leaf: '#315D39', ink: '#244939',
+  gold: '#F5D17C', goldPressed: '#E9B64D', selected: '#B45309', selectedPaper: '#FFF2CB',
+  lemon: '#EABC35', pear: '#94B94A', peach: '#E78978', pineapple: '#D89239', cherry: '#BD3152',
+};
+
+export const goldMinerColors = {
+  deep: '#0D1824', face: '#152538', seam: '#26394A', crest: '#324B5B',
+  slate: '#283449', quartz: '#244252', steel: '#587385', cable: '#B4CDD5',
+  text: '#EFF5F6', muted: '#BDD1D8', gold: '#F6C15E', goldPressed: '#FFD985', ink: '#241909',
+  brass: '#AE7037', bronze: '#774A2A', goldFacet: '#D58B34', crystal: '#91E1E2',
+  crystalFacet: '#3E9EA8', stone: '#8999AA', stoneFacet: '#556779', warning: '#FEBDA5',
+};
+
 /**
  * 五子棋的落点提示：**这一手直接连五**（实心点）/ **不堵就输**（空心环）。
  * 木色棋盘 `boardBg #DEB887` 上，绿只有 1.78、琥珀只有 0.87 —— **两个自己都不达标**，

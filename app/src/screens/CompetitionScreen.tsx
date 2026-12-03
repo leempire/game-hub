@@ -1,17 +1,16 @@
 /** Daily challenge and per-game leaderboards, backed by indexed battle records.
  *
- * 游戏有 15 款，排行榜原先每类条件各铺一排芯片，一屏十几行按钮还很难找。
- * 现在只留「游戏 / 榜单 / 筛选」三行字段，点开弹窗换值；每日挑战与排行榜
+ * 排行榜用「游戏 / 榜单 / 筛选」字段，点开弹窗换值；每日挑战与排行榜
  * 是两个入口（游戏页只进每日挑战，我的页各一条），进屏后仍可切换。 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../auth';
-import { GAMES, gameTitle, type GameKey } from '../games';
+import { gameTitle, type GameKey } from '../games';
 import { Card } from '../ui';
 import { colors, fontSize, radius, spacing } from '../theme';
 import { leaderboard, startChallenge, todayChallenges } from '../competition';
-import type { DailyStatus, Leaderboard } from '../competition';
+import type { DailyGame, DailyStatus, Leaderboard } from '../competition';
 import { ChoiceField, ChoiceModal, GameChoiceModal } from '../choice';
 import type { ChoiceGroup, ChoiceOption } from '../choice';
 import type { RootStackParamList } from '../navigation';
@@ -22,6 +21,14 @@ const DIFFICULTIES: ChoiceOption[] = [{ key: 'beginner', label: '初级' }, { ke
   { key: 'advanced', label: '高级' }];
 
 type Tab = 'daily' | 'boards';
+
+const dailyMetric = (item: DailyGame) => item.metric ?? (item.game === 'minesweeper' ? 'time' : 'score');
+
+function formatValue(value: number, metric: string) {
+  if (metric === 'time') return `${(value / 1000).toFixed(1)} 秒`;
+  if (metric === 'moves') return `${value} 步`;
+  return String(value);
+}
 
 export default function CompetitionScreen() {
   const { token, user } = useAuth();
@@ -90,9 +97,9 @@ export default function CompetitionScreen() {
     }
   };
   const metrics: ChoiceOption[] = [{ key: 'wins', label: '胜场' },
-    ...(['2048', 'tetris'].includes(game) ? [{ key: 'score', label: '最佳分数' }] : []),
-    ...(game === 'minesweeper' ? [{ key: 'time', label: '最快通关' }] : [])];
-  const fmt = (value: number) => metric === 'time' ? `${(value / 1000).toFixed(1)} 秒` : String(value);
+    ...(['2048', 'tetris', 'fish'].includes(game) ? [{ key: 'score', label: '最佳分数' }] : []),
+    ...(game === 'minesweeper' ? [{ key: 'time', label: '最快通关' }] : []),
+    ...(date && game === 'spider' ? [{ key: 'moves', label: '最少通关步数' }] : [])];
   const metricLabel = metrics.find((item) => item.key === metric)?.label ?? '胜场';
   const windowLabel = WINDOWS.find((item) => item.key === window)?.label ?? '全部';
   const difficultyLabel = DIFFICULTIES.find((item) => item.key === difficulty)?.label ?? '中级';
@@ -119,7 +126,8 @@ export default function CompetitionScreen() {
     ...(!date && board && board.scopes.length > 1 ? [rulesKey || board.rules_key] : []),
   ];
   const pickGame = (key: GameKey) => {
-    setGame(key); setMetric('wins'); setRulesKey(''); setDate(undefined); setBoard(null); setGameOpen(false);
+    setGame(key); setMetric(key === 'fish' ? 'score' : 'wins');
+    setRulesKey(''); setDate(undefined); setBoard(null); setGameOpen(false);
   };
   const pickFilter = (key: string) => {
     if (WINDOWS.some((item) => item.key === key)) { setWindow(key); return; }
@@ -128,9 +136,10 @@ export default function CompetitionScreen() {
     }
     setRulesKey(key);
   };
-  const openDailyBoard = (item: { game: string }) => {
+  const openDailyBoard = (item: DailyGame) => {
     setGame(item.game);
-    setMetric(item.game === 'minesweeper' ? 'time' : 'score');
+    setMetric(dailyMetric(item));
+    setWindow('all'); setBoard(null);
     setRulesKey(''); setDate(daily?.date);
     setTab('boards');
   };
@@ -150,13 +159,14 @@ export default function CompetitionScreen() {
     </Card>}
     {tab === 'daily' && daily && <>
       <Text style={styles.title}>每日同题 · {daily.date}（UTC）</Text>
-      <Text style={styles.hint}>全服相同序列或雷盘，单人挑战。自然完成才上榜，退出、认输与掉线不计完成；可重试取最好成绩。</Text>
+      <Text style={styles.hint}>每天共用同一开局，单人挑战。自然完成才上榜，可重试刷新最好成绩。</Text>
       {daily.games.map(item => <Card key={item.game} style={styles.card}>
         <Text style={styles.title}>{gameTitle(item.game)}</Text>
         <Text style={styles.hint}>{item.completed ? '今日已完成' : '今日未完成'} · 连续 {item.streak} 天</Text>
         {item.game === 'minesweeper' && <Text style={styles.hint}>固定初级盘，首次从正中央翻开。</Text>}
-        {item.best_value != null && <Text style={styles.hint}>今日最佳：{item.game === 'minesweeper'
-          ? `${(item.best_value / 1000).toFixed(1)} 秒` : item.best_value}</Text>}
+        {item.game === 'spider' && <Text style={styles.hint}>收齐八组后按通关步数排名。</Text>}
+        {item.game === 'fish' && <Text style={styles.hint}>时间到或耗尽三条命后按得分排名。</Text>}
+        {item.best_value != null && <Text style={styles.hint}>今日最佳：{formatValue(item.best_value, dailyMetric(item))}</Text>}
         <TouchableOpacity testID={`challenge-start-${item.game}`} style={styles.button}
           disabled={!!starting} onPress={() => void start(item.game)}>
           <Text style={styles.onPrimary}>{starting === item.game ? '正在进入…' : item.room_code ? '继续挑战' : item.completed ? '再次挑战' : '开始挑战'}</Text>
@@ -174,7 +184,10 @@ export default function CompetitionScreen() {
         {filterGroups.length > 0 && <ChoiceField testID="board-filters" label="筛选" value={filterSummary}
           onPress={() => setFilterOpen(true)} style={styles.filterHalf} />}
       </View>
-      {date && <TouchableOpacity style={styles.secondary} onPress={() => setDate(undefined)}>
+      {date && <TouchableOpacity style={styles.secondary} onPress={() => {
+        if (metric === 'moves') setMetric('wins');
+        setDate(undefined); setBoard(null);
+      }}>
         <Text style={styles.chipText}>{date} 每日榜 · 切回普通榜</Text>
       </TouchableOpacity>}
       <Text style={styles.hint}>不计人机局和练习局；按相同人数和房规分榜。并列同名次，同分按用户编号稳定排列。</Text>
@@ -184,12 +197,12 @@ export default function CompetitionScreen() {
         {board.items.map(item => <View key={item.user_id} style={styles.row}>
           <Text style={styles.rank}>{item.rank}</Text><Text style={styles.name} numberOfLines={1}>
             {item.nickname || item.username}{item.user_id === user?.id ? '（我）' : ''}</Text>
-          <Text style={styles.value}>{fmt(item.value)}</Text>
+          <Text style={styles.value}>{formatValue(item.value, metric)}</Text>
         </View>)}
-        <Text style={styles.hint}>{board.own ? `我的名次：${board.own.rank} · ${fmt(board.own.value)}` : '你还没有符合本榜条件的成绩'}</Text>
+        <Text style={styles.hint}>{board.own ? `我的名次：${board.own.rank} · ${formatValue(board.own.value, metric)}` : '你还没有符合本榜条件的成绩'}</Text>
       </Card>}
     </>}
-    <GameChoiceModal visible={gameOpen} value={game as GameKey}
+    <GameChoiceModal visible={gameOpen} value={game as GameKey} exclude={['fruit_bell', 'gold_miner']}
       onPick={pickGame} onClose={() => setGameOpen(false)} />
     <ChoiceModal visible={metricOpen} title="榜单指标" groups={[{ options: metrics }]}
       value={metric} onPick={(key) => { setMetric(key); setBoard(null); }} onClose={() => setMetricOpen(false)} />

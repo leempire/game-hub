@@ -4,7 +4,8 @@ import React from 'react';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rect, Stop, Text } from 'react-native-svg';
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
-import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors } from './theme';
+import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
+  goldMinerColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -453,6 +454,32 @@ export function GuandanIcon({ size = 44 }: { size?: number }) {
       <Path d="M31 31 C26 27 23 24 23 21 C23 16 29 15 31 19 C34 15 39 16 39 21 C39 24 36 27 31 31 Z"
         fill={colors.danger} />
     </G>
+  </Svg>;
+}
+
+export function FruitBellIcon({ size = 44 }: { size?: number }) {
+  return <Svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>
+    <Circle cx={24} cy={24} r={23} fill={fruitBellColors.felt} />
+    <Path d="M22 13 V9 H26 V13 M10 34 H38" stroke={fruitBellColors.gold} strokeWidth={3} strokeLinecap="round" />
+    <Path d="M12 30 C15 28 16 25 16 22 A8 8 0 0 1 32 22 C32 25 33 28 36 30 Z" fill={fruitBellColors.gold} />
+    <Path d="M21 37 Q24 42 27 37 M9 17 L6 15 M39 17 L42 15" stroke={fruitBellColors.gold}
+      strokeWidth={2} strokeLinecap="round" fill="none" />
+    <Path d="M20 23 Q20 19 23 18" stroke={colors.white} strokeWidth={2} strokeLinecap="round" fill="none" />
+  </Svg>;
+}
+
+export function GoldMinerIcon({ size = 44 }: { size?: number }) {
+  const c = goldMinerColors;
+  return <Svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>
+    <Rect x={1} y={1} width={46} height={46} rx={12} fill={c.face} />
+    <Path d="M2 25 L12 21 21 23 34 18 46 20 V45 H2Z" fill={c.deep} opacity={.62} />
+    <Path d="M8 10 H40 M17 14 H31" stroke={c.brass} strokeWidth={3} strokeLinecap="round" />
+    <Path d="M24 10 V21 M21 22 L17 25 18 31 21 34 M27 22 L31 25 30 31 27 34" fill="none"
+      stroke={c.cable} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" />
+    <Path d="M18 33 L22 27 28 29 32 35 28 41 H21 L16 38Z" fill={c.gold} />
+    <Path d="M18 36 L22 37 29 34 32 35 28 41 H21 L16 38Z" fill={c.goldFacet} />
+    <Path d="M38 24 L42 31 38 36 35 31Z" fill={c.crystal} />
+    <Circle cx={24} cy={20} r={2.5} fill={c.gold} />
   </Svg>;
 }
 

@@ -1,0 +1,127 @@
+"""Play one mining race through the exported Web client and a temporary backend."""
+
+import json
+import os
+from pathlib import Path
+from time import monotonic
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
+
+
+BASE = os.environ.get("GAMEHUB_WEB_URL", "http://localhost:50540").rstrip("/")
+OUTPUT = Path(__file__).resolve().parent.parent / "tmp" / "checks"
+
+
+class Player:
+    def __init__(self, browser, errors, width, height, *, touch=False):
+        self.frames = []
+        context = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch)
+        self.page = page = context.new_page()
+        page.set_default_timeout(15_000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("websocket", self.observe)
+        page.goto(BASE, timeout=90_000)
+        page.get_by_text("注册", exact=True).first.click()
+        page.get_by_placeholder("3-20位字母数字下划线").fill("miner_" + uuid4().hex[:9])
+        page.get_by_placeholder("6-32位").fill("isolated-miner-test")
+        page.get_by_placeholder("再次输入密码").fill("isolated-miner-test")
+        with page.expect_response(lambda response: response.request.method == "POST"
+                                  and urlsplit(response.url).path == "/api/auth/register") as registration:
+            page.get_by_text("注 册", exact=True).click()
+        assert registration.value.ok
+        self.uid = registration.value.json()["user"]["id"]
+
+    def observe(self, socket):
+        if urlsplit(socket.url).path.startswith("/ws/room/"):
+            socket.on("framereceived", lambda payload: self.frames.append(json.loads(payload)))
+
+    def message(self, kind, predicate=lambda _: True, *, offset=0, timeout=15):
+        deadline = monotonic() + timeout
+        while monotonic() < deadline:
+            for message in self.frames[offset:]:
+                if message["type"] == kind and predicate(message):
+                    return message
+            self.page.wait_for_timeout(50)
+        raise AssertionError(f"Missing {kind}, recent: {[m['type'] for m in self.frames[-8:]]}")
+
+    def open_lobby(self):
+        page = self.page
+        card = page.get_by_test_id("game-card-gold_miner")
+        if not card.is_visible():
+            page.get_by_role("button", name="各玩各的", exact=True).click()
+        card.click()
+        page.get_by_text("创建房间", exact=True).click()
+        expect(page.get_by_text("房间号", exact=True)).to_be_visible()
+        return urlsplit(page.url).path.rsplit("/", 1)[-1]
+
+
+def main():
+    if not os.environ.get("GAMEHUB_TEST_API"):
+        raise SystemExit("Run with test/run_e2e_isolated.py e2e_gold_miner_smoke")
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    errors = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, executable_path=os.environ.get("GAMEHUB_TEST_CHROMIUM"))
+        host = Player(browser, errors, 1180, 820)
+        guest = Player(browser, errors, 320, 568, touch=True)
+        code = host.open_lobby()
+        a, b = host.page, guest.page
+        b.goto(f"{BASE}/gold-miner/{code}")
+        b.get_by_text("准 备", exact=True).click()
+        a.get_by_text("开始游戏", exact=True).click()
+        first = host.message("game_start")["game"]
+        second = guest.message("game_start")["game"]
+        assert first["match_id"] == second["match_id"]
+        assert first["objects"] == second["objects"] and first["your_seat"] != second["your_seat"]
+
+        for page, filename in [(a, "gold-miner-wide.png"), (b, "gold-miner-320x568.png")]:
+            expect(page.get_by_test_id("gold-miner-board")).to_be_visible()
+            expect(page.get_by_test_id("gold-miner-cast")).to_be_in_viewport(ratio=0.95)
+            page.screenshot(path=OUTPUT / filename)
+        a.bring_to_front()
+        host.message("gold_miner_state", lambda msg: msg["game"]["can_cast"])
+        a.keyboard.press("Space")
+        shot = host.message("gold_miner_state", lambda msg: msg.get("action_id"))
+        assert shot["game"]["hook"]["phase"] == "extend"
+        other_view = guest.message("gold_miner_state", lambda msg: msg["game"]["revision"] == shot["game"]["revision"])
+        assert other_view["game"]["hook"]["phase"] == "swing" and "action_id" not in other_view
+
+        b.bring_to_front()
+        b.get_by_test_id("gold-miner-cast").tap()
+        guest.message("gold_miner_state", lambda msg: msg.get("action_id"))
+        offset = len(guest.frames)
+        b.reload()
+        guest.message("sync", lambda msg: (msg.get("game") or {}).get("match_id") == first["match_id"], offset=offset)
+        expect(b.get_by_test_id("gold-miner-board")).to_be_visible()
+        b.get_by_test_id("gold-miner-leave").click()
+        b.get_by_test_id("gold-miner-leave-confirm").click()
+        host.message("gold_miner_state", lambda msg: any(
+            row["user_id"] == guest.uid and row["finish_reason"] for row in msg["game"]["standings"]))
+
+        a.bring_to_front()
+        over = host.message("game_over", timeout=150)["game"]
+        assert over["reason"] == "ranking" and over["stage"] == 3
+        assert next(row for row in over["standings"] if row["user_id"] == host.uid)["rank"] == 1
+        a.get_by_test_id("game-result-history").click()
+        a.locator('[data-testid^="history-record-"]').filter(has_text="矿脉竞速").first.click()
+        expect(a.get_by_test_id("gold-miner-history")).to_be_visible()
+        a.screenshot(path=OUTPUT / "gold-miner-history.png")
+        a.go_back()
+        expect(a.get_by_text("房间号", exact=True)).to_be_visible()
+        for tier in ("easy", "normal", "hard"):
+            a.get_by_test_id(f"bot-difficulty-{tier}").click()
+            a.get_by_text("添加人机", exact=True).click()
+        a.get_by_text("开始游戏", exact=True).click()
+        retry = host.message("game_start", lambda msg: msg["game"]["match_id"] != first["match_id"])["game"]
+        assert {row["ai_difficulty"] for row in retry["standings"] if row["is_bot"]} == {"easy", "normal", "hard"}
+        host.message("gold_miner_state", lambda msg: msg["game"]["match_id"] == retry["match_id"]
+                     and any(row["is_bot"] and row["score"] > 0 for row in msg["game"]["standings"]))
+        assert not errors, errors
+        browser.close()
+    print("矿脉竞速通过：短屏、触控、键盘、独立盘面、刷新保座、自然结算、战绩、三档人机和续开")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

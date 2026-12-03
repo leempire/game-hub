@@ -29,7 +29,7 @@ def battle_db(tmp_path, monkeypatch):
 
 
 def insert(game, uid, *, result="win", score=None, elapsed=None, completed=True,
-           challenge_date=None, practice=False, bots=False, settings=None, ended=None):
+           challenge_date=None, practice=False, bots=False, settings=None, ended=None, snapshot=None):
     room = default_room(game)
     if settings:
         room.update(settings)
@@ -46,8 +46,8 @@ def insert(game, uid, *, result="win", score=None, elapsed=None, completed=True,
         (game, room_code, players_json, results_json, snapshot_json, started_at, ended_at,
          has_bots, practice, challenge_date, participants_indexed, competition_indexed,
          rules_key, rules_label)
-        VALUES (?, '123456', '[]', '[]', '{}', ?, ?, ?, ?, ?, 1, 1, ?, ?)""",
-        (game, TODAY, ended or datetime.now(timezone.utc).isoformat(), int(bots),
+        VALUES (?, '123456', '[]', '[]', ?, ?, ?, ?, ?, ?, 1, 1, ?, ?)""",
+        (game, json.dumps(snapshot or {}), TODAY, ended or datetime.now(timezone.utc).isoformat(), int(bots),
          int(practice), challenge_date, key, label))
     record_id = cursor.lastrowid
     conn.execute("""INSERT INTO game_participants VALUES (?, ?, ?, 1, ?)""",
@@ -67,6 +67,57 @@ def test_win_ties_are_shared_rank_and_stable_user_order():
         (1, 2, 1), (2, 2, 1), (3, 1, 3),
     ]
     assert board["own"]["user_id"] == 3
+
+
+@pytest.mark.parametrize(("game", "count"), [
+    ("abyss", 1), ("concentration", 2), ("doudizhu", 3), ("fish", 1),
+    ("guandan", 4), ("turtle_soup", 1), ("undercover", 4),
+])
+def test_room_game_shows_existing_wins_in_its_standard_player_scope(game, count):
+    insert(game, 1, settings={"players": [None] * count})
+    board = get_leaderboard(game, 1)
+    assert board["rules_label"].startswith(f"{count}人 / ")
+    assert [(item["user_id"], item["value"]) for item in board["items"]] == [(1, 1)]
+
+
+def test_fish_regular_high_score_uses_ranked_finishes_and_excludes_daily_records():
+    for uid, score, rank, day in [(1, 80, 1, None), (1, 50, 1, None), (2, 200, None, None),
+                                  (2, 500, 1, TODAY)]:
+        insert("fish", uid, score=score, completed=False, challenge_date=day,
+               snapshot={"game": "fish", "reason": "no_survivors",
+                         "ranking": [{"id": uid, "rank": rank, "score": score}]})
+    database.init_db(database._db_path)
+
+    regular = get_leaderboard("fish", 1, metric="score")
+    assert [(item["user_id"], item["value"]) for item in regular["items"]] == [(1, 80)]
+    daily = get_leaderboard("fish", 2, metric="score", challenge_date=TODAY)
+    assert [(item["user_id"], item["value"]) for item in daily["items"]] == [(2, 500)]
+
+
+def test_stasis_counts_team_clear_and_excludes_surrender_from_historical_wins():
+    for uid, winner, surrendered in [(1, "players", False), (2, "players", True), (3, "entity", False)]:
+        insert("stasis", uid, result="lose", completed=False,
+               snapshot={"winner": winner, "ranking": [{"uid": uid, "surrendered": surrendered}]})
+    database.init_db(database._db_path)
+
+    board = get_leaderboard("stasis", 1)
+    assert [(item["user_id"], item["value"]) for item in board["items"]] == [(1, 1)]
+
+
+def test_existing_memory_game_uses_original_roster_and_card_count_after_departure():
+    record = insert("concentration", 1, snapshot={"game": "concentration", "card_count": 16})
+    conn = database.get_conn()
+    conn.execute("UPDATE game_records SET players_json=? WHERE id=?",
+                 (json.dumps([{"user_id": uid} for uid in (1, 2, 3)]), record))
+    conn.commit()
+    conn.close()
+    database.init_db(database._db_path)
+
+    board = get_leaderboard("concentration", 1)
+    assert board["items"] == []
+    scope = next(scope for scope in board["scopes"] if scope["label"].startswith("3人 / "))
+    assert "16 张" in scope["label"]
+    assert get_leaderboard("concentration", 1, rules_key=scope["key"])["own"]["value"] == 1
 
 
 def test_excludes_entire_bot_games_practice_other_games_and_banned_users():

@@ -10,6 +10,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.security import decode_token_ws
 from app.database import get_conn, row_to_user
 from app import turtle_soup_host, turtle_soup_views, undercover_bots, abyss_stream, room_manager as rm, spectating
+from app import gold_miner_timing
 from app.game.minesweeper import game_to_sync as mine_game_to_sync
 from app.game.reversi import game_to_sync as reversi_game_to_sync
 from app.game.battleship import game_to_sync as bs_game_to_sync
@@ -58,6 +59,24 @@ def _register_dc_timeout_callback():
 
     async def _on_timeout(code: str, winner: str | int, timeout_event: dict | None = None):
         room = rm.get_room(code)
+        if timeout_event and timeout_event.get("game") == "gold_miner":
+            if room and room.get("game_state") is timeout_event["game_state"]:
+                if timeout_event["action"] == "game_over" or room["status"] == "playing":
+                    send_gold_miner_update(room, lobby=True)
+                else:
+                    await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(room)})
+            elif room is None:
+                await _broadcast(code, {"type": "room_closed"})
+            return
+        if timeout_event and timeout_event.get("game") == "fruit_bell":
+            if room and room.get("game_state") is timeout_event["game_state"]:
+                if timeout_event["lobby_only"]:
+                    await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(room)})
+                elif room["game_state"]["revision"] == timeout_event["revision"]:
+                    _send_fruit_bell_update(room, lobby=True)
+                elif room["status"] == "playing":
+                    await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(room)})
+            return
         if timeout_event and timeout_event.get('game') == 'turtle_soup':
             if room and room.get('game_state') is timeout_event['game_state']:
                 _send_turtle_soup_update(room)
@@ -144,7 +163,15 @@ async def ws_room(websocket: WebSocket, code: str):
         return
     await websocket.accept()
     is_undercover = room["game"] == "undercover"
-    private_round = is_undercover or room["game"] in ("turtle_soup", "doudizhu", "guandan", "concentration")
+    is_fruit_bell = room["game"] == "fruit_bell"
+    is_gold_miner = room["game"] == "gold_miner"
+    if room["game"] in ("fruit_bell", "gold_miner"):
+        from app.routers.rooms import game_update_required
+        if message := game_update_required(room["game"], websocket.query_params.get("game_capability", "")):
+            await _send_ws(websocket, {"type": "error", "message": message})
+            await websocket.close(code=4003, reason=message)
+            return
+    private_round = is_undercover or room["game"] in ("turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
     if private_round and (rm.get_room(code) is not room
                           or not any(p["id"] == user_id for p in room["players"])):
         await websocket.close(code=4003, reason="你不在房间中")
@@ -158,6 +185,8 @@ async def ws_room(websocket: WebSocket, code: str):
     try:
         was_paused = (is_undercover and room["status"] == "playing"
                       and not rm.room_timing.undercover_online(room))
+        fruit_was_playing = is_fruit_bell and room["status"] == "playing"
+        miner_was_playing = is_gold_miner and room["status"] == "playing"
         reconnected = rm.handle_player_reconnect(code, user_id)
         if is_undercover:
             if not reconnected:
@@ -166,11 +195,15 @@ async def ws_room(websocket: WebSocket, code: str):
             _stasis_enqueue(websocket, _build_sync(room, user_id))
             if was_paused and (rm.room_timing.undercover_online(room) or room["status"] == "waiting"):
                 _send_undercover_update(room, exclude={user_id})
-        elif room["game"] in ("turtle_soup", "guandan", "concentration"):
+        elif room["game"] in ("turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
             if not reconnected:
                 await websocket.close(code=4003, reason="你不在房间中")
                 return
             _stasis_enqueue(websocket, _build_sync(room, user_id))
+            if fruit_was_playing:
+                _send_fruit_bell_update(room, exclude={user_id})
+            if miner_was_playing:
+                send_gold_miner_update(room, exclude={user_id})
             if room["game"] == "guandan" and room["status"] == "playing":
                 _maybe_schedule_bot_turn(code, room, room["game_state"])
         else:
@@ -231,11 +264,15 @@ async def ws_room(websocket: WebSocket, code: str):
             had_active = is_undercover and rm.room_timing.undercover_online(room)
             loop = asyncio.get_event_loop()
             rm.handle_player_disconnect(code, user_id, loop)
+            if is_fruit_bell and status_before == "playing":
+                _send_fruit_bell_update(room)
+            if is_gold_miner and status_before == "playing":
+                send_gold_miner_update(room)
             if is_undercover and status_before == "playing" and (
                 state.get("revision") != revision_before or (had_active and not rm.room_timing.undercover_online(room))
             ):
                 _send_undercover_update(room)
-            if status_before == "playing" and (not is_undercover or room["status"] == "playing"):
+            if status_before == "playing" and (not (is_undercover or is_fruit_bell or is_gold_miner) or room["status"] == "playing"):
                 await _broadcast(code, {
                     "type": "player_disconnected", "user_id": user_id,
                     # 重连倒计时的起点（测试会把超时调小，客户端别写死 120）
@@ -294,7 +331,19 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
     if msg_type == "concentration_flip":
         await _handle_concentration_flip(code, room, user_id, data)
         return
-    if room["game"] == "concentration" and msg_type not in (
+    if msg_type in ("fruit_bell_flip", "fruit_bell_ring"):
+        if room["game"] == "fruit_bell":
+            _apply_fruit_bell_action(room, user_id, data)
+        else:
+            await _send_error(code, user_id, "当前房间未开启果篮抢铃")
+        return
+    if msg_type in ("gold_miner_cast", "gold_miner_release"):
+        if room["game"] == "gold_miner":
+            _apply_gold_miner_action(room, user_id, data)
+        else:
+            await _send_error(code, user_id, "当前房间未开启矿脉竞速")
+        return
+    if room["game"] in ("concentration", "fruit_bell", "gold_miner") and msg_type not in (
         "ping", "ready", "unready", "start", "add_bot", "remove_bot", "room_setting",
         "swap_request", "swap_respond", "surrender", "leave",
     ):
@@ -332,7 +381,15 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
         conns = _connections.get(code, {})
         ws = conns.get(user_id)
         if ws:
-            await _send_ws(ws, {"type": "pong"})
+            payload = {"type": "pong"}
+            if room["game"] == "gold_miner" and (state := room.get("game_state")):
+                if gold_miner_timing.settle(room):
+                    send_gold_miner_update(room)
+                probe = data.get("gold_miner_probe")
+                if type(probe) in (int, float) and 0 <= probe <= 2**53 - 1:
+                    payload.update(gold_miner_probe=probe, match_id=state["match_id"],
+                                   elapsed_ms=state["elapsed_ms"], paused=state.get("paused", False))
+            await _send_ws(ws, payload)
     elif msg_type == "ready":
         await _handle_ready(code, user_id)
     elif msg_type == "unready":
@@ -478,7 +535,7 @@ async def _handle_start(code: str, user_id: int):
                 and all(p["ready"] for p in room["players"] if p["id"] != user_id)):
             players = [p["id"] for p in room["players"]]
             round_number = room.get("round", 0)
-            prepared = await asyncio.to_thread(rm.spider.create_game)
+            prepared = await asyncio.to_thread(rm.prepare_spider_game, room)
             if rm.get_room(code) is not room or players != [p["id"] for p in room["players"]]:
                 await _send_error(code, user_id, "房间人数已变化，请重新开始")
                 return
@@ -500,11 +557,15 @@ async def _handle_start(code: str, user_id: int):
             await _send_ws(ws, {"type": "error", "message": "无法开始游戏"})
         return
     if room["game"] == "spider":
+        challenge = rm.challenge_info(room)
         for pid, board in gs["boards"].items():
             if rm.get_room(code) is not room or room["game_state"] is not gs or room["status"] != "playing":
                 return
+            view = rm.spider.game_to_sync(board)
+            if challenge is not None:
+                view["challenge"] = challenge
             await _send_to(code, pid, {"type": "game_start", "room": rm.room_to_dict(room),
-                                      "game": rm.spider.game_to_sync(board)})
+                                      "game": view})
         return
     if room["game"] == "minesweeper":
         players_info = rm._get_players_info(room)
@@ -547,8 +608,17 @@ async def _handle_start(code: str, user_id: int):
     if room["game"] == "concentration":
         _send_concentration_update(room, kind="game_start")
         return
+    if room["game"] == "fruit_bell":
+        _send_fruit_bell_update(room, kind="game_start")
+        return
+    if room["game"] == "gold_miner":
+        send_gold_miner_update(room, kind="game_start")
+        return
     if room["game"] == "fish":
-        _stasis_send_all(code, {"type": "game_start", "game": fish.snapshot(gs)})
+        view = fish.snapshot(gs)
+        if challenge := rm.challenge_info(room):
+            view["challenge"] = challenge
+        _stasis_send_all(code, {"type": "game_start", "game": view})
         return
     if room["game"] == "abyss":
         _stasis_send_all(code, {"type": "game_start", "game": abyss.snapshot(gs)})
@@ -990,6 +1060,14 @@ async def _handle_surrender(code: str, user_id: int):
         if rm.concentration_forfeit(room, user_id, "surrender"):
             _send_concentration_update(room)
         return
+    if room["game"] == "fruit_bell":
+        if rm.fruit_bell_forfeit(room, user_id, "surrender"):
+            _send_fruit_bell_update(room)
+        return
+    if room["game"] == "gold_miner":
+        if rm.user_in_game(room, user_id) and rm.forfeit_gold_miner(room, user_id, "surrender"):
+            send_gold_miner_update(room, forfeiter=user_id)
+        return
     if room["game"] in ("abyss", "fish"):
         await _handle_leave(code, user_id)
         return
@@ -1121,7 +1199,7 @@ async def _handle_leave(code: str, user_id: int):
     if ws is not None and conns.get(user_id) is ws:
         conns.pop(user_id)
         try:
-            if room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration") and (tail := _pending_send(ws)) is not None:
+            if room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
                 await tail
             await ws.close()
         except Exception:
@@ -1148,6 +1226,18 @@ async def _broadcast_leave(code: str, user_id: int, action: str,
     if updated_room and updated_room["game"] == "concentration":
         if action == "game_over" or updated_room["status"] == "playing":
             _send_concentration_update(updated_room, lobby=True)
+        else:
+            await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(updated_room)})
+        return
+    if updated_room and updated_room["game"] == "fruit_bell":
+        if action == "game_over" or updated_room["status"] == "playing":
+            _send_fruit_bell_update(updated_room, lobby=True)
+        else:
+            await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(updated_room)})
+        return
+    if updated_room and updated_room["game"] == "gold_miner":
+        if action == "game_over" or updated_room["status"] == "playing":
+            send_gold_miner_update(updated_room, lobby=True)
         else:
             await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(updated_room)})
         return
@@ -1242,7 +1332,7 @@ async def _broadcast(code: str, message: dict, exclude: set[int] | None = None):
     conns = _connections.get(code, {})
     room = rm.get_room(code)
     exclude = exclude or set()
-    if room and room["game"] in ("turtle_soup", "undercover", "guandan", "concentration"):
+    if room and room["game"] in ("turtle_soup", "undercover", "guandan", "concentration", "fruit_bell"):
         for p in room["players"]:
             uid = p["id"]
             if uid not in exclude and uid in conns:
@@ -1316,6 +1406,12 @@ def _build_sync(room: dict, user_id: int) -> dict:
         elif room["game"] == "concentration":
             if user_id in room["game_state"]["scores"]:
                 game_info = concentration.view(room["game_state"])
+        elif room["game"] == "fruit_bell":
+            if user_id in room["game_state"]["player_ids"]:
+                game_info = rm.fruit_bell_view(room, user_id)
+        elif room["game"] == "gold_miner":
+            if user_id in room["game_state"]["players"]:
+                game_info = gold_miner_timing.view(room, user_id)
         elif room["game"] == "fish":
             game_info = fish.snapshot(room["game_state"])
         elif room["game"] == "abyss":
@@ -1328,7 +1424,7 @@ def _build_sync(room: dict, user_id: int) -> dict:
             game_info = lzq.game_to_sync(room["game_state"], user_id)
         else:
             game_info = _game_state_for_sync(room["game_state"], user_id)
-    if game_info is not None and room["game"] not in ("turtle_soup", "undercover", "guandan", "concentration"):
+    if game_info is not None and room["game"] not in ("turtle_soup", "undercover", "guandan", "concentration", "fruit_bell", "gold_miner"):
         game_info = _timed_view(room, user_id, game_info)
     if game_info is not None and room.get("challenge_date"):
         game_info["challenge"] = rm.challenge_info(room)
@@ -1350,6 +1446,12 @@ def _build_sync(room: dict, user_id: int) -> dict:
            and (result := _undercover_result(room, user_id)) is not None else {}),
         **({"concentration_result": result} if room["game"] == "concentration"
            and (result := _concentration_result(room, user_id)) is not None else {}),
+        **({"fruit_bell_result": rm.fruit_bell_view(room, user_id)} if room["game"] == "fruit_bell"
+           and room["status"] == "waiting" and (state := room.get("game_state")) and state["finished"]
+           and user_id in state["player_ids"] else {}),
+        **({"gold_miner_result": gold_miner_timing.view(room, user_id)} if room["game"] == "gold_miner"
+           and room["status"] == "waiting" and (state := room.get("game_state")) and state["finished"]
+           and user_id in state["players"] else {}),
         **({"doudizhu_result": result} if room["game"] == "doudizhu"
            and (result := _doudizhu_result(room.get("game_state"), user_id)) is not None else {}),
         **({"guandan_result": result} if room["game"] == "guandan"
@@ -1406,6 +1508,107 @@ async def _handle_concentration_flip(code: str, room: dict, user_id: int, data: 
         _send_concentration_update(room, only=None if changed else user_id)
     elif ws is not None and (result := _concentration_result(room, user_id)) and result["match_id"] == data.get("match_id"):
         _stasis_enqueue(ws, _build_sync(room, user_id))
+
+
+def _send_fruit_bell_update(room: dict, *, kind="fruit_bell_state", lobby=False, exclude=frozenset()):
+    from app import fruit_bell_bots
+
+    code = room["code"]
+    if rm.get_room(code) is not room:
+        fruit_bell_bots.cancel(code)
+        return
+    state = room["game_state"]
+    connections = _connections.get(code, {})
+    room_view = rm.room_to_dict(room) if kind == "game_start" or lobby or state["finished"] else None
+    over = {"type": "game_over", "game": "fruit_bell", "mode": state["mode"],
+            "match_id": state["match_id"], "winner": state["winner"], "reason": state["reason"]}
+    for player in room["players"]:
+        user_id = player["id"]
+        connection = connections.get(user_id)
+        if connection is None or user_id in exclude:
+            continue
+        if user_id in state["player_ids"]:
+            payload = {"type": kind, "game": rm.fruit_bell_view(room, user_id)}
+            if kind == "game_start":
+                payload["room"] = room_view
+            _stasis_enqueue(connection, payload)
+            if state["finished"]:
+                _stasis_enqueue(connection, over)
+        if lobby or state["finished"]:
+            _stasis_enqueue(connection, {"type": "lobby", "room": room_view})
+    fruit_bell_bots.schedule(room, _apply_fruit_bell_action)
+
+
+def _apply_fruit_bell_action(room: dict, user_id: int, data: dict):
+    status, error, changed = rm.fruit_bell_action(room, user_id, data)
+    ws = _connections.get(room["code"], {}).get(user_id)
+    if ws is not None:
+        cursor = "turn_id" if data["type"] == "fruit_bell_flip" else "reveal_id"
+        _stasis_enqueue(ws, {"type": "fruit_bell_ack", "match_id": data.get("match_id"),
+                             cursor: data.get(cursor), "status": status, "message": error})
+        if error and not changed:
+            _stasis_enqueue(ws, _build_sync(room, user_id))
+    if changed:
+        _send_fruit_bell_update(room)
+
+
+def send_gold_miner_update(room: dict, *, kind="gold_miner_state", lobby=False,
+                           exclude=frozenset(), ack=None, only=None, forfeiter=None):
+    code = room["code"]
+    if rm.get_room(code) is not room:
+        return
+    state = room["game_state"]
+    lobby_view = rm.room_to_dict(room) if kind == "game_start" or lobby or state["finished"] else None
+    connections = _connections.get(code, {})
+    for player in room["players"]:
+        uid = player["id"]
+        connection = connections.get(uid)
+        if connection is None or uid in exclude or (only is not None and uid != only):
+            continue
+        if uid in state["players"]:
+            message_type = "game_over" if state["finished"] or uid == forfeiter else kind
+            view = gold_miner_timing.view(room, uid)
+            message = {"type": message_type, "game": view}
+            if message_type == "game_over":
+                message.update(match_id=state["match_id"], reason=state["reason"] or "surrender")
+            elif kind == "game_start":
+                message["room"] = lobby_view
+            if ack is not None and uid == ack[0]:
+                message["action_id"] = ack[1]
+            _stasis_enqueue(connection, message)
+        if lobby or state["finished"]:
+            _stasis_enqueue(connection, {"type": "lobby", "room": lobby_view})
+
+
+def _apply_gold_miner_action(room: dict, user_id: int, data: dict):
+    from app.game import gold_miner
+
+    advanced = gold_miner_timing.settle(room)
+    state = room.get("game_state")
+    action_id = data.get("action_id")
+    valid_id = isinstance(action_id, str) and 1 <= len(action_id) <= 64
+    try:
+        if state is None or state["match_id"] != data.get("match_id"):
+            raise ValueError("对局已更新")
+        if room["status"] != "playing":
+            raise ValueError("本局已结束")
+        if not rm.user_in_game(room, user_id):
+            raise ValueError("当前席位不能操作")
+        if not valid_id or type(data.get("stage")) is not int:
+            raise ValueError("采矿操作参数无效")
+        action = "cast" if data["type"] == "gold_miner_cast" else "release"
+        applied = gold_miner.apply_action(state, user_id, action, data["stage"], action_id)
+    except ValueError as error:
+        if advanced:
+            send_gold_miner_update(room)
+        connection = _connections.get(room["code"], {}).get(user_id)
+        if connection is not None:
+            _stasis_enqueue(connection, {"type": "error", "message": str(error),
+                                         "action_id": action_id if valid_id else None})
+        return
+    if applied:
+        gold_miner_timing.record_change(room)
+    send_gold_miner_update(room, ack=(user_id, action_id), only=None if applied or advanced else user_id)
 
 
 def _doudizhu_result(gs: dict | None, user_id: int) -> dict | None:
@@ -3376,7 +3579,7 @@ async def reschedule_after_restore():
                 for p in room["players"]:
                     if not p["connected"] and rm.user_in_game(room, p["id"]):
                         rm._start_dc_timer(room["code"], p["id"], asyncio.get_running_loop())
-            elif room["game"] in ("doudizhu", "guandan", "concentration"):
+            elif room["game"] in ("doudizhu", "guandan", "concentration", "gold_miner"):
                 continue  # The first reconnect resumes disconnect grace for the other seats.
             elif room["game"] == "battleship" and gs.get("phase") == "placing":
                 for pid in gs["player_colors"]:
@@ -3418,7 +3621,7 @@ def _broadcast_lobby_after_game_end(room: dict):
     callback preserves the old lobby-only notification while reading the final
     membership, rather than capturing stale room_to_dict data during the save.
     """
-    if room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration"):
+    if room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner"):
         return  # The result and lobby are enqueued together for each recipient.
     room["_lobby_after_game_over"] = True
     try:
@@ -3475,6 +3678,9 @@ async def _on_room_deadline(code: str, room: dict, event: str):
     elif event == "concentration":
         if rm.expire_concentration(room):
             _send_concentration_update(room)
+    elif event == "fruit_bell":
+        if rm.expire_fruit_bell(room):
+            _send_fruit_bell_update(room)
     elif event == "checkpoint" and room["status"] == "playing":
         if gs.get("clock"):
             await _broadcast(code, {"type": "clock_update", "clock": rm.room_timing.decorate(room, {})["clock"]})

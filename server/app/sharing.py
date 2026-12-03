@@ -25,6 +25,8 @@ _UNDERCOVER_SUMMARY_FIELDS = {'game', 'round', 'winner', 'reason'}
 _GUANDAN_SUMMARY_FIELDS = {'game', 'players', 'levels', 'deal', 'winner', 'reason', 'deal_result'}
 _CONCENTRATION_SUMMARY_FIELDS = {'game', 'scores', 'card_count'}
 _CONCENTRATION_SCORE_FIELDS = {'id', 'pairs', 'rank', 'forfeited'}
+_FRUIT_BELL_SUMMARY_FIELDS = {'game', 'mode', 'pace', 'scores', 'pot_count', 'winner', 'reason'}
+_FRUIT_BELL_SCORE_FIELDS = {'id', 'score', 'card_count', 'rank', 'correct', 'wrong', 'forfeited', 'eliminated'}
 _PLAYER_FIELDS = {'user_id', 'username', 'nickname', 'seat', 'color', 'is_bot', 'ai_difficulty'}
 _RESULT_FIELDS = {'username', 'result', 'rank', 'score', 'elapsed_ms', 'difficulty'}
 
@@ -114,6 +116,7 @@ def public_share(token: str) -> dict | None:
         fields = {'abyss': _ABYSS_SUMMARY_FIELDS, 'undercover': _UNDERCOVER_SUMMARY_FIELDS,
                   'guandan': _GUANDAN_SUMMARY_FIELDS,
                   'concentration': _CONCENTRATION_SUMMARY_FIELDS,
+                  'fruit_bell': _FRUIT_BELL_SUMMARY_FIELDS,
                   'turtle_soup': {'game', 'title', 'surface', 'winner', 'reason', 'request_count'}}.get(row['game'], _SNAPSHOT_FIELDS)
         snapshot = _public_values({key: value for key, value in snapshot.items() if key in fields})
         if isinstance(soup_source, dict):
@@ -127,6 +130,11 @@ def public_share(token: str) -> dict | None:
         if row['game'] == 'concentration':
             snapshot['scores'] = [
                 {key: value for key, value in score.items() if key in _CONCENTRATION_SCORE_FIELDS}
+                for score in snapshot.get('scores', [])
+            ]
+        if row['game'] == 'fruit_bell':
+            snapshot['scores'] = [
+                {key: value for key, value in score.items() if key in _FRUIT_BELL_SCORE_FIELDS}
                 for score in snapshot.get('scores', [])
             ]
         return {

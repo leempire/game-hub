@@ -104,11 +104,12 @@ export function ChoiceModal<K extends string | number>({ visible, title, hint, g
 }
 
 /** 游戏候选（弹窗版，按分类分组）。 */
-export function GameChoiceModal({ visible, value, onPick, onClose }: {
+export function GameChoiceModal({ visible, value, onPick, onClose, exclude }: {
   visible: boolean;
   value: GameKey;
   onPick: (key: GameKey) => void;
   onClose: () => void;
+  exclude?: readonly GameKey[];
 }) {
   return (
     <AppModal visible={visible} onClose={onClose} testID="game-choice-modal">
@@ -117,7 +118,7 @@ export function GameChoiceModal({ visible, value, onPick, onClose }: {
         <View key={category.key} style={styles.group}>
           <Text style={styles.groupTitle}>{category.name}</Text>
           <View style={styles.options}>
-            {GAMES.filter((game) => game.category === category.key).map((game) => {
+            {GAMES.filter((game) => game.category === category.key && !exclude?.includes(game.key)).map((game) => {
               const active = game.key === value;
               return (
                 <TouchableOpacity
