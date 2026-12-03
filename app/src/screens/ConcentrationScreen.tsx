@@ -268,7 +268,11 @@ export default function ConcentrationScreen({ code }: { code: string }) {
         players={scores.map(score => ({ id: score.id, name: names[score.id] ?? name(score.id), isMe: score.id === uid,
           identity: score.forfeited ? '弃权' : score.rank == null ? undefined : `第 ${score.rank} 名`, detail: `${score.pairs} 对` }))}
         roomButtonTestID="concentration-back-to-room" onBackToRoom={backToRoom}
-        onViewHistory={() => { backToRoom(); navigation.navigate('History'); }} />}
+        onViewHistory={() => {
+          backToRoom();
+          // Commit Room before History so Web linking retains the room entry.
+          requestAnimationFrame(() => navigation.navigate('History'));
+        }} />}
     </GameShell>
   </View>;
 }
