@@ -249,6 +249,10 @@ def test_eliminated_ai_observer_resumes_but_bots_alone_pause(account, monkeypatc
     ai_credits.set_balance(1, 100, 1)
     room = _room()
     gs = rm.start_game(room['code'], 1)
+    # Keep a live undercover among the bots: eliminating the sole undercover
+    # ends the round, which does not exercise the observer-resume path.
+    spy = room['players'][1]['id']
+    gs['roles'] = {uid: 'undercover' if uid == spy else 'civilian' for uid in gs['player_ids']}
     gs['alive'].remove(1)
     gs['pending_speakers'] = [uid for uid in gs['pending_speakers'] if uid != 1]
     assert room_timing.undercover_online(room)
