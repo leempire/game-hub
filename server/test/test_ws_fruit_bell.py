@@ -288,3 +288,35 @@ def test_restore_rearms_grace_for_offline_forfeiter(client):
             assert (code, peer) in rm._dc_tasks
 
         client.portal.call(restart_and_reconnect)
+
+
+@pytest.mark.parametrize("mode", ["classic", "simple"])
+def test_restore_only_forfeiter_reconnects_expires_absent_players(client, monkeypatch, mode):
+    monkeypatch.setattr(rm, "_disconnect_timeout", 0.15)
+    with ExitStack() as stack:
+        room, (host, peer), (_, peer_token), sockets = _lobby(client, stack)
+        code = room["code"]
+        sockets[host].send_json({"type": "add_bot", "difficulty": "easy"})
+        _recv(sockets[host], "lobby", lambda msg: len(msg["room"]["players"]) == 3)
+        _set_mode(sockets[host], mode)
+        _recv(sockets[host], "lobby", lambda msg: _mode(msg["room"]) == mode)
+        _start(sockets, host, peer, mode)
+        sockets[peer].send_json({"type": "surrender"})
+        _recv(sockets[host], "fruit_bell_state", lambda msg: any(
+            row["id"] == peer and row["forfeited"] for row in msg["game"]["scores"]
+        ))
+
+        async def restart():
+            room_timing.forget(code)
+            rm._cancel_all_dc_tasks(code)
+            rm._rooms.pop(code)
+            assert rm.restore_rooms() == 1
+
+        client.portal.call(restart)
+        with _socket(client, code, peer_token) as observer:
+            state = _recv(observer, "sync")
+            assert not state["in_game"] and state["game"]["paused"]
+            assert (code, host) in rm._dc_tasks
+            _recv(observer, "game_over")
+            lobby = _recv(observer, "lobby", lambda msg: msg["room"]["status"] == "waiting")
+            assert host not in [player["id"] for player in lobby["room"]["players"]]

@@ -4261,8 +4261,8 @@ def handle_player_reconnect(code: str, user_id: int):
                     if not other.get("is_bot") and not other["connected"] and (code, other["id"]) not in _dc_tasks:
                         _start_dc_timer(code, other["id"], asyncio.get_running_loop())
             if room["status"] == "playing" and (
-                room["game"] == "gold_miner"
-                or room["game"] in ("concentration", "fruit_bell") and user_in_game(room, user_id)
+                room["game"] in ("fruit_bell", "gold_miner")
+                or room["game"] == "concentration" and user_in_game(room, user_id)
             ):
                 try:
                     loop = asyncio.get_running_loop()

@@ -109,6 +109,10 @@ def checks(api):
         page.goto(BASE + '/competition')
         page.get_by_text('排行榜', exact=True).click()
         expect(page.get_by_text('你还没有符合本榜条件的成绩', exact=True)).to_be_visible()
+        page.get_by_test_id('board-game').click()
+        for game in ('fruit_bell', 'gold_miner'):
+            expect(page.get_by_test_id(f'choose-game-{game}')).to_have_count(0)
+        page.get_by_test_id('choose-game-gomoku').click()
         # 游戏 / 时间 / 房规都收进了弹窗选择，不再是一排排常驻芯片。
         page.get_by_test_id('board-filters').click()
         page.get_by_text('近 7 天', exact=True).click()
