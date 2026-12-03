@@ -306,13 +306,14 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   const isTurtleSoup = room.game === 'turtle_soup';
   const isConcentration = room.game === 'concentration';
   const isFruitBell = room.game === 'fruit_bell';
-  const needsEveryoneOnline = isTurtleSoup || isUndercover || isConcentration || isFruitBell || room.game === 'doudizhu' || room.game === 'guandan';
+  const isGoldMiner = room.game === 'gold_miner';
+  const needsEveryoneOnline = isTurtleSoup || isUndercover || isConcentration || isFruitBell || isGoldMiner || room.game === 'doudizhu' || room.game === 'guandan';
   // **房间级设置**（v1.15）：扫雷难度 / 军棋玩法 / 深空休眠地图 / 海战棋棋盘 /
   // UNO 档位与房规全部收进这一份结构，界面只按 `kind` 通用渲染 —— 客户端不认识
   // 任何 `key` 的语义，一行规则都不写。没有可调项的游戏（五子棋等）服务端不下发它。
   const settings = room.settings ?? [];
   // 深空休眠支持人机（stasis_ai.py 做人机队友，由 tick 循环按 1 秒间隔驱动，不是回合制调度）
-  const supportsBots = isUndercover || isFruitBell || room.game === 'gomoku' || room.game === 'reversi' || room.game === 'battleship' || room.game === 'dots' || room.game === 'ludo' || room.game === 'xiangqi' || room.game === 'connect4' || room.game === 'uno' || room.game === 'stasis' || room.game === 'luzhanqi' || room.game === 'uttt' || room.game === 'doudizhu' || room.game === 'guandan';
+  const supportsBots = isUndercover || isFruitBell || isGoldMiner || room.game === 'gomoku' || room.game === 'reversi' || room.game === 'battleship' || room.game === 'dots' || room.game === 'ludo' || room.game === 'xiangqi' || room.game === 'connect4' || room.game === 'uno' || room.game === 'stasis' || room.game === 'luzhanqi' || room.game === 'uttt' || room.game === 'doudizhu' || room.game === 'guandan';
   // 房间只有两种状态：非游戏中即大厅（对局结束的房间回到等待态，可续开）
   const isLobbyStatus = room.status !== 'playing';
   // 谁是卧底要求所有座位在线才能开局，等待时也需要显示离线成员。
@@ -320,11 +321,11 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   const canAddBot = isHost && !isFull && isLobbyStatus && supportsBots;
   // 人数要求：扫雷 1 人即可开（单机）；2048 / 俄罗斯方块 / 蜘蛛纸牌 1-4 人各自独立盘
   // （1 人即可开）；飞行棋 / UNO / 深空休眠 / 精神衰弱至少 2 人，谁是卧底至少 4 人。
-  const minPlayers = isTurtleSoup ? 1 : isUndercover ? 4 : (isLudo || isUno || isStasis || isConcentration || isFruitBell) ? 2 : room.max_players;
+  const minPlayers = isTurtleSoup || isGoldMiner ? 1 : isUndercover ? 4 : (isLudo || isUno || isStasis || isConcentration || isFruitBell) ? 2 : room.max_players;
   const needMorePlayers = isMine || is2048 || isTetris || room.game === 'spider' || room.game === 'abyss' || room.game === 'fish'
     ? false
     : room.players.length < minPlayers;
-  const waitingForOnlinePlayers = needsEveryoneOnline && room.players.some(player => !player.connected);
+  const waitingForOnlinePlayers = needsEveryoneOnline && room.players.some(player => !player.connected && (!isGoldMiner || !player.is_bot));
   const canStart = allReady && !needMorePlayers && !waitingForOnlinePlayers;
   // 邀请好友：只在能进人的等待房出现。密码房 / 挑战房 / 练习房服务端也会拒，
   // 这里先不显示按钮，免得用户点开才看到一句「不能邀请」。

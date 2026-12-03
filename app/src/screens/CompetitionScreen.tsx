@@ -202,7 +202,7 @@ export default function CompetitionScreen() {
         <Text style={styles.hint}>{board.own ? `我的名次：${board.own.rank} · ${formatValue(board.own.value, metric)}` : '你还没有符合本榜条件的成绩'}</Text>
       </Card>}
     </>}
-    <GameChoiceModal visible={gameOpen} value={game as GameKey}
+    <GameChoiceModal visible={gameOpen} value={game as GameKey} exclude={['gold_miner']}
       onPick={pickGame} onClose={() => setGameOpen(false)} />
     <ChoiceModal visible={metricOpen} title="榜单指标" groups={[{ options: metrics }]}
       value={metric} onPick={(key) => { setMetric(key); setBoard(null); }} onClose={() => setMetricOpen(false)} />

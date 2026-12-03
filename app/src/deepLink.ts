@@ -41,6 +41,7 @@ const ROUTE_BY_PATH: Record<string, string> = {
   guandan: 'Guandan',
   concentration: 'Concentration',
   'fruit-bell': 'FruitBell',
+  'gold-miner': 'GoldMiner',
   stasis: 'Stasis',
   abyss: 'Abyss',
   fish: 'Fish',

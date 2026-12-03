@@ -449,6 +449,26 @@ def _build_results_record(room: dict) -> list[dict]:
             results.append({"username": player["username"], "result": result,
                             "rank": row["rank"], "score": row[metric]})
         return results
+    if room["game"] == "gold_miner":
+        standings = _build_snapshot(room)["standings"]
+        tied_first = sum(row["rank"] == 1 for row in standings) > 1
+        results = []
+        for row in sorted(standings, key=lambda row: row["seat"]):
+            if row["finish_reason"]:
+                result = "lose"
+            elif gs["reason"] == "aborted":
+                result = "end"
+            elif gs["reason"] in ("cleared", "target_missed"):
+                result = "win" if gs["reason"] == "cleared" else "lose"
+            elif row["rank"] == 1:
+                result = "draw" if tied_first else "win"
+            else:
+                result = "lose"
+            entry = {"username": row["username"], "result": result, "score": row["score"]}
+            if row["rank"] is not None:
+                entry["rank"] = row["rank"]
+            results.append(entry)
+        return results
     if room["game"] == "concentration":
         from app.game.concentration import score_rows
         scores = {row["id"]: row for row in score_rows(gs)}
@@ -606,6 +626,9 @@ def _build_snapshot(room: dict) -> dict:
     if game == "fruit_bell":
         from app.room_manager import fruit_bell_rules
         return fruit_bell_rules(gs["mode"]).snapshot(gs)
+    if game == "gold_miner":
+        from app.game.gold_miner import snapshot
+        return snapshot(gs)
     if game == "concentration":
         from app.game.concentration import snapshot
         return snapshot(gs)

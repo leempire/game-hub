@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 # Ensure app package is importable when running from server/
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app import turtle_soup_host, undercover_bots
+from app import gold_miner_timing, turtle_soup_host, undercover_bots
 from app.cfg import config, server_dir
 from app.database import init_db, seed_admin, set_password
 from app.security import init_security, hash_password
@@ -95,6 +95,7 @@ async def on_shutdown():
     """Save timed-room balances before the service stops."""
     await asyncio.gather(undercover_bots.shutdown(), turtle_soup_host.shutdown())
     await rm.room_timing.shutdown(rm.all_rooms())
+    gold_miner_timing.shutdown(rm.all_rooms())
 
 
 # Mount routers

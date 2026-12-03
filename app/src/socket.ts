@@ -1,5 +1,5 @@
 import { AppState } from 'react-native';
-import { WS_BASE } from './config';
+import { GAME_CAPABILITIES, WS_BASE } from './config';
 import { onWebOnline } from './backGuard';
 
 export type SocketMessage = Record<string, unknown> & { type: string };
@@ -65,7 +65,7 @@ export class RoomSocket {
 
   private doConnect(): void {
     if (this.closed) return;
-    const url = `${WS_BASE}/ws/room/${this.code}?token=${encodeURIComponent(this.token)}&game_capability=fruit_bell`;
+    const url = `${WS_BASE}/ws/room/${this.code}?token=${encodeURIComponent(this.token)}&game_capability=${GAME_CAPABILITIES}`;
     try {
       this.ws = new WebSocket(url);
     } catch {
@@ -205,7 +205,7 @@ export class RoomSocket {
   ready(): void { this.sendOrQueue({ type: 'ready' }); }
   unready(): void { this.sendOrQueue({ type: 'unready' }); }
   start(): void { this.sendOrQueue({ type: 'start' }); }
-  /** difficulty 仅海战棋有意义（easy/normal/hard），其余游戏服务端忽略。 */
+  /** 支持难度的本地人机使用 easy / normal / hard。 */
   addBot(difficulty?: string): void {
     this.sendOrQueue({ type: 'add_bot', difficulty });
   }
