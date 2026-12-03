@@ -83,7 +83,8 @@ export default function GoldMinerScreen({ code }: { code: string }) {
     if (destination === 'lobby') navigation.popTo('MainTabs');
     else {
       navigation.popTo('Room', { code });
-      if (destination === 'history') navigation.navigate('History');
+      // Commit Room before History so Web linking retains the room entry.
+      if (destination === 'history') requestAnimationFrame(() => navigation.navigate('History'));
     }
   }, [code, navigation]);
   const requestBack = useCallback(() => {

@@ -397,7 +397,11 @@ export default function FruitBellScreen({ code }: { code: string }) {
       </AppModal>
       {game?.finished && <GameResult visible result={result} reason={game.reason ? fruitBellFinishReasons[game.reason] : undefined}
         roomButtonTestID="fruit-bell-result-room" onBackToRoom={backToRoom}
-        onViewHistory={() => { backToRoom(); navigation.navigate('History'); }}>
+        onViewHistory={() => {
+          backToRoom();
+          // Commit Room before History so Web linking retains the room entry.
+          requestAnimationFrame(() => navigation.navigate('History'));
+        }}>
         <FruitBellStandings snapshot={game} viewerId={game.your_uid} name={name} />
       </GameResult>}
     </GameShell>
