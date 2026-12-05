@@ -13,7 +13,7 @@ CHECKPOINT_MS = 5000
 
 @dataclass
 class BotPlan:
-    hook_key: tuple
+    view_key: tuple
     action: str | None
     at_ms: int | None
 
@@ -66,8 +66,9 @@ def _elapsed(clock: RoundClock, now: float) -> int:
     return max(clock.state["elapsed_ms"], clock.start_ms + int((now - clock.anchor) * 1000))
 
 
-def _hook_key(view: dict) -> tuple:
-    return view["stage"], view["phase"], view["hook"]["phase"], view["hook"]["started_ms"]
+def _bot_view_key(view: dict) -> tuple:
+    return (view["stage"], view["phase"], view["hook"]["phase"], view["hook"]["started_ms"],
+            tuple(ore["id"] for ore in view["objects"]))
 
 
 def _schedule_bots(room: dict, clock: RoundClock) -> int | None:
@@ -79,9 +80,9 @@ def _schedule_bots(room: dict, clock: RoundClock) -> int | None:
         if not bot.get("is_bot") or clock.state["players"][uid].get("finish_reason"):
             continue
         view = gold_miner.view_for(clock.state, uid)
-        key = _hook_key(view)
+        key = _bot_view_key(view)
         plan = clock.bots.get(uid)
-        if plan is None or plan.hook_key != key:
+        if plan is None or plan.view_key != key:
             from app.game import gold_miner_ai
 
             rng = random.Random(f"{view['match_id']}:{uid}:{key}")
@@ -114,7 +115,7 @@ def _advance(room: dict, clock: RoundClock, target: int) -> bool:
                 continue
             plan.at_ms = None
             view = gold_miner.view_for(state, uid)
-            if plan.hook_key != _hook_key(view):
+            if plan.view_key != _bot_view_key(view):
                 continue
             try:
                 gold_miner.apply_action(state, uid, plan.action, view["stage"], f"bot-{deadline}")

@@ -19,7 +19,7 @@ from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, ut
 from app.game import spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
-from app.game import turtle_soup, abyss, concentration, doudizhu, fish, guandan, stasis_ai, undercover
+from app.game import turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, stasis_ai, undercover
 
 # Room idle TTL in seconds. Sweeper deletes rooms exceeding this.
 # Monkeypatch this constant in tests to avoid real 30-minute waits.
@@ -378,6 +378,8 @@ def restore_rooms() -> int:
             _restore_spider(room)
         elif room["game"] == "abyss":
             _restore_abyss(room)
+        elif room["game"] == "gold_miner":
+            room["max_players"] = gold_miner.MAX_PLAYERS
         _normalize_restored_rules(room)
         for p in room.get("players", []):
             if p.get("is_bot"):
@@ -559,8 +561,8 @@ def create_room(
     room_name = name or f"{user['username']}的房间"
     # 深空休眠 6 人（12 间舱室 / 12 个座位），其余多人游戏 4 人上限
     max_players = {"turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
-                   "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6}.get(
-        game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish", "gold_miner") else 2)
+                   "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6, "gold_miner": gold_miner.MAX_PLAYERS}.get(
+        game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish") else 2)
     room = {
         "code": code,
         "name": room_name,
@@ -2003,8 +2005,8 @@ _fish_tasks: dict[str, asyncio.Task] = {}
 
 
 def _start_gold_miner(room: dict) -> dict:
-    from app.game import gold_miner
-
+    if len(room["players"]) > gold_miner.MAX_PLAYERS:
+        raise ValueError("请先将席位减至 3 席")
     humans = [player for player in room["players"] if not player.get("is_bot")]
     if not humans or not all(player["connected"] for player in humans):
         raise ValueError("所有真人在线后才能开始采矿")

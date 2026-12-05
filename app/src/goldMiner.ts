@@ -16,7 +16,7 @@ export interface GoldMinerObject {
   motion_started_ms?: number;
 }
 
-export interface GoldMinerBlast { x: number; y: number; radius: number; at_ms: number }
+export interface GoldMinerBlast { x: number; y: number; radius: number; at_ms: number; seat?: number }
 
 export function goldMinerObjectX(object: GoldMinerObject, elapsed: number): number {
   const { patrol_span: span, patrol_turn_ms: turn, motion_started_ms: start } = object;
@@ -34,6 +34,12 @@ export interface GoldMinerHook {
   from_length: number;
   to_length: number;
   cargo: GoldMinerObject | null;
+}
+
+export interface GoldMinerSeatHook {
+  seat: number;
+  pivot: [number, number];
+  hook: GoldMinerHook;
 }
 
 export interface GoldMinerStanding {
@@ -82,6 +88,7 @@ export interface GoldMinerView {
   target: number | null;
   objects: GoldMinerObject[];
   hook: GoldMinerHook;
+  hooks?: GoldMinerSeatHook[];
   stage_score: number;
   score: number;
   stage_scores: number[];
@@ -158,8 +165,8 @@ export function goldMinerPendingAfterView(pending: GoldMinerPending | null, next
   return pending;
 }
 
-export function goldMinerHookPose(game: GoldMinerView, elapsed: number): { angle: number; length: number } {
-  const { hook, sweep_degrees: sweep, sweep_period_ms: period } = game;
+export function goldMinerHookPose(game: GoldMinerView, elapsed: number, hook = game.hook): { angle: number; length: number } {
+  const { sweep_degrees: sweep, sweep_period_ms: period } = game;
   const time = Math.min(elapsed, game.phase_end_ms ?? elapsed);
   const age = Math.max(0, time - hook.started_ms);
   if (hook.phase !== 'swing') {

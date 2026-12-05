@@ -1,12 +1,12 @@
 import React, { memo, useEffect, useId, useState } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { goldMinerHookPose, goldMinerObjectX } from './goldMiner';
-import type { GoldMinerClock, GoldMinerKind, GoldMinerObject, GoldMinerPending, GoldMinerView } from './goldMiner';
+import type { GoldMinerClock, GoldMinerKind, GoldMinerObject, GoldMinerPending, GoldMinerSeatHook, GoldMinerView } from './goldMiner';
 import { goldMinerColors as c, radius } from './theme';
 
-const MineBackdrop = memo(function MineBackdrop({ gameWidth, gameHeight, x, y, stage }: {
-  gameWidth: number; gameHeight: number; x: number; y: number; stage: number;
+const MineBackdrop = memo(function MineBackdrop({ gameWidth, gameHeight, stage, hooks }: {
+  gameWidth: number; gameHeight: number; stage: number; hooks: GoldMinerSeatHook[];
 }) {
   const glow = useId();
   const stratum = stage === 3 ? c.quartz : stage === 2 ? c.slate : c.seam;
@@ -37,7 +37,7 @@ const MineBackdrop = memo(function MineBackdrop({ gameWidth, gameHeight, x, y, s
       <Path d="M87 32 V52 H69 V32 M411 32 V52 H393 V32" stroke={c.bronze} strokeWidth={4} fill={c.gold} />
       <Path d="M70 55 L38 124 H115 L87 55 M394 55 L366 124 H445 L410 55" fill={c.gold} opacity={.06} />
     </G>
-    <G x={x} y={y}>
+    {hooks.map(({ seat, pivot: [x, y] }) => <G key={seat} x={x} y={y} scaleX={hooks.length > 1 ? .55 : 1}>
       <Path d="M-74 -4 L-60 -27 H60 L74 -4 59 10 H-59Z" fill={c.bronze} stroke={c.brass} strokeWidth={2} />
       <Rect x={-49} y={-36} width={98} height={40} rx={9} fill={c.face} stroke={c.steel} strokeWidth={3} />
       <Rect x={-30} y={-29} width={60} height={25} rx={4} fill={c.bronze} stroke={c.brass} strokeWidth={2} />
@@ -46,7 +46,7 @@ const MineBackdrop = memo(function MineBackdrop({ gameWidth, gameHeight, x, y, s
       <Circle cx={39} cy={-16} r={3} fill={c.cable} />
       <Circle r={12} fill={c.deep} stroke={c.brass} strokeWidth={3} />
       <Circle r={4} fill={c.gold} />
-    </G>
+    </G>)}
   </Svg>;
 });
 
@@ -96,11 +96,11 @@ function Mineral({ kind }: { kind: GoldMinerKind }) {
   </>;
 }
 
-const Minerals = memo(function Minerals({ objects, cargoId, width, height }: {
-  objects: GoldMinerObject[]; cargoId?: number; width: number; height: number;
+const Minerals = memo(function Minerals({ objects, width, height }: {
+  objects: GoldMinerObject[]; width: number; height: number;
 }) {
   return <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} aria-hidden>
-    {objects.filter(object => object.id !== cargoId && !object.patrol_span).map(object => (
+    {objects.filter(object => !object.patrol_span).map(object => (
       <G key={object.id} testID={object.kind === 'barrel' ? 'gold-miner-barrel' : undefined}
         x={object.x} y={object.y} scale={object.radius / 25}>
         <Ellipse cx={1} cy={20} rx={23} ry={7} fill={c.deep} opacity={.76} />
@@ -152,49 +152,53 @@ function MineHazards({ game, clock, scale, active }: {
   </>;
 }
 
-function HookLayer({ game, clock, scale, pending, active }: {
-  game: GoldMinerView; clock: GoldMinerClock; scale: number; pending: GoldMinerPending | null; active: boolean;
+function HookLayer({ game, seatHook, clock, scale, pending, active }: {
+  game: GoldMinerView; seatHook: GoldMinerSeatHook; clock: GoldMinerClock; scale: number;
+  pending: GoldMinerPending | null; active: boolean;
 }) {
-  const [angle] = useState(() => new Animated.Value(game.hook.angle));
-  const [reach] = useState(() => new Animated.Value(game.hook.from_length * scale));
+  const { seat, pivot, hook } = seatHook;
+  const own = seat === game.your_seat;
+  const accent = own ? c.goldPressed : c.crystal;
+  const [angle] = useState(() => new Animated.Value(hook.angle));
+  const [reach] = useState(() => new Animated.Value(hook.from_length * scale));
   const rotation = angle.interpolate({ inputRange: [-180, 180], outputRange: ['180deg', '-180deg'] });
   const preview = pending?.preview;
-  const cargo = game.hook.cargo;
-  const aiming = !preview && game.hook.phase === 'swing' && game.phase === 'mining' && game.can_cast;
+  const cargo = hook.cargo;
+  const aiming = own && !preview && hook.phase === 'swing' && game.phase === 'mining' && game.can_cast;
 
   useEffect(() => {
     let frame = 0;
     const draw = () => {
       const now = performance.now();
-      const pose = goldMinerHookPose(game, clock.read(now) + (aiming ? clock.castLead(now) : 0));
+      const pose = goldMinerHookPose(game, clock.read(now) + (aiming ? clock.castLead(now) : 0), hook);
       // Show the first part of the cast while the server decides its full path.
       angle.setValue(preview?.angle ?? pose.angle);
       reach.setValue(scale * (preview
-        ? game.hook.from_length + 7 + Math.min(66, Math.max(0, now - preview.startedAt) * .52)
+        ? hook.from_length + 7 + Math.min(66, Math.max(0, now - preview.startedAt) * .52)
         : pose.length));
       if (active && game.phase === 'mining' && !game.paused) frame = requestAnimationFrame(draw);
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [active, aiming, angle, clock, game, preview, reach, scale]);
+  }, [active, aiming, angle, clock, game, hook, preview, reach, scale]);
 
   const clawSize = Math.max(23, 44 * scale);
   const cargoSize = cargo ? cargo.radius * 2 * scale : 0;
   const jaws = cargo ? 'M14 10 L7 15 5 23 10 28 M18 10 L25 15 27 23 22 28'
     : 'M14 10 L6 13 3 21 9 28 M18 10 L26 13 29 21 23 28';
   return <Animated.View importantForAccessibility="no-hide-descendants" aria-hidden
-    style={[styles.origin, { top: game.pivot[1] * scale, left: game.pivot[0] * scale, transform: [{ rotate: rotation }] }]}>
-    <Animated.View style={[styles.rope, { transform: [{ scaleY: reach }] }]} />
+    style={[styles.origin, { top: pivot[1] * scale, left: pivot[0] * scale, transform: [{ rotate: rotation }] }]}>
+    <Animated.View style={[styles.rope, { backgroundColor: own ? c.cable : c.crystal, transform: [{ scaleY: reach }] }]} />
     <Animated.View style={[styles.claw, { left: -clawSize / 2, top: -clawSize * .27, transform: [{ translateY: reach }] }]}>
       {cargo && <View style={[styles.cargo, { width: cargoSize, left: (clawSize - cargoSize) / 2, top: clawSize * .53 }]}>
         <Svg width={cargoSize} height={cargoSize} viewBox="-25 -25 50 50"><Mineral kind={cargo.kind} /></Svg>
       </View>}
-      <Svg testID="gold-miner-claw" width={clawSize} height={clawSize} viewBox="-2 -2 36 36">
+      <Svg testID={`gold-miner-claw-${seat}`} width={clawSize} height={clawSize} viewBox="-2 -2 36 36">
         <Path d="M16 2 V10" fill="none" stroke={c.text} strokeWidth={3.5} strokeLinecap="round" />
         <Path d={jaws} fill="none" stroke={c.deep} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
-        <Path d={jaws} fill="none" stroke={cargo ? c.text : c.goldPressed}
+        <Path d={jaws} fill="none" stroke={cargo ? c.text : accent}
           strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
-        <Circle cx={16} cy={10} r={4.5} fill={c.goldPressed} stroke={c.deep} strokeWidth={2} />
+        <Circle cx={16} cy={10} r={4.5} fill={accent} stroke={c.deep} strokeWidth={2} />
       </Svg>
     </Animated.View>
   </Animated.View>;
@@ -204,35 +208,64 @@ export default function GoldMinerBoard({ game, clock, pending, active, children 
   game: GoldMinerView; clock: GoldMinerClock; pending: GoldMinerPending | null; active: boolean; children?: React.ReactNode;
 }) {
   const [space, setSpace] = useState({ width: 0, height: 0 });
-  const scale = Math.max(0, Math.min(space.width / game.width, space.height / game.height));
-  const cargoId = game.hook.cargo?.id;
-  const remaining = game.objects.length - Number(cargoId != null && game.objects.some(object => object.id === cargoId));
+  const hooks = game.hooks ?? [{ seat: game.your_seat, pivot: game.pivot, hook: game.hook }];
+  const ownerHeight = hooks.length ? 30 : 0;
+  const scale = Math.max(0, Math.min(space.width / game.width, (space.height - ownerHeight) / game.height));
+  const boardWidth = game.width * scale;
+  const boardHeight = game.height * scale;
+  const totalWidth = Math.min(space.width, Math.max(boardWidth, hooks.length * 100));
+  const boardLeft = (totalWidth - boardWidth) / 2;
+  const columnWidth = totalWidth / Math.max(1, hooks.length);
+  const owners = hooks.map(({ seat, pivot }, index) => {
+    const standing = game.standings.find(item => item.seat === seat);
+    const name = standing?.nickname || standing?.username || `${seat + 1} 号玩家`;
+    const duplicate = game.standings.some(item => item.seat !== seat && (item.nickname || item.username) === name);
+    const displayName = duplicate ? standing?.username || name : name;
+    return { seat, pivot, displayName, own: seat === game.your_seat, center: columnWidth * (index + .5) };
+  });
   return <View style={styles.slot} onLayout={({ nativeEvent: { layout: { width, height } } }) =>
     setSpace(current => current.width === width && current.height === height ? current : { width, height })}>
-    <View testID="gold-miner-board" style={[styles.board, { width: game.width * scale, height: game.height * scale }]}>
+    <View testID="gold-miner-board" style={{ width: totalWidth, height: boardHeight + ownerHeight }}>
       {scale > 0 && <>
-        <View style={styles.layer} accessibilityRole="image" accessible accessibilityLabel={`矿井，剩余 ${remaining} 块矿物`}>
-          <MineBackdrop gameWidth={game.width} gameHeight={game.height} x={game.pivot[0]} y={game.pivot[1]} stage={game.stage} />
+        <View style={[styles.board, { left: boardLeft, top: ownerHeight, width: boardWidth, height: boardHeight }]}>
+          <View style={styles.layer} accessibilityRole="image" accessible accessibilityLabel={`矿井，剩余 ${game.objects.length} 个可抓物件`}>
+            <MineBackdrop gameWidth={game.width} gameHeight={game.height} stage={game.stage} hooks={hooks} />
+          </View>
+          <View style={styles.layer} pointerEvents="none" aria-hidden>
+            <Minerals objects={game.objects} width={game.width} height={game.height} />
+            <MineHazards game={game} clock={clock} scale={scale} active={active} />
+            {hooks.map(seatHook => <HookLayer key={seatHook.seat} game={game} seatHook={seatHook} clock={clock}
+              scale={scale} pending={seatHook.seat === game.your_seat ? pending : null} active={active} />)}
+            <View style={styles.frame} />
+          </View>
+          {children}
         </View>
-        <View style={styles.layer} pointerEvents="none" aria-hidden>
-          <Minerals objects={game.objects} cargoId={cargoId} width={game.width} height={game.height} />
-          <MineHazards game={game} clock={clock} scale={scale} active={active} />
-          <HookLayer game={game} clock={clock} scale={scale} pending={pending} active={active} />
-          <View style={styles.frame} />
-        </View>
+        {!!owners.length && <View style={styles.layer} pointerEvents="none">
+          <Svg width={totalWidth} height={ownerHeight + boardHeight} aria-hidden>
+            {owners.map(({ seat, pivot: [x, y], own, center }) => <Line key={seat}
+              x1={center} y1={26} x2={boardLeft + x * scale} y2={ownerHeight + y * scale - 5}
+              stroke={own ? c.goldPressed : c.cable} strokeWidth={1} opacity={.75} />)}
+          </Svg>
+          {owners.map(({ seat, displayName, own, center }) => <Text key={seat}
+            testID={`gold-miner-hook-owner-${seat}`} numberOfLines={2}
+            accessibilityLabel={`${displayName}${own ? '（自己）' : ''}的钩爪`}
+            style={[styles.owner, { left: center - columnWidth / 2 + 2, width: columnWidth - 4,
+              color: own ? c.goldPressed : c.text }]}>{displayName}</Text>)}
+        </View>}
       </>}
-      {children}
     </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
   slot: { flex: 1, minHeight: 0, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
-  board: { backgroundColor: c.deep, borderRadius: radius.lg, overflow: 'hidden' },
+  board: { position: 'absolute', backgroundColor: c.deep, borderRadius: radius.lg, overflow: 'hidden' },
   layer: StyleSheet.absoluteFill,
   frame: { ...StyleSheet.absoluteFill, borderWidth: 1, borderColor: c.steel, borderRadius: radius.lg },
   origin: { position: 'absolute', width: 0, height: 0, overflow: 'visible' },
-  rope: { position: 'absolute', top: 0, left: -1, width: 2, height: 1, transformOrigin: 'top center', backgroundColor: c.cable },
+  rope: { position: 'absolute', top: 0, left: -1, width: 2, height: 1, transformOrigin: 'top center' },
   claw: { position: 'absolute' },
   cargo: { position: 'absolute' },
+  owner: { position: 'absolute', top: 0, textAlign: 'center', lineHeight: 12, fontSize: 10, fontWeight: '800',
+    borderRadius: radius.sm, backgroundColor: c.deep, paddingHorizontal: 2 },
 });

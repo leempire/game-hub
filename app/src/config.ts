@@ -8,7 +8,7 @@
 // 直接 `npx expo start`（不经脚本）时回落到 localhost，供本机开发用。
 const DEFAULT_API_BASE = 'http://localhost:50541';
 
-export const GAME_CAPABILITIES = 'fruit_bell,gold_miner';
+export const GAME_CAPABILITIES = 'fruit_bell,gold_miner,gold_miner_shared';
 
 function trimSlash(url: string): string {
   return url.replace(/\/+$/, '');

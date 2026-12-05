@@ -326,7 +326,8 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
     ? false
     : room.players.length < minPlayers;
   const waitingForOnlinePlayers = needsEveryoneOnline && room.players.some(player => !player.connected && (!isGoldMiner || !player.is_bot));
-  const canStart = allReady && !needMorePlayers && !waitingForOnlinePlayers;
+  const tooManyMinerPlayers = isGoldMiner && room.players.length > room.max_players;
+  const canStart = allReady && !needMorePlayers && !waitingForOnlinePlayers && !tooManyMinerPlayers;
   // 邀请好友：只在能进人的等待房出现。密码房 / 挑战房 / 练习房服务端也会拒，
   // 这里先不显示按钮，免得用户点开才看到一句「不能邀请」。
   const canInvite = isLobbyStatus && !isFull && !room.has_password && !room.practice && !room.challenge;
@@ -503,7 +504,8 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
               disabled={!canStart}
             >
               <Text style={styles.startBtnText}>
-                {needMorePlayers ? `等待玩家 (${room.players.length}/${isUndercover || isConcentration || isFruitBell ? minPlayers : room.max_players})`
+                {tooManyMinerPlayers ? '请先将席位减至 3 席'
+                  : needMorePlayers ? `等待玩家 (${room.players.length}/${isUndercover || isConcentration || isFruitBell ? minPlayers : room.max_players})`
                   : waitingForOnlinePlayers ? '等待玩家上线' : !allReady ? '等待准备' : '开始游戏'}
               </Text>
             </TouchableOpacity>
