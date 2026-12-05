@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useId, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
-import { goldMinerHookPose } from './goldMiner';
+import { goldMinerHookPose, goldMinerObjectX } from './goldMiner';
 import type { GoldMinerClock, GoldMinerKind, GoldMinerObject, GoldMinerPending, GoldMinerView } from './goldMiner';
 import { goldMinerColors as c, radius } from './theme';
 
@@ -51,6 +51,20 @@ const MineBackdrop = memo(function MineBackdrop({ gameWidth, gameHeight, x, y, s
 });
 
 function Mineral({ kind }: { kind: GoldMinerKind }) {
+  if (kind === 'mouse') return <>
+    <Path d="M-12 7 Q-26 11 -23 20 Q-20 25 -12 19" fill="none" stroke={c.warning} strokeWidth={3} strokeLinecap="round" />
+    <Path d="M-19 5 Q-22 -8 -8 -13 Q5 -17 15 -7 L24 2 Q23 10 8 14 Q-12 19 -19 5Z"
+      fill={c.cable} stroke={c.deep} strokeWidth={2} />
+    <Circle cx={5} cy={-10} r={7} fill={c.warning} stroke={c.deep} strokeWidth={2} />
+    <Circle cx={15} cy={-2} r={2.5} fill={c.deep} />
+    <Circle cx={22} cy={4} r={2.5} fill={c.warning} />
+  </>;
+  if (kind === 'barrel') return <>
+    <Path d="M-17 -16 Q0 -23 17 -16 L20 14 Q0 23 -20 14Z" fill={c.bronze} stroke={c.deep} strokeWidth={2} />
+    <Path d="M-18 -12 Q0 -5 18 -12 M-19 13 Q0 19 19 13" fill="none" stroke={c.warning} strokeWidth={4} />
+    <Path d="M3 -20 Q13 -29 18 -22 M0 -5 L-6 5 H0 L-3 12 7 1 H1Z" fill={c.goldPressed}
+      stroke={c.goldPressed} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+  </>;
   if (kind === 'crystal') return <>
     <Path d="M-23 -3 L-12 -17 5 -25 21 -9 20 8 6 23 -12 16Z" fill={c.crystal} stroke={c.deep} strokeWidth={2} />
     <Path d="M5 -25 L1 -5 6 23 20 8 21 -9Z" fill={c.crystalFacet} />
@@ -86,14 +100,57 @@ const Minerals = memo(function Minerals({ objects, cargoId, width, height }: {
   objects: GoldMinerObject[]; cargoId?: number; width: number; height: number;
 }) {
   return <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} aria-hidden>
-    {objects.filter(object => object.id !== cargoId).map(object => (
-      <G key={object.id} x={object.x} y={object.y} scale={object.radius / 25}>
+    {objects.filter(object => object.id !== cargoId && !object.patrol_span).map(object => (
+      <G key={object.id} testID={object.kind === 'barrel' ? 'gold-miner-barrel' : undefined}
+        x={object.x} y={object.y} scale={object.radius / 25}>
         <Ellipse cx={1} cy={20} rx={23} ry={7} fill={c.deep} opacity={.76} />
         <Mineral kind={object.kind} />
       </G>
     ))}
   </Svg>;
 });
+
+function MineHazards({ game, clock, scale, active }: {
+  game: GoldMinerView; clock: GoldMinerClock; scale: number; active: boolean;
+}) {
+  const mouse = game.objects.find(object => object.kind === 'mouse' && object.patrol_span);
+  const blast = game.last_blast;
+  const blastAt = blast?.at_ms;
+  const blastKey = blastAt == null ? null : `${game.match_id}:${blastAt}`;
+  const [position] = useState(() => new Animated.Value(0));
+  const [expiredBlast, setExpiredBlast] = useState<string | null>(null);
+  useEffect(() => {
+    let frame = 0;
+    const draw = () => {
+      if (!mouse) return;
+      const elapsed = Math.min(game.phase_end_ms ?? game.elapsed_ms, clock.read(performance.now()));
+      position.setValue(goldMinerObjectX(mouse, game.phase === 'mining' ? elapsed : game.elapsed_ms) * scale);
+      if (active && game.phase === 'mining' && !game.paused) frame = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [active, clock, game, mouse, position, scale]);
+  useEffect(() => {
+    if (blastAt == null) return;
+    const timeout = setTimeout(() => setExpiredBlast(blastKey), Math.max(0, blastAt + 600 - clock.read(performance.now())));
+    return () => clearTimeout(timeout);
+  }, [blastAt, blastKey, clock]);
+  const size = (mouse?.radius ?? 0) * scale * 2;
+  return <>
+    {mouse && <Animated.View testID="gold-miner-mouse" style={[styles.cargo, {
+      top: mouse.y * scale - size / 2, left: -size / 2, transform: [{ translateX: position }],
+    }]}>
+      <Svg width={size} height={size} viewBox="-25 -25 50 50"><Mineral kind="mouse" /></Svg>
+    </Animated.View>}
+    {blast && blastKey !== expiredBlast && game.elapsed_ms < blast.at_ms + 600 &&
+      <Svg style={styles.layer} width="100%" height="100%" viewBox={`0 0 ${game.width} ${game.height}`}>
+      <Circle cx={blast.x} cy={blast.y} r={blast.radius - 2} fill={c.warning} fillOpacity={.16}
+        stroke={c.warning} strokeWidth={4} />
+      <Path x={blast.x} y={blast.y} d="M0 -36 L8 -9 34 -17 17 4 39 23 10 17 0 39 -8 17 -35 24 -18 3 -31 -18 -8 -9Z"
+        fill={c.goldPressed} stroke={c.deep} strokeWidth={3} />
+    </Svg>}
+  </>;
+}
 
 function HookLayer({ game, clock, scale, pending, active }: {
   game: GoldMinerView; clock: GoldMinerClock; scale: number; pending: GoldMinerPending | null; active: boolean;
@@ -166,6 +223,7 @@ export default function GoldMinerBoard({ game, clock, pending, active, children 
         </View>
         <View style={styles.layer} pointerEvents="none" aria-hidden>
           <Minerals objects={game.objects} cargoId={cargoId} width={game.width} height={game.height} />
+          <MineHazards game={game} clock={clock} scale={scale} active={active} />
           <HookLayer game={game} clock={clock} scale={scale} pending={pending} active={active} />
           <View style={styles.frame} />
         </View>

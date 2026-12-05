@@ -78,6 +78,8 @@ def main():
 
         for page, filename in [(a, "gold-miner-wide.png"), (b, "gold-miner-320x568.png")]:
             expect(page.get_by_test_id("gold-miner-board")).to_be_visible()
+            expect(page.get_by_test_id("gold-miner-mouse")).to_be_visible()
+            expect(page.get_by_test_id("gold-miner-barrel")).to_be_visible()
             expect(page.get_by_test_id("gold-miner-cast")).to_be_in_viewport(ratio=0.95)
             page.screenshot(path=OUTPUT / filename)
         a.bring_to_front()

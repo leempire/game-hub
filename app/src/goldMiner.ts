@@ -1,4 +1,4 @@
-export type GoldMinerKind = 'small_gold' | 'medium_gold' | 'large_gold' | 'crystal' | 'rock';
+export type GoldMinerKind = 'small_gold' | 'medium_gold' | 'large_gold' | 'crystal' | 'rock' | 'mouse' | 'barrel';
 export type GoldMinerPhase = 'countdown' | 'mining' | 'intermission' | 'finished';
 export type GoldMinerReason = 'cleared' | 'target_missed' | 'ranking' | 'aborted';
 export type GoldMinerActionKind = 'cast' | 'release';
@@ -11,6 +11,18 @@ export interface GoldMinerObject {
   radius: number;
   value: number;
   return_speed: number;
+  patrol_span?: number;
+  patrol_turn_ms?: number;
+  motion_started_ms?: number;
+}
+
+export interface GoldMinerBlast { x: number; y: number; radius: number; at_ms: number }
+
+export function goldMinerObjectX(object: GoldMinerObject, elapsed: number): number {
+  const { patrol_span: span, patrol_turn_ms: turn, motion_started_ms: start } = object;
+  if (!span || !turn || start == null) return object.x;
+  const phase = (1 + Math.max(0, elapsed - start) / turn) % 4;
+  return object.x + span * (1 - Math.abs(2 - phase));
 }
 
 export interface GoldMinerHook {
@@ -76,6 +88,7 @@ export interface GoldMinerView {
   releases_left: number;
   can_cast: boolean;
   can_release: boolean;
+  last_blast?: GoldMinerBlast | null;
   standings: GoldMinerStanding[];
   last_gain: { revision: number; value: number; kind: GoldMinerKind } | null;
   reason: GoldMinerReason | null;
@@ -85,6 +98,7 @@ export interface GoldMinerView {
 
 export const goldMinerKindLabels: Record<GoldMinerKind, string> = {
   small_gold: '小金块', medium_gold: '中金块', large_gold: '大金块', crystal: '晶石', rock: '岩石',
+  mouse: '洞鼠', barrel: '炸药桶',
 };
 
 export const goldMinerReasonLabels: Record<GoldMinerReason, string> = {

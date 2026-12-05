@@ -22,11 +22,11 @@ def test_initial_personal_views_share_an_original_mine_and_keep_private_state_ou
         "match_id", "revision", "stage", "stage_count", "phase", "elapsed_ms", "phase_end_ms",
         "width", "height", "pivot", "sweep_degrees", "sweep_period_ms", "your_seat", "solo",
         "target", "stage_targets", "objects", "hook", "stage_score", "score", "stage_scores",
-        "releases_left", "can_cast", "can_release", "standings", "last_gain", "reason", "finished", "paused",
+        "releases_left", "can_cast", "can_release", "standings", "last_gain", "last_blast", "reason", "finished", "paused",
     }
     assert (host["match_id"], host["stage"], host["stage_count"]) == ("sample", 1, 3)
     assert (host["phase"], host["elapsed_ms"], host["phase_end_ms"]) == ("countdown", 0, 3000)
-    assert host["objects"] == guest["objects"] and len(host["objects"]) == 12
+    assert host["objects"] == guest["objects"] and len(host["objects"]) == 14
     assert [host["your_seat"], guest["your_seat"]] == [0, 1]
     assert host["target"] is None and host["stage_scores"] == [0] and not host["can_cast"]
     assert set(host["standings"][0]) == {
@@ -57,7 +57,7 @@ def test_seeded_layouts_allow_an_unobstructed_crystal_window_in_each_layer():
 
     game = gold_miner.create_game(PLAYERS, seed=8, match_id="sample")
     mirror_seed = gold_miner.create_game(PLAYERS, seed=0, match_id="mirror")
-    for stage, expected_count in enumerate([12, 14, 16], start=1):
+    for stage, expected_count in enumerate([14, 16, 18], start=1):
         mine = gold_miner.view_for(game, 41)
         other_mine = gold_miner.view_for(mirror_seed, 41)
         assert mine["stage"] == other_mine["stage"] == stage
@@ -85,6 +85,37 @@ def test_seeded_layouts_allow_an_unobstructed_crystal_window_in_each_layer():
 def ore(ore_id, x, y, kind="small_gold"):
     radius, value, speed = {"small_gold": (22, 80, 430), "rock": (36, 15, 115)}[kind]
     return {"id": ore_id, "kind": kind, "x": x, "y": y, "radius": radius, "value": value, "return_speed": speed}
+
+
+def test_a_moving_cave_mouse_can_intercept_a_hook_after_cast():
+    from app.game import gold_miner as miner
+
+    game = miner.create_game(PLAYERS[:1], seed=0, match_id="mouse")
+    miner.advance(game, 3000)
+    mouse = {**ore(2, 204, 284), "kind": "mouse", "radius": 19, "value": 10,
+             "patrol_span": 48, "patrol_turn_ms": 600, "motion_started_ms": 3000}
+    game["players"][41]["objects"] = [ore(1, 240, 390), mouse]
+    miner.apply_action(game, 41, "cast", 1, "intercepted")
+    miner.advance(game, 320)
+    hooked = miner.view_for(game, 41)
+    assert hooked["hook"]["phase"] == "loaded" and hooked["hook"]["cargo"]["id"] == 2
+    assert [obj["id"] for obj in hooked["objects"]] == [1]
+
+
+def test_a_barrel_blast_removes_nearby_ore_without_scoring_or_spending_a_release():
+    from app.game import gold_miner as miner
+
+    game = miner.create_game(PLAYERS[:1], seed=0, match_id="blast")
+    miner.advance(game, 3000)
+    barrel = {**ore(2, 240, 204), "kind": "barrel", "value": 0}
+    game["players"][41]["objects"] = [barrel, ore(3, 295, 254), ore(4, 390, 204)]
+    miner.apply_action(game, 41, "cast", 1, "bang")
+    miner.advance(game, 200)
+    view = miner.view_for(game, 41)
+    assert view["hook"]["phase"] == "empty" and view["hook"]["cargo"] is None
+    assert (view["score"], view["releases_left"]) == (0, 1)
+    assert [obj["id"] for obj in view["objects"]] == [4]
+    assert (view["last_blast"]["x"], view["last_blast"]["y"]) == (240, 204)
 
 
 def test_swing_reflects_and_an_empty_hook_resumes_the_locked_angle_and_direction():

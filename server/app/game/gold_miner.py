@@ -11,6 +11,7 @@ PIVOT = (240, 44)
 SWEEP_DEGREES, SWEEP_PERIOD_MS = 58, 5200
 MAX_LENGTH, HOOK_RADIUS = 560, 8
 EXTEND_SPEED, EMPTY_SPEED = 720, 520
+PATROL_TURN_MS, BLAST_RADIUS = 600, 100
 MINING_MS, BREAK_MS = 45_000, 3000
 TARGETS = (500, 650, 800)
 
@@ -20,6 +21,8 @@ MINERALS = {
     "large_gold": (34, 250, 145),
     "crystal": (24, 300, 500),
     "rock": (36, 15, 115),
+    "mouse": (19, 10, 360),
+    "barrel": (23, 0, EMPTY_SPEED),
 }
 
 LAYOUTS = (
@@ -29,6 +32,8 @@ LAYOUTS = (
         ("large_gold", ((208, 365), (361, 472))),
         ("crystal", ((436, 459),)),
         ("rock", ((68, 236), (265, 483))),
+        ("barrel", ((196, 464),)),
+        ("mouse", ((300, 586),)),
     ),
     (
         ("small_gold", ((317, 146), (106, 199), (214, 315))),
@@ -36,6 +41,8 @@ LAYOUTS = (
         ("large_gold", ((199, 218), (158, 424))),
         ("crystal", ((429, 448), (350, 546))),
         ("rock", ((369, 326), (73, 335), (424, 274), (260, 522))),
+        ("barrel", ((244, 264),)),
+        ("mouse", ((92, 552),)),
     ),
     (
         ("small_gold", ((252, 155), (112, 218), (402, 233))),
@@ -43,11 +50,13 @@ LAYOUTS = (
         ("large_gold", ((334, 194), (61, 371), (318, 482))),
         ("crystal", ((79, 546), (407, 539))),
         ("rock", ((70, 158), (428, 313), (252, 326), (394, 408), (167, 516))),
+        ("barrel", ((220, 244),)),
+        ("mouse", ((236, 580),)),
     ),
 )
 
 
-def _layout(gs: dict) -> list[dict]:
+def _layout(gs: dict, started_ms: int) -> list[dict]:
     stage_index = gs["stage"] - 1
     mirrored = gs["layout_mask"] & (1 << stage_index)
     objects = []
@@ -58,6 +67,9 @@ def _layout(gs: dict) -> list[dict]:
                 "id": len(objects) + 1, "kind": kind, "x": WIDTH - x if mirrored else x,
                 "y": y, "radius": radius, "value": value, "return_speed": speed,
             })
+            if kind == "mouse":
+                objects[-1].update(patrol_span=-48 if mirrored else 48, patrol_turn_ms=PATROL_TURN_MS,
+                                   motion_started_ms=started_ms)
     return objects
 
 
@@ -88,10 +100,59 @@ def travel_ms(length: float, speed: int) -> int:
     return max(1, math.ceil(length * 1000 / speed))
 
 
-def first_contact(objects: list[dict], angle: float) -> tuple[float, dict | None]:
+def _patrol_phase(ore: dict, at_ms: float) -> float:
+    return (1 + max(0, at_ms - ore["motion_started_ms"]) / ore["patrol_turn_ms"]) % 4
+
+
+def object_x(ore: dict, at_ms: float) -> float:
+    if span := ore.get("patrol_span"):
+        return ore["x"] + span * (1 - abs(2 - _patrol_phase(ore, at_ms)))
+    return ore["x"]
+
+
+def _circle_contact(dx: float, dy: float, vx: float, vy: float, radius: float) -> float | None:
+    speed_sq = vx * vx + vy * vy
+    side = dx * vy - dy * vx
+    discriminant = radius * radius * speed_sq - side * side
+    if discriminant < 0:
+        return None
+    projection = dx * vx + dy * vy
+    half_chord = math.sqrt(discriminant)
+    if projection + half_chord >= 0:
+        return max(0, (projection - half_chord) / speed_sq)
+    return None
+
+
+def _patrol_contact(ore: dict, px: float, py: float, vx: float, vy: float, cast_ms: int,
+                    start: float, limit: float) -> float | None:
+    # Sweep each straight section using the hook's velocity relative to the mouse.
+    ms_per_unit = 1000 / EXTEND_SPEED
+    turn_ms = ore["patrol_turn_ms"]
+    while start <= limit:
+        at_ms = cast_ms + start * ms_per_unit
+        phase = _patrol_phase(ore, at_ms)
+        direction = 1 if phase < 2 else -1
+        until_turn = ((2 if direction == 1 else 4) - phase) * turn_ms / ms_per_unit
+        speed = direction * ore["patrol_span"] * ms_per_unit / turn_ms
+        if at_ms < ore["motion_started_ms"]:
+            until_turn = (ore["motion_started_ms"] - at_ms) / ms_per_unit
+            speed = 0
+        end = min(limit, start + until_turn)
+        contact = _circle_contact(object_x(ore, at_ms) - px - vx * start, ore["y"] - py - vy * start,
+                                  vx - speed, vy, ore["radius"] + HOOK_RADIUS)
+        if contact is not None and start + contact <= end:
+            return start + contact
+        if end == limit:
+            break
+        start = end + 1e-9
+    return None
+
+
+def first_contact(objects: list[dict], angle: float, cast_ms: int = 0, pivot=PIVOT,
+                  start: float = 0) -> tuple[float, dict | None]:
     radians = math.radians(angle)
     vx, vy = math.sin(radians), math.cos(radians)
-    px, py = PIVOT
+    px, py = pivot
     limit = min(MAX_LENGTH, (HEIGHT - py) / vy)
     if vx > 0:
         limit = min(limit, (WIDTH - px) / vx)
@@ -99,29 +160,25 @@ def first_contact(objects: list[dict], angle: float) -> tuple[float, dict | None
         limit = min(limit, -px / vx)
     hit = None
     for ore in objects:
-        dx, dy = ore["x"] - px, ore["y"] - py
-        side = dx * vy - dy * vx
-        half_chord_squared = (ore["radius"] + HOOK_RADIUS) ** 2 - side * side
-        if half_chord_squared < 0:
-            continue
-        projected = dx * vx + dy * vy
-        half_chord = math.sqrt(half_chord_squared)
-        if projected + half_chord < 0:
-            continue
-        distance = max(0, projected - half_chord)
-        if distance <= limit and (hit is None or distance < limit or ore["id"] < hit["id"]):
+        if ore.get("patrol_span"):
+            distance = _patrol_contact(ore, px, py, vx, vy, cast_ms, start, limit)
+        else:
+            contact = _circle_contact(ore["x"] - px - vx * start, ore["y"] - py - vy * start,
+                                      vx, vy, ore["radius"] + HOOK_RADIUS)
+            distance = start + contact if contact is not None else None
+        if distance is not None and distance <= limit and (hit is None or distance < limit or ore["id"] < hit["id"]):
             limit, hit = distance, ore
     return limit, hit
 
 
 def _reset_mines(gs: dict, swing_start_ms: int) -> None:
-    objects = _layout(gs)
+    objects = _layout(gs, swing_start_ms)
     for player in gs["players"].values():
         active = player["finish_reason"] is None
         player.update(
             objects=[ore.copy() for ore in objects] if active else [],
             hook=_swing(swing_start_ms), hit_id=None, actions={},
-            releases_left=int(active), last_gain=None,
+            releases_left=int(active), last_gain=None, last_blast=None,
         )
         if active:
             player["stage_scores"].append(0)
@@ -197,7 +254,7 @@ def apply_action(gs: dict, uid: int, action: str, stage: int, action_id: str) ->
         if not player["objects"]:
             raise ValueError("本层已挖完")
         angle, direction = swing_at(hook, now)
-        length, ore = first_contact(player["objects"], angle)
+        length, ore = first_contact(player["objects"], angle, now)
         player["hit_id"] = ore["id"] if ore else None
         player["hook"] = _moving_hook(_swing(now, angle, direction), "extend", now, 0, length, EXTEND_SPEED)
     else:
@@ -279,6 +336,12 @@ def _advance_hook(gs: dict, player: dict) -> dict:
         cargo = next((ore for ore in player["objects"] if ore["id"] == player["hit_id"]), None)
         if cargo is not None:
             player["objects"].remove(cargo)
+            if cargo["kind"] == "barrel":
+                x, y = cargo["x"], cargo["y"]
+                player["objects"][:] = [ore for ore in player["objects"]
+                                        if math.hypot(object_x(ore, now) - x, ore["y"] - y) > BLAST_RADIUS]
+                player["last_blast"] = {"x": x, "y": y, "radius": BLAST_RADIUS, "at_ms": now}
+                cargo = None
         player["hit_id"] = None
         player["hook"] = _return_hook(hook, now, hook["to_length"], cargo)
     else:
@@ -366,6 +429,7 @@ def view_for(gs: dict, uid: int) -> dict:
         "can_cast": active and hook["phase"] == "swing" and bool(player["objects"]),
         "can_release": active and hook["phase"] == "loaded" and player["releases_left"] > 0,
         "standings": _standings(gs), "last_gain": player["last_gain"].copy() if player["last_gain"] else None,
+        "last_blast": player["last_blast"].copy() if player.get("last_blast") else None,
         "reason": gs["reason"], "finished": gs["finished"], "paused": paused,
     }
 
