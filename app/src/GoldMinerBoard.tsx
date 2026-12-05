@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useId, useState } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { goldMinerHookPose, goldMinerObjectX } from './goldMiner';
 import type { GoldMinerClock, GoldMinerKind, GoldMinerObject, GoldMinerPending, GoldMinerView } from './goldMiner';
 import { goldMinerColors as c, radius } from './theme';
@@ -178,30 +178,23 @@ function HookLayer({ game, clock, scale, pending, active }: {
     return () => cancelAnimationFrame(frame);
   }, [active, aiming, angle, clock, game, preview, reach, scale]);
 
-  const clawSize = Math.max(14, 32 * scale);
+  const clawSize = Math.max(23, 44 * scale);
   const cargoSize = cargo ? cargo.radius * 2 * scale : 0;
-  const aimSize = 150 * scale;
+  const jaws = cargo ? 'M14 10 L7 15 5 23 10 28 M18 10 L25 15 27 23 22 28'
+    : 'M14 10 L6 13 3 21 9 28 M18 10 L26 13 29 21 23 28';
   return <Animated.View importantForAccessibility="no-hide-descendants" aria-hidden
     style={[styles.origin, { top: game.pivot[1] * scale, left: game.pivot[0] * scale, transform: [{ rotate: rotation }] }]}>
-    {aiming && <View style={[styles.aim, { height: aimSize }]}>
-      <Svg width={4} height={aimSize} viewBox="0 0 4 150" preserveAspectRatio="none">
-        <Line x1={2} y1={0} x2={2} y2={150} stroke={c.cable} strokeWidth={1.5} strokeDasharray="7 9" opacity={.84} />
-      </Svg>
-    </View>}
     <Animated.View style={[styles.rope, { transform: [{ scaleY: reach }] }]} />
     <Animated.View style={[styles.claw, { left: -clawSize / 2, top: -clawSize * .27, transform: [{ translateY: reach }] }]}>
       {cargo && <View style={[styles.cargo, { width: cargoSize, left: (clawSize - cargoSize) / 2, top: clawSize * .53 }]}>
         <Svg width={cargoSize} height={cargoSize} viewBox="-25 -25 50 50"><Mineral kind={cargo.kind} /></Svg>
       </View>}
-      <Svg width={clawSize} height={clawSize} viewBox="0 0 32 32">
-        <Path d="M16 2 V10 M12 10 H20" fill="none" stroke={c.cable} strokeWidth={3.5} strokeLinecap="round" />
-        <Path d={cargo ? 'M14 10 L7 15 5 23 10 28 M18 10 L25 15 27 23 22 28'
-          : 'M14 11 L6 14 3 20 8 25 M18 11 L26 14 29 20 24 25'}
-          fill="none" stroke={c.deep} strokeWidth={5.5} strokeLinecap="round" strokeLinejoin="round" />
-        <Path d={cargo ? 'M14 10 L7 15 5 23 10 28 M18 10 L25 15 27 23 22 28'
-          : 'M14 11 L6 14 3 20 8 25 M18 11 L26 14 29 20 24 25'}
-          fill="none" stroke={cargo ? c.gold : c.cable} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
-        <Circle cx={16} cy={10} r={3} fill={c.gold} stroke={c.deep} strokeWidth={1.5} />
+      <Svg testID="gold-miner-claw" width={clawSize} height={clawSize} viewBox="-2 -2 36 36">
+        <Path d="M16 2 V10" fill="none" stroke={c.text} strokeWidth={3.5} strokeLinecap="round" />
+        <Path d={jaws} fill="none" stroke={c.deep} strokeWidth={8} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d={jaws} fill="none" stroke={cargo ? c.text : c.goldPressed}
+          strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+        <Circle cx={16} cy={10} r={4.5} fill={c.goldPressed} stroke={c.deep} strokeWidth={2} />
       </Svg>
     </Animated.View>
   </Animated.View>;
@@ -239,7 +232,6 @@ const styles = StyleSheet.create({
   layer: StyleSheet.absoluteFill,
   frame: { ...StyleSheet.absoluteFill, borderWidth: 1, borderColor: c.steel, borderRadius: radius.lg },
   origin: { position: 'absolute', width: 0, height: 0, overflow: 'visible' },
-  aim: { position: 'absolute', top: 0, left: -2 },
   rope: { position: 'absolute', top: 0, left: -1, width: 2, height: 1, transformOrigin: 'top center', backgroundColor: c.cable },
   claw: { position: 'absolute' },
   cargo: { position: 'absolute' },

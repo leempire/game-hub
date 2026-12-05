@@ -81,9 +81,14 @@ def main():
             expect(page.get_by_test_id("gold-miner-mouse")).to_be_visible()
             expect(page.get_by_test_id("gold-miner-barrel")).to_be_visible()
             expect(page.get_by_test_id("gold-miner-cast")).to_be_in_viewport(ratio=0.95)
+            board = page.get_by_test_id("gold-miner-board")
+            expect(board.get_by_test_id("gold-miner-claw")).to_be_visible()
+            assert board.get_by_test_id("gold-miner-claw").bounding_box()["width"] >= 20
+            expect(board.locator("[stroke-dasharray]")).to_have_count(0)
             page.screenshot(path=OUTPUT / filename)
         a.bring_to_front()
         host.message("gold_miner_state", lambda msg: msg["game"]["can_cast"])
+        expect(a.get_by_test_id("gold-miner-board").locator("[stroke-dasharray]")).to_have_count(0)
         a.keyboard.press("Space")
         shot = host.message("gold_miner_state", lambda msg: msg.get("action_id"))
         assert shot["game"]["hook"]["phase"] == "extend"
