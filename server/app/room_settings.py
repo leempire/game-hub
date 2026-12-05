@@ -33,10 +33,11 @@
 from dataclasses import dataclass
 from typing import Callable
 
-from app.game import abyss, battleship, concentration, doudizhu, minesweeper, stasis as stasis_engine, stasis_map, uno_rules
+from app.game import abyss, battleship, concentration, doudizhu, minesweeper, stasis as stasis_engine, stasis_map, undercover, uno_rules
 
 KIND_CHOICE = "choice"
 KIND_TOGGLE = "toggle"
+KIND_MULTI_CHOICE = "multi_choice"
 
 # toggle 的默认中文（开 / 关）。个别设置有自己更贴切的说法，见军棋的「阵亡公开身份」。
 DEFAULT_TOGGLE_LABELS = ("开", "关")
@@ -418,6 +419,12 @@ _GAMES: dict[str, list[Setting]] = {
     "tetris": _tetris_settings(),
     "uno": [_uno_preset_setting(), *_uno_rule_settings(), _spectator_setting()],
     "doudizhu": _doudizhu_settings(),
+    "undercover": [Setting(
+        key="undercover_word_categories", label="词语类别", kind=KIND_MULTI_CHOICE,
+        store="undercover_word_categories", default=tuple(undercover.WORD_CATEGORIES), in_summary=True,
+        choices=tuple({"value": key, "label": label} for key, (label, _) in undercover.WORD_CATEGORIES.items()),
+        blurb="至少选择一类。开局从所选类别的所有词对中随机抽取一对。",
+    )],
     "fruit_bell": [
         Setting(
             key="fruit_bell_mode", label="玩法", kind=KIND_CHOICE, store="fruit_bell_mode",
@@ -518,6 +525,12 @@ def coerce(spec: Setting, value):
         if not isinstance(value, bool):
             raise ValueError(f"「{spec.label}」只能是开或关")
         return value
+    if spec.kind == KIND_MULTI_CHOICE:
+        if isinstance(value, dict) and value.keys() == {"option"}:
+            option = value.get("option")
+            if type(option) in (str, int) and any(choice["value"] == option for choice in spec.choices):
+                return option
+        raise ValueError(f"「{spec.label}」没有这个取值")
     # `True == 1` 在 Python 里成立，得先把它挡掉，否则开关能冒充数字档位。
     if isinstance(value, bool):
         raise ValueError(f"「{spec.label}」没有这个取值")
@@ -531,6 +544,12 @@ def apply(room: dict, spec: Setting, value) -> None:
     """写进房间（调用方负责先 `coerce`）。"""
     if spec.apply is not None:
         spec.apply(room, value)
+    elif spec.kind == KIND_MULTI_CHOICE:
+        # Apply the tap to the latest server state, even if the client has not received the last lobby update.
+        current = set(value_of(spec, room)).symmetric_difference({value})
+        if not current:
+            raise ValueError(f"「{spec.label}」至少保留一项")
+        room[spec.store] = [choice["value"] for choice in spec.choices if choice["value"] in current]
     else:
         room[spec.store] = value
 
@@ -541,6 +560,10 @@ def label_of(spec: Setting, room: dict, value) -> str:
         return spec.value_label(room, value)
     if spec.kind == KIND_TOGGLE:
         return spec.toggle_labels[0] if value else spec.toggle_labels[1]
+    if spec.kind == KIND_MULTI_CHOICE:
+        if len(value) == len(spec.choices):
+            return "全部类别"
+        return "、".join(choice["label"] for choice in spec.choices if choice["value"] in value)
     for choice in spec.choices:
         if choice["value"] == value:
             return choice["label"]

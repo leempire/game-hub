@@ -12,11 +12,11 @@
  * 飞行棋的 `path`、俄罗斯方块的 `shapes` 那条纪律。
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-import type { Room, RoomSetting } from './api';
+import type { Room, RoomSetting, RoomSettingUpdate } from './api';
 import { colors, fontSize, radius, spacing } from './theme';
 import { useModalBackGuard } from './backGuard';
 import { boldSegments } from './richText';
@@ -94,16 +94,19 @@ export function RoomSettingsRow({ items, maxItems, onOpen }: {
 }
 
 /** 抽屉里的一个选项芯片。 */
-function Chip({ testID, label, active, onPress }: {
-  testID: string; label: string; active: boolean; onPress: () => void;
+function Chip({ testID, label, active, onPress, multiple = false, disabled = false }: {
+  testID: string; label: string; active: boolean; onPress: () => void; multiple?: boolean; disabled?: boolean;
 }) {
   return (
     <TouchableOpacity
       testID={testID}
       style={[styles.chip, active && styles.chipActive]}
       onPress={onPress}
-      accessibilityLabel={`${label}${active ? '（当前）' : ''}`}
-      accessibilityState={{ selected: active }}
+      disabled={disabled}
+      accessibilityLabel={`${label}${!multiple && active ? '（当前）' : ''}`}
+      accessibilityRole={multiple ? 'button' : undefined}
+      aria-pressed={multiple ? active : undefined}
+      accessibilityState={{ selected: active, disabled }}
     >
       {/* **激活态不能只靠颜色**（WCAG 1.4.1）：底色 + 白字 + 一枚勾 + 加粗，
           四条通道一起说「这就是现在生效的那个」。 */}
@@ -116,7 +119,7 @@ function Chip({ testID, label, active, onPress }: {
 /** 一排芯片。开关也是两枚（`[开, 关]` 由服务端给，军棋那条叫「公开 / 不公开」）。 */
 function Control({ item, onPick }: {
   item: RoomSetting;
-  onPick: (key: string, value: string | number | boolean) => void;
+  onPick: (key: string, value: RoomSettingUpdate) => void;
 }) {
   if (item.kind === 'toggle') {
     const [onLabel, offLabel] = item.toggle_labels ?? ['开', '关'];
@@ -129,17 +132,17 @@ function Control({ item, onPick }: {
       </View>
     );
   }
+  const multiple = item.kind === 'multi_choice';
+  const selected = Array.isArray(item.value) ? item.value : [];
   return (
     <View style={styles.chips}>
-      {(item.choices ?? []).map((c) => (
-        <Chip
-          key={String(c.value)}
-          testID={`room-settings-${item.key}-${c.value}`}
-          label={c.label}
-          active={c.value === item.value}
-          onPress={() => onPick(item.key, c.value)}
-        />
-      ))}
+      {(item.choices ?? []).map((choice) => {
+        const active = multiple ? selected.includes(choice.value) : choice.value === item.value;
+        return <Chip key={choice.value} testID={`room-settings-${item.key}-${choice.value}`}
+          label={choice.label} active={active} multiple={multiple}
+          disabled={multiple && active && selected.length === 1}
+          onPress={() => onPick(item.key, multiple ? { option: choice.value } : choice.value)} />;
+      })}
     </View>
   );
 }
@@ -159,19 +162,24 @@ export function RoomSettingsSheet({ visible, items, editable, onClose, onPick }:
   items: RoomSetting[];
   editable: boolean;
   onClose: () => void;
-  onPick: (key: string, value: string | number | boolean) => void;
+  onPick: (key: string, value: RoomSettingUpdate) => boolean;
 }) {
+  const [feedback, setFeedback] = useState('');
+  const close = () => {
+    setFeedback('');
+    onClose();
+  };
   // 返回键先关抽屉。**由外壳自己接**，与 `stasisWidgets` 的 `ModalM` / `Sheet` 同一套
   // （调用方在提前 return 之后才渲染它，把 hook 放在那边要额外小心顺序）。
-  useModalBackGuard(visible, onClose);
+  useModalBackGuard(visible, close);
   const shown = visibleSettings(items);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <View style={styles.backdrop}>
         <TouchableOpacity
           style={styles.backdropTap}
           activeOpacity={1}
-          onPress={onClose}
+          onPress={close}
           accessibilityLabel="关闭玩法设置"
         />
         <View style={styles.sheet} testID="room-settings-sheet">
@@ -179,7 +187,7 @@ export function RoomSettingsSheet({ visible, items, editable, onClose, onPick }:
             <Text style={styles.title}>玩法设置</Text>
             <TouchableOpacity
               testID="room-settings-close"
-              onPress={onClose}
+              onPress={close}
               hitSlop={12}
               accessibilityLabel="关闭"
             >
@@ -191,6 +199,7 @@ export function RoomSettingsSheet({ visible, items, editable, onClose, onPick }:
               只有房主能改，对局中也改不了。下面是这一局当前生效的设置。
             </Text>
           )}
+          {editable && !!feedback && <Text style={styles.hint} accessibilityLiveRegion="polite">{feedback}</Text>}
           <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
             {shown.map((item) => (
               <View key={item.key} style={styles.block}>
@@ -203,7 +212,9 @@ export function RoomSettingsSheet({ visible, items, editable, onClose, onPick }:
                 <Text style={styles.blockBlurb}>
                   {boldSegments(settingBlurb(item), styles.blockBlurbBold)}
                 </Text>
-                {editable ? <Control item={item} onPick={onPick} /> : null}
+                {editable ? <Control item={item} onPick={(key, value) => {
+                  setFeedback(onPick(key, value) ? '' : '房间连接未就绪，请重连后再试。');
+                }} /> : null}
               </View>
             ))}
           </ScrollView>
@@ -259,9 +270,9 @@ const styles = StyleSheet.create({
   bodyContent: { paddingBottom: spacing.sm },
 
   block: { paddingVertical: spacing.sm, gap: spacing.xs },
-  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   blockLabel: { fontSize: fontSize.md, fontWeight: '600', color: colors.text },
-  blockValue: { fontSize: fontSize.sm, color: colors.textSecondary },
+  blockValue: { fontSize: fontSize.sm, color: colors.textSecondary, flexShrink: 1, textAlign: 'right' },
   blockBlurbBold: { fontWeight: '700' },
   blockBlurb: { fontSize: fontSize.xs, color: colors.textMuted },
 

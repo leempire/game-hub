@@ -1645,7 +1645,8 @@ def _start_undercover(room: dict) -> dict:
     uses_ai = ai_service.uses_paid_ai(room)
     previous = (room.get("game_state") or {}).get("summary", {}).get("word_pair")
     rng = random.SystemRandom()
-    word_pair = undercover.choose_word_pair(rng, tuple(previous.values()) if previous else None)
+    word_pair = undercover.choose_word_pair(rng, tuple(previous.values()) if previous else None,
+                                            categories=room.get("undercover_word_categories"))
     gs = undercover.create_game([p["id"] for p in players], word_pair, uuid4().hex, rng)
     gs["_receipts"] = {}
     if uses_ai:

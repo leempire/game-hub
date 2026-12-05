@@ -563,7 +563,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
         items={settings}
         editable={isHost && isLobbyStatus && !room.challenge}
         onClose={() => setSettingsOpen(false)}
-        onPick={(key, value) => socketRef.current?.roomSetting(key, value)}
+        onPick={(key, value) => socketRef.current?.roomSetting(key, value) ?? false}
       />
       {room.game === 'abyss' && (
         <TalentTreeSheet

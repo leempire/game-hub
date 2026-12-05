@@ -179,3 +179,30 @@ def test_word_pair_is_not_repeated_with_reversed_roles():
     pair = undercover.choose_word_pair(random.Random(7))
     assert len(pair) == 2 and pair[0] != pair[1]
     assert set(undercover.choose_word_pair(random.Random(7), pair[::-1])) != set(pair)
+
+
+def test_word_catalog_has_86_unique_pairs_in_six_nonempty_categories():
+    from app.game import undercover
+
+    categories = undercover.WORD_CATEGORIES
+    pairs = [frozenset(pair) for _, entries in categories.values() for pair in entries]
+    assert len(categories) == 6 and all(entries for _, entries in categories.values())
+    assert len(pairs) == len(set(pairs)) == 86 and all(len(pair) == 2 for pair in pairs)
+    assert frozenset(("雨伞", "雨衣")) not in pairs
+
+
+def test_selected_categories_form_one_pool_and_exclude_the_previous_pair():
+    from app.game import undercover
+
+    class CapturePool:
+        def choice(self, pool):
+            self.pool = {frozenset(pair) for pair in pool}
+            return next(iter(pool))
+
+    rng = CapturePool()
+    previous = ("蜜蜂", "蝴蝶")
+    undercover.choose_word_pair(rng, previous=previous, categories=("food", "nature_body"))
+    expected = {frozenset(pair) for key in ("food", "nature_body") for pair in undercover.WORD_CATEGORIES[key][1]}
+    assert rng.pool == expected - {frozenset(previous)}
+    assert frozenset(("皮蛋", "卤蛋")) in rng.pool and frozenset(("麻雀", "乌鸦")) in rng.pool
+    assert frozenset(("风扇", "空调")) not in rng.pool

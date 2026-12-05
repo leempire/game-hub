@@ -111,6 +111,61 @@ def test_minimum_and_bot_restrictions(client):
         assert rm.get_room(code)["status"] == "waiting"
 
 
+def test_host_can_change_word_categories_in_the_lobby_only(client):
+    from app.game import undercover
+
+    key = "undercover_word_categories"
+
+    def category_setting(lobby):
+        return next(setting for setting in lobby["room"]["settings"] if setting["key"] == key)
+
+    def setting_message(option):
+        return {"type": "room_setting", "key": key, "value": {"option": option}}
+
+    with ExitStack() as stack:
+        code, players, sockets = _lobby(client, stack)
+        host_id, guest_id, *_ = players
+        host, guest = sockets[host_id], sockets[guest_id]
+        room = client.get(f"/api/rooms/{code}", headers=_auth(players[host_id])).json()
+        default = category_setting({"room": room})
+        assert default["kind"] == "multi_choice" and default["value_label"] == "全部类别"
+        assert len(default["value"]) == 6 == len(default["choices"])
+
+        guest.send_json(setting_message("food"))
+        assert "房主" in _recv(guest, "error")["message"]
+        host.send_json(setting_message("unknown"))
+        assert "取值" in _recv(host, "error")["message"]
+        host.send_json(setting_message(True))
+        assert "取值" in _recv(host, "error")["message"]
+
+        host.send_json(setting_message("food"))
+        host.send_json(setting_message("food"))
+        first = host.receive_json()
+        second = host.receive_json()
+        assert first["type"] == second["type"] == "lobby"
+        assert "food" not in category_setting(first)["value"]
+        assert category_setting(second)["value"] == default["value"]
+
+        for category in default["value"]:
+            if category not in {"food", "nature_body"}:
+                host.send_json(setting_message(category))
+        selected = ["food", "nature_body"]
+        for ws in (host, guest):
+            updated = _recv(ws, "lobby", lambda lobby: category_setting(lobby)["value"] == selected)
+            assert category_setting(updated)["value_label"] == "饮食、自然与身体"
+        assert next(r for r in persistence.load_all_rooms() if r["code"] == code)[key] == selected
+
+        host.send_json(setting_message("food"))
+        _recv(guest, "lobby", lambda lobby: category_setting(lobby)["value"] == ["nature_body"])
+        host.send_json(setting_message("nature_body"))
+        assert "至少" in _recv(host, "error")["message"]
+        starts = _start(sockets)
+        actual_pair = frozenset(view["your_word"] for view in starts.values())
+        assert actual_pair in {frozenset(pair) for pair in undercover.WORD_CATEGORIES["nature_body"][1]}
+        host.send_json(setting_message("food"))
+        assert "已经开始" in _recv(host, "error")["message"]
+
+
 def test_private_start_reconnect_and_rejected_actions(client):
     with ExitStack() as stack:
         code, players, sockets = _lobby(client, stack)

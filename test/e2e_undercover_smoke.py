@@ -123,10 +123,43 @@ def browser_checks(api):
             page.get_by_text("加入", exact=True).click()
             page.get_by_text("房间号", exact=True).wait_for()
         expect(host.get_by_text("添加人机", exact=True)).to_be_visible()
+        host.set_viewport_size({"width": 320, "height": 640})
+        host.get_by_test_id("room-settings-row").click()
+        sheet = host.get_by_test_id("room-settings-sheet")
+        categories = sheet.get_by_test_id(re.compile(r"^room-settings-undercover_word_categories-"))
+        expect(categories).to_have_count(6)
+        expect(sheet.get_by_role("button", pressed=True)).to_have_count(6)
+        food = sheet.get_by_role("button", name="饮食", exact=True)
+        food.press("Space")
+        expect(food).to_have_attribute("aria-pressed", "false")
+        food.press("Space")
+        expect(food).to_have_attribute("aria-pressed", "true")
+        for option in ("everyday_items", "travel_leisure", "people_stories", "life_language"):
+            chip = sheet.get_by_test_id(f"room-settings-undercover_word_categories-{option}")
+            chip.click()
+            expect(chip).to_have_attribute("aria-pressed", "false")
+        expect(sheet.get_by_role("button", pressed=True)).to_have_count(2)
+        expect(sheet.get_by_text("饮食、自然与身体", exact=True)).to_be_visible()
+        assert sheet.evaluate("node => node.scrollWidth <= node.clientWidth")
+        guest = pages[1]
+        guest.get_by_test_id("room-settings-row").click()
+        guest_sheet = guest.get_by_test_id("room-settings-sheet")
+        expect(guest_sheet.get_by_text("饮食、自然与身体", exact=True)).to_be_visible()
+        expect(guest_sheet.get_by_test_id(re.compile(r"^room-settings-undercover_word_categories-"))).to_have_count(0)
+        guest.get_by_test_id("room-settings-close").click()
+        food.click()
+        expect(sheet.get_by_role("button", pressed=True)).to_have_count(1)
+        expect(sheet.get_by_role("button", name="自然与身体", exact=True)).to_be_disabled()
+        host.get_by_test_id("room-settings-close").click()
+
         opening = start()
         match_id = opening[0]["match_id"]
         words = [game["your_word"] for game in opening]
         assert all(isinstance(word, str) and word for word in words)
+        nature_pairs = [set(pair.split("/")) for pair in (
+            "麻雀/乌鸦", "眉毛/胡须", "蝴蝶/蜜蜂", "海豚/海狮", "玫瑰/月季", "鹅毛/鸡毛", "脚趾/手指",
+        )]
+        assert set(words) in nature_pairs
         assert sorted(Counter(words).values()) == [1, 3]
         assert {game["match_id"] for game in opening} == {match_id}
         assert set(opening[0]["player_ids"]) == set(seats)
@@ -294,7 +327,8 @@ def browser_checks(api):
 
         next_opening = start(previous_id=match_id)
         assert len({game["match_id"] for game in next_opening}) == 1
-        assert set(game["your_word"] for game in next_opening) != set(words)
+        next_words = {game["your_word"] for game in next_opening}
+        assert next_words in nature_pairs and next_words != set(words)
         assert all(not game["clues"] and not game["eliminations"] for game in next_opening)
         assert not errors, errors
         print("PASS 3: 自然终局、四人战绩、公开分享裁剪、原房续开、新对局标识与新词对", flush=True)

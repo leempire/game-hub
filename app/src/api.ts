@@ -153,13 +153,15 @@ export interface RoomSettingChoice {
   blurb: string;
 }
 
+export type RoomSettingUpdate = string | number | boolean | { option: RoomSettingChoice['value'] };
+
 export interface RoomSetting {
   /** 线上的唯一键（同一个房间里不重复）。 */
   key: string;
   /** 中文名（服务端翻译好，客户端不抄表）。 */
   label: string;
-  kind: 'choice' | 'toggle';
-  value: string | number | boolean;
+  kind: 'choice' | 'toggle' | 'multi_choice';
+  value: string | number | boolean | RoomSettingChoice['value'][];
   /** 当前值的**中文名**，房间页那行摘要直接用（`custom` 这种不在 choices 里的也有名字）。 */
   value_label: string;
   /** 兜底说明：当前值能在 `choices` 里找到时用那条的 blurb，否则用这一句。 */
