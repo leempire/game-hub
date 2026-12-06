@@ -10,7 +10,7 @@
 | `server/app/ai_pricing.py` | 全部积分精度、单价和开局门槛的唯一来源 |
 | `server/app/ai_credits.py` | 整数余额、管理员覆盖余额、请求登记、实际 token 结算、幂等扣费及未知用量标记 |
 | `server/app/ai_credit_schema.py` | AI 使用流水与管理员调整流水的幂等建表 |
-| `server/app/undercover_agent.py` | 谁是卧底系统提示和私有玩家视图输入 |
+| `server/app/undercover_agent.py` | 谁是卧底系统提示、本人词卡、开局角色人数和公开牌桌输入 |
 | `server/app/undercover_bots.py` | 谁是卧底阶段调度、房间和阶段有效性检查、既有动作入口与提示 |
 
 模型默认 `deepseek-v4.1-flash-economy`，Chat Completions 基址为 `https://ark.cn-beijing.volces.com/api/plan/v3`，`reasoning_effort=low`。密钥仅从后端进程环境变量 `ARK_AGENT_API_KEY` 读取，不写入配置模板、源码、数据库、日志、Web bundle 或 APK。服务端须在正确环境下通过现有运维脚本启动；本功能不修改 systemd 环境；后端代码需用 `scripts/restart.sh backend` 加载。运维脚本的默认 TERM 宽限期为 35 秒，覆盖在途 AI 结算窗口；APK 单独构建和发布。
@@ -23,7 +23,7 @@
 
 `usage.prompt_tokens` 为总输入，`usage.prompt_tokens_details.cached_tokens` 为其中命中部分（省略或 null 时为 0），未命中输入是两者之差。`usage.completion_tokens` 为总输出，包含计入其中的推理 token，不重复相加。扣费公式只在后端计算；实际缓存命中数不能通过提示长度估算。
 
-`ai_service.require_game_start(room)` 对 `ALWAYS_AI_GAMES` 中的游戏（海龟汤）始终要求房主至少 100 积分；对 `PAID_BOT_GAMES` 中且已添加人机的房间也要求至少 100；不限制纯真人和本地算法人机。`call_json` 每次真正发请求前重新检查支付人余额，低于 0 禁用，等于 0 仍可调用。默认请求使用同一账号的串行锁，前一次结算后下一次才检查余额。谁是卧底的投票/重投显式选择并行，同账号跨房间/游戏合计最多 7 个在途请求（单房最多 7 个人机），每次发送前独立检查余额并登记；已发出的请求均按实际 usage 结算，因此余额转负后仍可能收到其他在途请求的扣费，后续新请求会被拦截。
+`ai_service.require_game_start(room)` 对 `ALWAYS_AI_GAMES` 中的游戏（海龟汤）始终要求房主至少 100 积分；对 `PAID_BOT_GAMES` 中且已添加人机的房间也要求至少 100；不限制纯真人和本地算法人机。`call_json` 每次真正发请求前重新检查支付人余额，低于 0 禁用，等于 0 仍可调用。默认请求使用同一账号的串行锁，前一次结算后下一次才检查余额。谁是卧底的投票/重投显式选择并行，同账号跨房间/游戏合计最多 7 个在途请求（单房可安排 8 个人机，多于 7 个请求时排队），每次发送前独立检查余额并登记；已发出的请求均按实际 usage 结算，因此余额转负后仍可能收到其他在途请求的扣费，后续新请求会被拦截。
 
 请求登记和扣费各用 SQLite `BEGIN IMMEDIATE` 事务。流水 `operation_id` 唯一，`settle_call` 幂等；扣费通过 `balance=balance-cost` 更新，不用先读取再覆盖。管理员覆盖余额与结算也串行写库；执行期间在途调用返回时仍从新余额扣除实际消耗。
 

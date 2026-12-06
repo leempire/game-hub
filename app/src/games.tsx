@@ -90,7 +90,7 @@ export const GAMES: GameEntry[] = [
   { key: 'turtle_soup', title: '海龟汤', short: '海龟汤', desc: 'AI 主持答疑，和朋友一起还原隐藏真相',
     badge: '1–8 人 · AI 主持', category: 'coop', ionicon: 'help-circle-outline', Icon: TurtleSoupIcon },
   { key: 'undercover', title: '谁是卧底', short: '谁是卧底', desc: '偷偷看词，轮流给线索，投票找卧底',
-    badge: '4–8 人 · AI 人机', category: 'table', ionicon: 'search-outline', Icon: UndercoverIcon },
+    badge: '4–9 人 · AI 人机', category: 'table', ionicon: 'search-outline', Icon: UndercoverIcon },
 
   { key: '2048', title: '2048 竞速', short: '2048', desc: '同序列公平竞速，比谁先合成 2048',
     badge: '1–4 人 · 竞速', category: 'solo', ionicon: 'calculator-outline', Icon: Game2048Icon },
@@ -105,7 +105,7 @@ export const GAMES: GameEntry[] = [
   { key: 'fish', title: '潮汐鱼群', short: '潮汐鱼群', desc: '同游一片海，吞小鱼、躲大鱼，比谁长得快',
     badge: '1–4 人 · 同图竞速', category: 'solo', ionicon: 'fish-outline', Icon: FishIcon },
   { key: 'gold_miner', title: '矿脉竞速', short: '矿脉竞速', desc: '看准角度出钩，在计时结束前收回高分矿物',
-    badge: '1–4 人 · 采矿竞速', category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
+    badge: '1–3 人 · 同井抢矿', category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
   { key: 'abyss', title: '深渊回声', short: '深渊回声', desc: '潜入沉没回收站，合力打退深海怪潮',
     badge: '1–4 人 · 合作', category: 'coop', ionicon: 'water-outline', Icon: AbyssIcon },
   { key: 'stasis', title: '深空休眠', short: '深空休眠', desc: '实时合作守舱，打死静默体',

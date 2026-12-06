@@ -326,7 +326,8 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
     ? false
     : room.players.length < minPlayers;
   const waitingForOnlinePlayers = needsEveryoneOnline && room.players.some(player => !player.connected && (!isGoldMiner || !player.is_bot));
-  const canStart = allReady && !needMorePlayers && !waitingForOnlinePlayers;
+  const tooManyMinerPlayers = isGoldMiner && room.players.length > room.max_players;
+  const canStart = allReady && !needMorePlayers && !waitingForOnlinePlayers && !tooManyMinerPlayers && !room.start_error;
   // 邀请好友：只在能进人的等待房出现。密码房 / 挑战房 / 练习房服务端也会拒，
   // 这里先不显示按钮，免得用户点开才看到一句「不能邀请」。
   const canInvite = isLobbyStatus && !isFull && !room.has_password && !room.practice && !room.challenge;
@@ -410,7 +411,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
             （以前五处各是一排芯片，光这一块就占了两百来行；UNO 的 3 个档位 + 7 条
             房规一铺开，整页就很难看。）非房主也能点开看当前设置，只是抽屉里不能改。 */}
         {settings.length > 0 && (
-          <RoomSettingsRow items={settings} maxItems={room.game === 'abyss' ? 3 : undefined}
+          <RoomSettingsRow items={settings} maxItems={room.game === 'abyss' || isUndercover ? 3 : undefined}
             onOpen={() => setSettingsOpen(true)} />
         )}
         {room.game === 'abyss' && (
@@ -503,11 +504,15 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
               disabled={!canStart}
             >
               <Text style={styles.startBtnText}>
-                {needMorePlayers ? `等待玩家 (${room.players.length}/${isUndercover || isConcentration || isFruitBell ? minPlayers : room.max_players})`
+                {tooManyMinerPlayers ? '请先将席位减至 3 席'
+                  : needMorePlayers ? `等待玩家 (${room.players.length}/${isUndercover || isConcentration || isFruitBell ? minPlayers : room.max_players})`
+                  : room.start_error ? '请调整角色人数'
                   : waitingForOnlinePlayers ? '等待玩家上线' : !allReady ? '等待准备' : '开始游戏'}
               </Text>
             </TouchableOpacity>
           )}
+          {isLobbyStatus && isHost && !!room.start_error && <Text testID="room-start-error"
+            accessibilityLiveRegion="polite" style={styles.startError}>{room.start_error}</Text>}
           {/* 支持难度档的游戏在添加人机前选择 */}
           {canAddBot && hasBotDifficulty && (
             <View style={styles.difficultyRow}>
@@ -561,7 +566,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
         items={settings}
         editable={isHost && isLobbyStatus && !room.challenge}
         onClose={() => setSettingsOpen(false)}
-        onPick={(key, value) => socketRef.current?.roomSetting(key, value)}
+        onPick={(key, value) => socketRef.current?.roomSetting(key, value) ?? false}
       />
       {room.game === 'abyss' && (
         <TalentTreeSheet
@@ -620,6 +625,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
 }
 
 const styles = StyleSheet.create({
+  startError: { color: colors.danger, fontSize: fontSize.sm, textAlign: 'center' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg },
   errorText: { fontSize: fontSize.lg, color: colors.danger, marginBottom: spacing.md },
   backBtn: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.primary, borderRadius: radius.md },

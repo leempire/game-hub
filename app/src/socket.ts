@@ -1,4 +1,5 @@
 import { AppState } from 'react-native';
+import type { RoomSettingUpdate } from './api';
 import { GAME_CAPABILITIES, WS_BASE } from './config';
 import { onWebOnline } from './backGuard';
 
@@ -178,10 +179,12 @@ export class RoomSocket {
     this.anyHandlers.delete(handler);
   }
 
-  send(msg: Record<string, unknown>): void {
+  send(msg: Record<string, unknown>): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
+      return true;
     }
+    return false;
   }
 
   // 大厅消息：未连接时入队（同类型只保留最后一条），连上后按序补发
@@ -348,8 +351,8 @@ export class RoomSocket {
    * **用 `send` 而不是 `sendOrQueue`**：后者对同 type 的消息只保留最后一条，
    * 而这里连续改两项是两次独立的动作（离线时先改难度再改地图，前一条会被挤掉）。
    */
-  roomSetting(key: string, value: string | number | boolean): void {
-    this.send({ type: 'room_setting', key, value });
+  roomSetting(key: string, value: RoomSettingUpdate): boolean {
+    return this.send({ type: 'room_setting', key, value });
   }
 
   /** 躺进休眠舱（要走到床边）／起身。**躺着不能移动**，服务端会丢掉移动输入。 */

@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 ROOM_NAME_MAX = 20
 ROOM_PASSWORD_MAX = 32
 GAME_UPDATE_MESSAGES = {
+    "undercover": "请更新 GameHub 后加入谁是卧底",
     "fruit_bell": "请更新 GameHub 后加入果篮抢铃",
     "gold_miner": "请更新 GameHub 后加入矿脉竞速",
 }
@@ -24,7 +25,8 @@ def _game_capabilities(capability: str = Header("", alias="X-GameHub-Game-Capabi
 
 def game_update_required(game: str, capability: str) -> str | None:
     message = GAME_UPDATE_MESSAGES.get(game)
-    if message and game not in {value.strip() for value in capability.split(",")}:
+    required = {"gold_miner": "gold_miner_shared", "undercover": "undercover_whiteboard"}.get(game, game)
+    if message and required not in {value.strip() for value in capability.split(",")}:
         return message
     return None
 

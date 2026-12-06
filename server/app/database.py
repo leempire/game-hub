@@ -511,7 +511,9 @@ def _build_results_record(room: dict) -> list[dict]:
             elif summary["winner"] == "aborted":
                 result = "end"
             else:
-                result = "win" if roles[p["id"]] == summary["winner"] else "lose"
+                role = roles[p["id"]]
+                team = "undercover" if role == "whiteboard" else role
+                result = "win" if team == summary["winner"] else "lose"
             results.append({"username": p["username"], "result": result})
         return results
     if room["game"] == "fish":

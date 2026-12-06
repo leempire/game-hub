@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 
 import httpx
 
@@ -22,6 +23,7 @@ def _current(room, state, phase_id):
 def _actors(room):
     state = room['game_state']
     attempted = state.get('_ai_attempted', [])
+    role_counts = dict(Counter(state['roles'].values()))
     actors = []
     for player in room['players']:
         uid = player['id']
@@ -29,6 +31,7 @@ def _actors(room):
             continue
         view = undercover.view_for(state, uid)
         view["your_id"] = uid
+        view["role_counts"] = role_counts
         operation = f"undercover:{state['match_id']}:{state['phase_id']}:{uid}"
         if operation in attempted:
             continue

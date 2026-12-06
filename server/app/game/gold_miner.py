@@ -1,4 +1,4 @@
-"""Deterministic referee for parallel mines, driven by logical milliseconds."""
+"""Deterministic mining referee, driven by logical milliseconds."""
 
 import math
 from random import Random
@@ -8,9 +8,11 @@ from app.game.ai_difficulty import normalize_difficulty
 
 WIDTH, HEIGHT = 480, 640
 PIVOT = (240, 44)
+MAX_PLAYERS, PIVOT_SPACING = 3, 96
 SWEEP_DEGREES, SWEEP_PERIOD_MS = 58, 5200
 MAX_LENGTH, HOOK_RADIUS = 560, 8
 EXTEND_SPEED, EMPTY_SPEED = 720, 520
+PATROL_TURN_MS, BLAST_RADIUS = 600, 100
 MINING_MS, BREAK_MS = 45_000, 3000
 TARGETS = (500, 650, 800)
 
@@ -20,6 +22,8 @@ MINERALS = {
     "large_gold": (34, 250, 145),
     "crystal": (24, 300, 500),
     "rock": (36, 15, 115),
+    "mouse": (19, 10, 360),
+    "barrel": (23, 0, EMPTY_SPEED),
 }
 
 LAYOUTS = (
@@ -29,6 +33,8 @@ LAYOUTS = (
         ("large_gold", ((208, 365), (361, 472))),
         ("crystal", ((436, 459),)),
         ("rock", ((68, 236), (265, 483))),
+        ("barrel", ((196, 464),)),
+        ("mouse", ((300, 586),)),
     ),
     (
         ("small_gold", ((317, 146), (106, 199), (214, 315))),
@@ -36,6 +42,8 @@ LAYOUTS = (
         ("large_gold", ((199, 218), (158, 424))),
         ("crystal", ((429, 448), (350, 546))),
         ("rock", ((369, 326), (73, 335), (424, 274), (260, 522))),
+        ("barrel", ((244, 264),)),
+        ("mouse", ((92, 552),)),
     ),
     (
         ("small_gold", ((252, 155), (112, 218), (402, 233))),
@@ -43,11 +51,13 @@ LAYOUTS = (
         ("large_gold", ((334, 194), (61, 371), (318, 482))),
         ("crystal", ((79, 546), (407, 539))),
         ("rock", ((70, 158), (428, 313), (252, 326), (394, 408), (167, 516))),
+        ("barrel", ((220, 244),)),
+        ("mouse", ((236, 580),)),
     ),
 )
 
 
-def _layout(gs: dict) -> list[dict]:
+def _layout(gs: dict, started_ms: int) -> list[dict]:
     stage_index = gs["stage"] - 1
     mirrored = gs["layout_mask"] & (1 << stage_index)
     objects = []
@@ -58,6 +68,9 @@ def _layout(gs: dict) -> list[dict]:
                 "id": len(objects) + 1, "kind": kind, "x": WIDTH - x if mirrored else x,
                 "y": y, "radius": radius, "value": value, "return_speed": speed,
             })
+            if kind == "mouse":
+                objects[-1].update(patrol_span=-48 if mirrored else 48, patrol_turn_ms=PATROL_TURN_MS,
+                                   motion_started_ms=started_ms)
     return objects
 
 
@@ -88,10 +101,59 @@ def travel_ms(length: float, speed: int) -> int:
     return max(1, math.ceil(length * 1000 / speed))
 
 
-def first_contact(objects: list[dict], angle: float) -> tuple[float, dict | None]:
+def _patrol_phase(ore: dict, at_ms: float) -> float:
+    return (1 + max(0, at_ms - ore["motion_started_ms"]) / ore["patrol_turn_ms"]) % 4
+
+
+def object_x(ore: dict, at_ms: float) -> float:
+    if span := ore.get("patrol_span"):
+        return ore["x"] + span * (1 - abs(2 - _patrol_phase(ore, at_ms)))
+    return ore["x"]
+
+
+def _circle_contact(dx: float, dy: float, vx: float, vy: float, radius: float) -> float | None:
+    speed_sq = vx * vx + vy * vy
+    side = dx * vy - dy * vx
+    discriminant = radius * radius * speed_sq - side * side
+    if discriminant < 0:
+        return None
+    projection = dx * vx + dy * vy
+    half_chord = math.sqrt(discriminant)
+    if projection + half_chord >= 0:
+        return max(0, (projection - half_chord) / speed_sq)
+    return None
+
+
+def _patrol_contact(ore: dict, px: float, py: float, vx: float, vy: float, cast_ms: int,
+                    start: float, limit: float) -> float | None:
+    # Sweep each straight section using the hook's velocity relative to the mouse.
+    ms_per_unit = 1000 / EXTEND_SPEED
+    turn_ms = ore["patrol_turn_ms"]
+    while start <= limit:
+        at_ms = cast_ms + start * ms_per_unit
+        phase = _patrol_phase(ore, at_ms)
+        direction = 1 if phase < 2 else -1
+        until_turn = ((2 if direction == 1 else 4) - phase) * turn_ms / ms_per_unit
+        speed = direction * ore["patrol_span"] * ms_per_unit / turn_ms
+        if at_ms < ore["motion_started_ms"]:
+            until_turn = (ore["motion_started_ms"] - at_ms) / ms_per_unit
+            speed = 0
+        end = min(limit, start + until_turn)
+        contact = _circle_contact(object_x(ore, at_ms) - px - vx * start, ore["y"] - py - vy * start,
+                                  vx - speed, vy, ore["radius"] + HOOK_RADIUS)
+        if contact is not None and start + contact <= end:
+            return start + contact
+        if end == limit:
+            break
+        start = end + 1e-9
+    return None
+
+
+def first_contact(objects: list[dict], angle: float, cast_ms: int = 0, pivot=PIVOT,
+                  start: float = 0) -> tuple[float, dict | None]:
     radians = math.radians(angle)
     vx, vy = math.sin(radians), math.cos(radians)
-    px, py = PIVOT
+    px, py = pivot
     limit = min(MAX_LENGTH, (HEIGHT - py) / vy)
     if vx > 0:
         limit = min(limit, (WIDTH - px) / vx)
@@ -99,37 +161,37 @@ def first_contact(objects: list[dict], angle: float) -> tuple[float, dict | None
         limit = min(limit, -px / vx)
     hit = None
     for ore in objects:
-        dx, dy = ore["x"] - px, ore["y"] - py
-        side = dx * vy - dy * vx
-        half_chord_squared = (ore["radius"] + HOOK_RADIUS) ** 2 - side * side
-        if half_chord_squared < 0:
-            continue
-        projected = dx * vx + dy * vy
-        half_chord = math.sqrt(half_chord_squared)
-        if projected + half_chord < 0:
-            continue
-        distance = max(0, projected - half_chord)
-        if distance <= limit and (hit is None or distance < limit or ore["id"] < hit["id"]):
+        if ore.get("patrol_span"):
+            distance = _patrol_contact(ore, px, py, vx, vy, cast_ms, start, limit)
+        else:
+            contact = _circle_contact(ore["x"] - px - vx * start, ore["y"] - py - vy * start,
+                                      vx, vy, ore["radius"] + HOOK_RADIUS)
+            distance = start + contact if contact is not None else None
+        if distance is not None and distance <= limit and (hit is None or distance < limit or ore["id"] < hit["id"]):
             limit, hit = distance, ore
     return limit, hit
 
 
 def _reset_mines(gs: dict, swing_start_ms: int) -> None:
-    objects = _layout(gs)
+    objects = _layout(gs, swing_start_ms)
+    shared = "objects" in gs
+    if shared:
+        gs.update(objects=objects, last_blast=None)
     for player in gs["players"].values():
         active = player["finish_reason"] is None
         player.update(
-            objects=[ore.copy() for ore in objects] if active else [],
             hook=_swing(swing_start_ms), hit_id=None, actions={},
-            releases_left=int(active), last_gain=None,
+            releases_left=int(active), last_gain=None, last_blast=None,
         )
+        if not shared:
+            player["objects"] = [ore.copy() for ore in objects] if active else []
         if active:
             player["stage_scores"].append(0)
 
 
 def create_game(players: list[dict], seed: int, match_id: str) -> dict:
-    if not 1 <= len(players) <= 4 or not any(not p.get("is_bot") for p in players):
-        raise ValueError("需要 1–4 个席位，至少一名真人")
+    if not 1 <= len(players) <= MAX_PLAYERS or not any(not p.get("is_bot") for p in players):
+        raise ValueError("需要 1–3 个席位，至少一名真人")
     seats = {}
     for seat, player in enumerate(players):
         uid = player["id"]
@@ -148,6 +210,8 @@ def create_game(players: list[dict], seed: int, match_id: str) -> dict:
         "stage": 1, "phase": "countdown", "elapsed_ms": 0, "phase_end_ms": BREAK_MS,
         "finished": False, "reason": None,
     }
+    if not gs["solo"]:
+        gs["objects"] = []
     _reset_mines(gs, BREAK_MS)
     return gs
 
@@ -164,6 +228,36 @@ def _return_hook(hook: dict, now: int, length: float, cargo: dict | None = None)
     if cargo is not None:
         return _moving_hook(hook, "loaded", now, length, 0, cargo["return_speed"], cargo)
     return _moving_hook(hook, "empty", now, length, 0, EMPTY_SPEED)
+
+
+def _objects(gs: dict, player: dict) -> list[dict]:
+    # Saved independent races retain their original boards until they finish.
+    return gs["objects"] if "objects" in gs else player["objects"]
+
+
+def _pivot(gs: dict, player: dict) -> tuple[int, int]:
+    if "objects" not in gs:
+        return PIVOT
+    return PIVOT[0] + PIVOT_SPACING * (2 * player["seat"] - len(gs["players"]) + 1) // 2, PIVOT[1]
+
+
+def _aim_extension(gs: dict, player: dict, hook: dict, start: float = 0) -> None:
+    cast_ms = hook["started_ms"]
+    length, ore = first_contact(_objects(gs, player), hook["angle"], cast_ms, _pivot(gs, player), start)
+    player["hit_id"] = ore["id"] if ore else None
+    player["hook"] = _moving_hook(hook, "extend", cast_ms, 0, length, EXTEND_SPEED)
+    player["hook"]["ends_ms"] = max(gs["elapsed_ms"], player["hook"]["ends_ms"])
+
+
+def _retarget_extensions(gs: dict, objects: list[dict]) -> None:
+    available_ids = {ore["id"] for ore in objects}
+    for player in gs["players"].values():
+        hook = player["hook"]
+        if hook["phase"] != "extend" or player["hit_id"] is None or player["hit_id"] in available_ids:
+            continue
+        # The target vanished while this hook was in flight. Look only along its remaining path.
+        reached = hook_length_at(hook, gs["elapsed_ms"])
+        _aim_extension(gs, player, hook, reached)
 
 
 def apply_action(gs: dict, uid: int, action: str, stage: int, action_id: str) -> bool:
@@ -194,12 +288,10 @@ def apply_action(gs: dict, uid: int, action: str, stage: int, action_id: str) ->
     if action == "cast":
         if hook["phase"] != "swing":
             raise ValueError("钩爪尚未归位")
-        if not player["objects"]:
+        if not _objects(gs, player):
             raise ValueError("本层已挖完")
         angle, direction = swing_at(hook, now)
-        length, ore = first_contact(player["objects"], angle)
-        player["hit_id"] = ore["id"] if ore else None
-        player["hook"] = _moving_hook(_swing(now, angle, direction), "extend", now, 0, length, EXTEND_SPEED)
+        _aim_extension(gs, player, _swing(now, angle, direction))
     else:
         if hook["phase"] != "loaded":
             raise ValueError("载货收绳时才能弃矿")
@@ -225,7 +317,7 @@ def _finish(gs: dict, reason: str) -> None:
 
 
 def _all_mines_clear(gs: dict) -> bool:
-    return all(not player["objects"] and player["hook"]["phase"] == "swing"
+    return all(not _objects(gs, player) and player["hook"]["phase"] == "swing"
                for player in gs["players"].values() if player["finish_reason"] is None)
 
 
@@ -276,11 +368,21 @@ def _advance_hook(gs: dict, player: dict) -> dict:
     cargo = hook["cargo"]
     gs["revision"] += 1
     if hook["phase"] == "extend":
-        cargo = next((ore for ore in player["objects"] if ore["id"] == player["hit_id"]), None)
+        objects = _objects(gs, player)
+        cargo = next((ore for ore in objects if ore["id"] == player["hit_id"]), None)
+        removed = cargo is not None
         if cargo is not None:
-            player["objects"].remove(cargo)
+            objects.remove(cargo)
+            if cargo["kind"] == "barrel":
+                x, y = cargo["x"], cargo["y"]
+                objects[:] = [ore for ore in objects if math.hypot(object_x(ore, now) - x, ore["y"] - y) > BLAST_RADIUS]
+                owner = gs if "objects" in gs else player
+                owner["last_blast"] = {"x": x, "y": y, "radius": BLAST_RADIUS, "at_ms": now, "seat": player["seat"]}
+                cargo = None
         player["hit_id"] = None
         player["hook"] = _return_hook(hook, now, hook["to_length"], cargo)
+        if removed and "objects" in gs:
+            _retarget_extensions(gs, objects)
     else:
         if cargo is not None:
             player["score"] += cargo["value"]
@@ -303,6 +405,7 @@ def advance(gs: dict, dt_ms: int) -> list[dict]:
     while (due := next_deadline(gs)) is not None and due <= target:
         gs["elapsed_ms"] = due
         if gs["phase"] == "mining":
+            # Creation order is seat order, which breaks same-millisecond claims.
             # Every hook due at the cutoff gets its return before the stage closes.
             for player in gs["players"].values():
                 if player["finish_reason"] is None and player["hook"]["ends_ms"] == due:
@@ -352,20 +455,28 @@ def view_for(gs: dict, uid: int) -> dict:
     stage = gs["stage"]
     paused = bool(gs.get("paused")) and not gs["finished"]
     active = gs["phase"] == "mining" and not paused and player["finish_reason"] is None
-    hook = player["hook"].copy()
-    if hook["cargo"] is not None:
-        hook["cargo"] = hook["cargo"].copy()
+    def hook_view(entry: dict) -> dict:
+        hook = entry["hook"]
+        return {**hook, "cargo": hook["cargo"].copy() if hook["cargo"] is not None else None}
+
+    hook = hook_view(player)
+    players = gs["players"].values() if "objects" in gs else (player,)
+    hooks = [{"seat": entry["seat"], "pivot": list(_pivot(gs, entry)), "hook": hook_view(entry)}
+             for entry in players if entry["finish_reason"] is None]
+    objects = _objects(gs, player)
+    blast = (gs if "objects" in gs else player).get("last_blast")
     return {
         "match_id": gs["match_id"], "revision": gs["revision"], "stage": stage, "stage_count": len(TARGETS),
         "phase": gs["phase"], "elapsed_ms": gs["elapsed_ms"], "phase_end_ms": gs["phase_end_ms"],
-        "width": WIDTH, "height": HEIGHT, "pivot": list(PIVOT), "sweep_degrees": SWEEP_DEGREES,
+        "width": WIDTH, "height": HEIGHT, "pivot": list(_pivot(gs, player)), "sweep_degrees": SWEEP_DEGREES,
         "sweep_period_ms": SWEEP_PERIOD_MS, "your_seat": player["seat"], "solo": gs["solo"],
         "target": TARGETS[stage - 1] if gs["solo"] else None, "stage_targets": list(TARGETS) if gs["solo"] else [],
-        "objects": [ore.copy() for ore in player["objects"]], "hook": hook, "stage_score": _stage_score(player, stage),
+        "objects": [ore.copy() for ore in objects], "hook": hook, "hooks": hooks, "stage_score": _stage_score(player, stage),
         "score": player["score"], "stage_scores": player["stage_scores"][:], "releases_left": player["releases_left"],
-        "can_cast": active and hook["phase"] == "swing" and bool(player["objects"]),
+        "can_cast": active and hook["phase"] == "swing" and bool(objects),
         "can_release": active and hook["phase"] == "loaded" and player["releases_left"] > 0,
         "standings": _standings(gs), "last_gain": player["last_gain"].copy() if player["last_gain"] else None,
+        "last_blast": blast.copy() if blast else None,
         "reason": gs["reason"], "finished": gs["finished"], "paused": paused,
     }
 

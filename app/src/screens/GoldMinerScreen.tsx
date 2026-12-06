@@ -42,7 +42,9 @@ function statusText(game: GoldMinerView | null, connected: boolean, pending: Gol
   if (game.phase === 'intermission') return `本层获得 ${game.stage_score} 分，准备下井`;
   if (pending) return pending.action.type === 'gold_miner_release' ? '正在弃矿…' : '出钩中…';
   if (game.hook.phase === 'extend') return '钩爪伸出中';
-  if (game.hook.phase === 'empty') return '空钩回收';
+  if (game.hook.phase === 'empty') return game.last_blast?.at_ms === game.hook.started_ms
+    && (game.last_blast.seat == null || game.last_blast.seat === game.your_seat)
+    ? '炸药桶爆开 · 空钩回收' : '空钩回收';
   if (game.hook.cargo) return `收绳中 · ${goldMinerKindLabels[game.hook.cargo.kind]}`;
   return game.objects.length ? '看准角度，出钩' : '本层已挖完';
 }

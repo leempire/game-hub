@@ -19,7 +19,7 @@ from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, ut
 from app.game import spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
-from app.game import turtle_soup, abyss, concentration, doudizhu, fish, guandan, stasis_ai, undercover
+from app.game import turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, stasis_ai, undercover
 
 # Room idle TTL in seconds. Sweeper deletes rooms exceeding this.
 # Monkeypatch this constant in tests to avoid real 30-minute waits.
@@ -378,6 +378,10 @@ def restore_rooms() -> int:
             _restore_spider(room)
         elif room["game"] == "abyss":
             _restore_abyss(room)
+        elif room["game"] == "gold_miner":
+            room["max_players"] = gold_miner.MAX_PLAYERS
+        elif room["game"] == "undercover":
+            room["max_players"] = undercover.MAX_PLAYERS
         _normalize_restored_rules(room)
         for p in room.get("players", []):
             if p.get("is_bot"):
@@ -559,8 +563,8 @@ def create_room(
     room_name = name or f"{user['username']}的房间"
     # 深空休眠 6 人（12 间舱室 / 12 个座位），其余多人游戏 4 人上限
     max_players = {"turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
-                   "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6}.get(
-        game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish", "gold_miner") else 2)
+                   "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6, "gold_miner": gold_miner.MAX_PLAYERS}.get(
+        game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish") else 2)
     room = {
         "code": code,
         "name": room_name,
@@ -989,6 +993,8 @@ def start_game(code: str, user_id: int, *, prepared_spider: dict | None = None) 
     gs = _start_game_engine(code, user_id, prepared_spider=prepared_spider)
     room = _rooms.get(code)
     if gs is not None and room is not None:
+        # 座位在成功开局后锁定，上一局的换位请求不能带回大厅。
+        room["swap_requests"] = []
         room_timing.initialize(room)
         if room["game"] == "gold_miner":
             gold_miner_timing.refresh(room)
@@ -1014,9 +1020,6 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
     if not all(p["ready"] for p in room["players"] if p["id"] != room["host_id"]):
         return None
     ai_service.require_game_start(room)
-    # 开局后座位就锁死了：还挂着的换位请求一律作废（否则下一局回到大厅时
-    # 会有一条「上一局之前」的请求突然生效）
-    room["swap_requests"] = []
     if room["game"] == "spider":
         return _start_spider(room, prepared_spider)
     if room["game"] == "minesweeper":
@@ -1634,17 +1637,23 @@ def _leave_turtle_soup(room, user_id):
     return ('game_over' if room['status'] == 'waiting' else 'removed', room)
 
 
+def _undercover_role_counts(room: dict) -> tuple[int, int]:
+    return undercover.role_counts(len(room["players"]), room.get("undercover_count", "auto"),
+                                  room.get("undercover_whiteboard_count", 0))
+
+
 def _start_undercover(room: dict) -> dict:
     players = room["players"]
-    if not undercover.MIN_PLAYERS <= len(players) <= undercover.MAX_PLAYERS:
-        raise ValueError("「谁是卧底」需要 4–8 名玩家")
+    spies, blanks = _undercover_role_counts(room)
     if any(not p["connected"] for p in players):
         raise ValueError("请等待所有玩家上线后再开始")
     uses_ai = ai_service.uses_paid_ai(room)
     previous = (room.get("game_state") or {}).get("summary", {}).get("word_pair")
     rng = random.SystemRandom()
-    word_pair = undercover.choose_word_pair(rng, tuple(previous.values()) if previous else None)
-    gs = undercover.create_game([p["id"] for p in players], word_pair, uuid4().hex, rng)
+    word_pair = undercover.choose_word_pair(rng, tuple(previous.values()) if previous else None,
+                                            categories=room.get("undercover_word_categories"))
+    gs = undercover.create_game([p["id"] for p in players], word_pair, uuid4().hex, rng,
+                                undercover_count=spies, whiteboard_count=blanks)
     gs["_receipts"] = {}
     if uses_ai:
         gs["ai_owner_id"] = room["host_id"]
@@ -2003,8 +2012,8 @@ _fish_tasks: dict[str, asyncio.Task] = {}
 
 
 def _start_gold_miner(room: dict) -> dict:
-    from app.game import gold_miner
-
+    if len(room["players"]) > gold_miner.MAX_PLAYERS:
+        raise ValueError("请先将席位减至 3 席")
     humans = [player for player in room["players"] if not player.get("is_bot")]
     if not humans or not all(player["connected"] for player in humans):
         raise ValueError("所有真人在线后才能开始采矿")
@@ -4672,6 +4681,11 @@ def room_to_dict(room: dict) -> dict:
     settings = room_settings.items_for(room["game"], room)
     if settings:
         result["settings"] = settings
+    if room["game"] == "undercover" and room["status"] == "waiting" and len(players) >= undercover.MIN_PLAYERS:
+        try:
+            _undercover_role_counts(room)
+        except ValueError as exc:
+            result["start_error"] = str(exc)
     if room.get("challenge_date"):
         result["challenge"] = challenge_info(room)
     if room.get("practice"):

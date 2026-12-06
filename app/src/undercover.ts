@@ -1,5 +1,6 @@
-export type UndercoverRole = 'civilian' | 'undercover';
-type UndercoverWinner = UndercoverRole | 'draw' | 'aborted';
+export type UndercoverRole = 'civilian' | 'undercover' | 'whiteboard';
+type WordRole = Exclude<UndercoverRole, 'whiteboard'>;
+type UndercoverWinner = WordRole | 'draw' | 'aborted';
 
 interface UndercoverElimination {
   round: number;
@@ -27,6 +28,7 @@ export interface UndercoverView {
   votes_cast: number;
   your_vote: number | null;
   your_word: string | null;
+  your_is_whiteboard?: boolean;
   can_clue: boolean;
 }
 
@@ -36,7 +38,7 @@ export interface UndercoverSnapshot {
   winner: UndercoverWinner;
   reason: string;
   roles?: { user_id: number; role: UndercoverRole }[];
-  word_pair?: Record<UndercoverRole, string> | null;
+  word_pair?: Record<WordRole, string> | null;
   eliminations?: UndercoverElimination[];
   tallies?: UndercoverView['tallies'];
 }
@@ -50,13 +52,15 @@ export interface UndercoverResultMessage {
   forfeited: number[];
 }
 
-export const undercoverRoleLabels: Record<UndercoverRole, string> = { civilian: '平民', undercover: '卧底' };
+export const undercoverRoleLabels: Record<UndercoverRole, string> = { civilian: '平民', undercover: '卧底', whiteboard: '白板' };
 export const undercoverWinnerLabels: Record<UndercoverWinner, string> = {
-  civilian: '平民胜利', undercover: '卧底胜利', draw: '和局', aborted: '对局中止',
+  civilian: '平民胜利', undercover: '卧底阵营胜利', draw: '和局', aborted: '对局中止',
 };
 export const undercoverReasonLabels: Partial<Record<string, string>> = {
   no_undercover: '卧底已全部出局',
+  no_infiltrators: '卧底和白板已全部出局',
   parity: '存活卧底人数已追平或超过平民',
+  last_civilian: '存活平民只剩一人或更少',
   round_limit: '第 8 轮结束，双方仍未分出胜负',
   abandoned: '所有玩家已离场',
 };

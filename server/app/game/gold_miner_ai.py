@@ -34,8 +34,8 @@ def _shooting_windows(view: dict, hook: dict, objects: list[dict], start: int, s
 
     def sample(at: int):
         angle, direction = miner.swing_at(hook, at, view["sweep_degrees"], view["sweep_period_ms"])
-        length, ore = miner.first_contact(objects, angle)
-        if ore is not None:
+        length, ore = miner.first_contact(objects, angle, at, view["pivot"])
+        if ore is not None and (ore["value"] > 0 or len(objects) == 1):
             home = at + miner.travel_ms(length, miner.EXTEND_SPEED) + miner.travel_ms(length, ore["return_speed"])
             if home <= deadline:
                 return ore, at, angle, direction, length, home
@@ -54,11 +54,12 @@ def _shooting_windows(view: dict, hook: dict, objects: list[dict], start: int, s
 
 def _closest_length(view: dict, ore: dict) -> float:
     px, py = view["pivot"]
-    return max(0, hypot(ore["x"] - px, ore["y"] - py) - ore["radius"] - miner.HOOK_RADIUS)
+    horizontal = max(0, abs(ore["x"] - px) - abs(ore.get("patrol_span", 0)))
+    return max(0, hypot(horizontal, ore["y"] - py) - ore["radius"] - miner.HOOK_RADIUS)
 
 
 def _release_home(view: dict, objects: list[dict], hook: dict, action_at: int, difficulty: str) -> int | None:
-    if action_at >= hook["ends_ms"] or not any(ore["kind"] != "rock" for ore in objects):
+    if action_at >= hook["ends_ms"] or not any(ore["value"] > 15 for ore in objects):
         return None
     end_if_empty = action_at + miner.travel_ms(miner.hook_length_at(hook, action_at), miner.EMPTY_SPEED)
     savings = hook["ends_ms"] - end_if_empty
@@ -104,7 +105,7 @@ def _hard_shot(view: dict, shots: list[Shot]) -> Shot:
 
     def blocking_value(shot: Shot) -> tuple[int, int]:
         remaining = [ore for ore in view["objects"] if ore["id"] != shot.ore["id"]]
-        _, behind = miner.first_contact(remaining, shot.angle)
+        _, behind = miner.first_contact(remaining, shot.angle, shot.cast_ms, view["pivot"])
         return behind["value"] if behind is not None else 0, -shot.home_ms
 
     # Include stone-clearing options even when their first shot has a low yield.
@@ -136,6 +137,8 @@ def plan_action(view: dict, difficulty: str, rng: Random) -> tuple[str, int] | N
     if not shots:
         # A narrow opening may lie between samples, especially near the deadline.
         for ore in objects:
+            if ore["value"] == 0 and len(objects) > 1:
+                continue
             closest = _closest_length(view, ore)
             if read_at + miner.travel_ms(closest, miner.EXTEND_SPEED) + miner.travel_ms(closest, ore["return_speed"]) <= view["phase_end_ms"]:
                 shots = _shooting_windows(view, hook, objects, read_at, stop, guard, step=1)

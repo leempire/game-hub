@@ -1,6 +1,6 @@
 # GameHub Server
 
-13 个游戏的联网对战后端：FastAPI + SQLite + WebSocket（房间制，断线重连，热重启）。
+GameHub 服务端使用 FastAPI、SQLite 与 WebSocket，为 24 款房间游戏提供联机、重连及热恢复。房间类型由 `app/competition_rules.py` 的 `ROOM_GAMES` 注册，局内消息与能力声明见 [接口协议](../docs/接口协议.md)。
 
 ## 快速启动
 
@@ -42,7 +42,9 @@ server/
 │   │   ├── gomoku.py  minesweeper.py  reversi.py  battleship.py  dots.py
 │   │   ├── ludo.py  game2048.py  xiangqi.py  connect4.py  tetris.py
 │   │   ├── uno.py + uno_rules.py  luzhanqi.py
-│   │   ├── stasis.py + stasis_map.py          # 深空休眠（唯一有服务端 tick 的游戏）
+│   │   ├── stasis.py + stasis_map.py          # 深空休眠
+│   │   ├── spider.py  guandan.py  doudizhu.py  uttt.py
+│   │   ├── concentration.py  fruit_bell.py  fruit_bell_simple.py  gold_miner.py  undercover.py
 │   │   └── *_ai.py                            # 对应的人机 AI
 │   └── routers/             # auth / admin / rooms / app_update / history
 ├── test/                    # pytest 单测（含脚本式平衡台与对局台，见下）

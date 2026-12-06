@@ -6,47 +6,90 @@ import unicodedata
 
 
 MIN_PLAYERS = 4
-MAX_PLAYERS = 8
+MAX_PLAYERS = 9
+MAX_UNDERCOVER = 3
+MAX_WHITEBOARDS = 2
 MAX_ROUNDS = 8
 CLUE_MS = 45_000
 VOTE_MS = 30_000
 MAX_CLUE_LENGTH = 60
 
-WORD_PAIRS = (
-    ("雨伞", "雨衣"), ("豆浆", "燕麦奶"), ("馒头", "花卷"), ("汤圆", "年糕"),
-    ("馄饨", "饺子"), ("凉面", "凉皮"), ("酸奶", "布丁"), ("薯片", "锅巴"),
-    ("咖啡", "奶茶"), ("奶酪", "黄油"), ("烤鸭", "烧鹅"), ("酱油", "香醋"),
-    ("荔枝", "龙眼"), ("柚子", "橙子"), ("桃子", "李子"), ("红薯", "山药"),
-    ("河马", "犀牛"), ("蜻蜓", "蝴蝶"), ("海鸥", "信天翁"), ("松鼠", "仓鼠"),
-    ("海豹", "海狮"), ("青蛙", "蟾蜍"), ("鸽子", "麻雀"), ("斑马", "长颈鹿"),
-    ("竹林", "松林"), ("沙漠", "戈壁"), ("池塘", "水库"), ("雾气", "炊烟"),
-    ("冰雹", "雪花"), ("朝霞", "夕阳"), ("帐篷", "睡袋"), ("滑板", "轮滑"),
-    ("阳台", "露台"), ("书店", "图书馆"), ("车站", "码头"), ("胡同", "步行街"),
-    ("信封", "明信片"), ("签字笔", "钢笔"), ("尺子", "卷尺"), ("日历", "钟表"),
-    ("砧板", "擀面杖"), ("竹筷", "木勺"), ("暖瓶", "马克杯"), ("冰箱", "保温箱"),
-    ("书包", "行李箱"), ("窗帘", "屏风"), ("眼镜", "放大镜"), ("蒲扇", "折扇"),
-    ("冰鞋", "雪橇"), ("口琴", "笛子"), ("皮影", "木偶"), ("风筝", "气球"),
-    ("跑步", "竞走"), ("划船", "游泳"), ("排球", "篮球"), ("台球", "保龄球"),
-    ("风铃", "门铃"), ("口罩", "围巾"), ("拼图", "积木"), ("篮子", "纸箱"),
-)
+WORD_CATEGORIES = {
+    "food": ("饮食", (
+        ("汉堡包", "肉夹馍"), ("牛奶", "豆浆"), ("包子", "饺子"), ("油条", "麻花"),
+        ("面包", "蛋糕"), ("饼干", "薯片"), ("鸡蛋", "鸭蛋"), ("西瓜", "哈密瓜"),
+        ("白菜", "生菜"), ("菠萝蜜", "榴莲"), ("酸菜鱼", "水煮鱼"), ("鸭脖子", "鸡翅膀"),
+        ("皮蛋", "卤蛋"), ("豆腐乳", "豆腐脑"), ("麻辣烫", "火锅"), ("烤肉", "涮肉"),
+        ("泡泡糖", "棒棒糖"), ("牛肉干", "猪肉脯"), ("大白兔奶糖", "金丝猴奶糖"),
+        ("辣椒", "芥末"), ("铁观音", "碧螺春"), ("土豆粉", "酸辣粉"), ("麻婆豆腐", "皮蛋豆腐"),
+    )),
+    "everyday_items": ("生活用品", (
+        ("玻璃", "镜子"), ("风扇", "空调"), ("被子", "床单"), ("纸巾", "手帕"),
+        ("枕头", "抱枕"), ("手机", "座机"), ("钢笔", "中性笔"), ("近视眼镜", "隐形眼镜"),
+        ("洗发露", "护发素"), ("脸盆", "水桶"), ("增高鞋", "高跟鞋"), ("热水袋", "暖宝宝"),
+        ("面膜", "面具"), ("打底裤", "丝袜"), ("鸭舌帽", "遮阳帽"), ("壁纸", "贴画"),
+        ("沐浴露", "沐浴盐"), ("麦克风", "扩音器"), ("洗衣粉", "皂角粉"), ("盒子", "箱子"),
+        ("纸巾", "湿巾"), ("婚纱", "喜服"),
+    )),
+    "travel_leisure": ("出行与文娱", (
+        ("公交", "地铁"), ("自行车", "电动车"), ("楼梯", "电梯"), ("过山车", "碰碰车"),
+        ("吉他", "琵琶"), ("小品", "话剧"), ("电动车", "摩托车"),
+        ("反弹琵琶", "乱弹棉花"), ("情歌", "情书"),
+    )),
+    "nature_body": ("自然与身体", (
+        ("麻雀", "乌鸦"), ("眉毛", "胡须"), ("蝴蝶", "蜜蜂"), ("海豚", "海狮"),
+        ("玫瑰", "月季"), ("鹅毛", "鸡毛"), ("脚趾", "手指"),
+    )),
+    "people_stories": ("人物与作品", (
+        ("魔术师", "魔法师"), ("王菲", "那英"), ("展昭", "元芳"), ("蜘蛛侠", "蜘蛛精"),
+        ("葫芦娃", "小矮人"), ("唐伯虎", "韦小宝"), ("唐老鸭", "小黄鸭"), ("童话", "神话"),
+        ("丑小鸭", "灰姑娘"), ("蜘蛛侠", "蝙蝠侠"), ("金庸", "古龙"), ("包青天", "狄仁杰"),
+        ("福尔摩斯", "工藤新一"),
+    )),
+    "life_language": ("生活与表达", (
+        ("冠军", "状元"), ("端午节", "中秋节"), ("作家", "编剧"), ("保安", "保镖"),
+        ("针灸", "打针"), ("年终奖", "私房钱"), ("毛绒绒", "软绵绵"), ("挠痒", "按摩"),
+        ("鸡肉", "肌肉"), ("拖延症", "强迫症"), ("结婚", "订婚"), ("班主任", "辅导员"),
+    )),
+}
 
 
-def choose_word_pair(rng, previous=None):
-    if previous is None:
-        return rng.choice(WORD_PAIRS)
-    excluded = frozenset(previous)
-    return rng.choice([pair for pair in WORD_PAIRS if frozenset(pair) != excluded])
+def choose_word_pair(rng, previous=None, *, categories=None):
+    selected = WORD_CATEGORIES if categories is None else categories
+    excluded = frozenset(previous) if previous is not None else None
+    pool = [pair for key in selected for pair in WORD_CATEGORIES[key][1]
+            if frozenset(pair) != excluded]
+    return rng.choice(pool)
 
 
-def create_game(player_ids, word_pair, match_id, rng):
+def role_counts(player_count, undercover_count="auto", whiteboard_count=0):
+    if not MIN_PLAYERS <= player_count <= MAX_PLAYERS:
+        raise ValueError(f"「谁是卧底」需要 {MIN_PLAYERS}–{MAX_PLAYERS} 名玩家")
+    spies = (2 if player_count >= 7 else 1) if undercover_count == "auto" else undercover_count
+    if type(spies) is not int or not 0 <= spies <= MAX_UNDERCOVER:
+        raise ValueError(f"卧底人数必须是 0–{MAX_UNDERCOVER} 的整数")
+    if type(whiteboard_count) is not int or not 0 <= whiteboard_count <= MAX_WHITEBOARDS:
+        raise ValueError(f"白板人数必须是 0–{MAX_WHITEBOARDS} 的整数")
+    if not spies and not whiteboard_count:
+        raise ValueError("至少安排 1 名卧底或白板")
+    civilians = player_count - spies - whiteboard_count
+    if civilians < 2:
+        raise ValueError("开局至少需要 2 名平民，请减少卧底或白板")
+    if not whiteboard_count and spies >= civilians:
+        raise ValueError("没有白板时，开局平民必须比卧底多")
+    return spies, whiteboard_count
+
+
+def create_game(player_ids, word_pair, match_id, rng, *, undercover_count="auto", whiteboard_count=0):
     players = list(player_ids)
-    if not MIN_PLAYERS <= len(players) <= MAX_PLAYERS or len(set(players)) != len(players):
-        raise ValueError("「谁是卧底」需要 4–8 名不同玩家")
+    spies, blanks = role_counts(len(players), undercover_count, whiteboard_count)
+    if len(set(players)) != len(players):
+        raise ValueError("「谁是卧底」的玩家不能重复")
     words = list(word_pair)
     rng.shuffle(words)
     shuffled_players = players.copy()
     rng.shuffle(shuffled_players)
-    spies = set(shuffled_players[:2 if len(players) >= 7 else 1])
+    roles = ["undercover"] * spies + ["whiteboard"] * blanks + ["civilian"] * (len(players) - spies - blanks)
     gs = {
         "match_id": match_id,
         "revision": 0,
@@ -56,7 +99,7 @@ def create_game(player_ids, word_pair, match_id, rng):
         "player_ids": players,
         "alive": players.copy(),
         "departed": [],
-        "roles": {uid: "undercover" if uid in spies else "civilian" for uid in players},
+        "roles": dict(zip(shuffled_players, roles)),
         "word_pair": {"civilian": words[0], "undercover": words[1]},
         "clues": [],
         "votes": {},
@@ -101,12 +144,16 @@ def _finish(gs, winner, reason):
 
 def _check_win(gs):
     alive = gs["alive"]
-    spies = sum(gs["roles"][uid] == "undercover" for uid in alive)
+    roles = gs["roles"]
+    civilians = sum(roles[uid] == "civilian" for uid in alive)
+    has_whiteboards = "whiteboard" in roles.values()
     if not alive:
         _finish(gs, "aborted", "abandoned")
-    elif spies == 0:
-        _finish(gs, "civilian", "no_undercover")
-    elif spies * 2 >= len(alive):
+    elif civilians == len(alive):
+        _finish(gs, "civilian", "no_infiltrators" if has_whiteboards else "no_undercover")
+    elif has_whiteboards and civilians <= 1:
+        _finish(gs, "undercover", "last_civilian")
+    elif not has_whiteboards and len(alive) - civilians >= civilians:
         _finish(gs, "undercover", "parity")
     return gs["winner"] is not None
 
@@ -143,7 +190,8 @@ def apply_clue(gs, uid, text, phase_id):
     ):
         return "请输入一行 1–60 字的线索"
     text = text.strip()
-    if _normalize_text(gs["word_pair"][gs["roles"][uid]]) in _normalize_text(text):
+    word = gs["word_pair"].get(gs["roles"][uid])
+    if word is not None and _normalize_text(word) in _normalize_text(text):
         return "线索不能直接写出你的词语"
     gs["revision"] += 1
     _next_clue(gs, text)
@@ -258,6 +306,7 @@ def view_for(gs, uid):
     playing_clues = gs["phase"] == "clue" and gs["pending_speakers"]
     speaker = gs["pending_speakers"][0] if playing_clues else None
     published = {clue["user_id"] for clue in gs["clues"] if clue["round"] == gs["round"]}
+    role = gs["roles"].get(uid)
     return {
         "match_id": gs["match_id"],
         "revision": gs["revision"],
@@ -275,7 +324,8 @@ def view_for(gs, uid):
         "candidate_ids": _candidates(gs, uid),
         "votes_cast": len(gs["votes"]),
         "your_vote": gs["votes"].get(uid),
-        "your_word": gs["word_pair"].get(gs["roles"].get(uid)),
+        "your_word": gs["word_pair"].get(role),
+        "your_is_whiteboard": role == "whiteboard",
         "can_clue": speaker is not None and speaker == uid,
     }
 

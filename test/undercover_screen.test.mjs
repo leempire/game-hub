@@ -22,6 +22,16 @@ for (const os of ['web', 'android']) {
     view.background();
     assert.doesNotMatch(view.render(), /雨伞/);
   });
+
+  test(`${os}: a whiteboard privately opens a blank card and can still give a clue`, () => {
+    const view = mountGame('Undercover', state({ your_word: null, your_is_whiteboard: true }), { os });
+    assert.doesNotMatch(view.render(), /你是白板/);
+    assert.match(view.press('undercover-word-toggle'), /你是白板，本局没有词/);
+    assert.equal(view.get('undercover-word'), undefined);
+    assert.ok(view.get('undercover-clue-input'));
+    view.background();
+    assert.doesNotMatch(view.render(), /你是白板/);
+  });
 }
 
 test('clue rejection preserves the draft and late revisions cannot restore an old turn', () => {

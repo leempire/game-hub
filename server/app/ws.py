@@ -165,7 +165,7 @@ async def ws_room(websocket: WebSocket, code: str):
     is_undercover = room["game"] == "undercover"
     is_fruit_bell = room["game"] == "fruit_bell"
     is_gold_miner = room["game"] == "gold_miner"
-    if room["game"] in ("fruit_bell", "gold_miner"):
+    if room["game"] in ("fruit_bell", "gold_miner", "undercover"):
         from app.routers.rooms import game_update_required
         if message := game_update_required(room["game"], websocket.query_params.get("game_capability", "")):
             await _send_ws(websocket, {"type": "error", "message": message})

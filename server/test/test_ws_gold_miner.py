@@ -7,7 +7,7 @@ from app import database, persistence, room_manager as rm
 from app import ws as transport
 
 
-CAPABILITY = "fruit_bell,gold_miner"
+CAPABILITY = "fruit_bell,gold_miner,gold_miner_shared"
 
 
 @pytest.fixture
@@ -61,8 +61,9 @@ def receive(connection, kind, predicate=lambda _: True):
 
 def test_gated_room_routes_and_legacy_fruit_bell_capability(client):
     token = register(client)
-    old = headers(token, "fruit_bell")
-    denied = create(client, token, capability="fruit_bell")
+    old_capability = "fruit_bell,gold_miner"
+    old = headers(token, old_capability)
+    denied = create(client, token, capability=old_capability)
     assert denied.status_code == 409
     assert "更新" in denied.json()["detail"]
     assert create(client, token, game="fruit_bell", capability="fruit_bell").status_code == 200
@@ -70,24 +71,30 @@ def test_gated_room_routes_and_legacy_fruit_bell_capability(client):
     response = create(client, token)
     assert response.status_code == 200, response.text
     code = response.json()["code"]
-    assert response.json()["max_players"] == 4
+    assert response.json()["max_players"] == 3
+    for _ in range(2):
+        assert client.post(f"/api/rooms/{code}/join", headers=headers(register(client)), json={}).status_code == 200
+    full = client.post(f"/api/rooms/{code}/join", headers=headers(register(client)), json={})
+    assert full.status_code == 409 and "满" in full.json()["detail"]
     with socket(client, code, token) as supported:
         assert receive(supported, "sync")["room"]["game"] == "gold_miner"
         assert code in [r["code"] for r in client.get("/api/rooms", headers=headers(token)).json()["items"]]
         assert code not in [r["code"] for r in client.get("/api/rooms", headers=old).json()["items"]]
         assert client.get(f"/api/rooms/{code}", headers=old).status_code == 409
         assert client.post(f"/api/rooms/{code}/join", headers=old, json={}).status_code == 409
-        with socket(client, code, token, "fruit_bell") as unsupported:
+        with socket(client, code, token, old_capability) as unsupported:
             assert "更新" in receive(unsupported, "error")["message"]
             with pytest.raises(WebSocketDisconnect):
                 unsupported.receive_json()
 
 
-def test_independent_casts_idempotent_updates_natural_finish_and_rematch(client, monkeypatch):
+def test_shared_casts_idempotent_updates_natural_finish_and_rematch(client, monkeypatch):
     from app import gold_miner_timing
+    from app.game import gold_miner
 
     clock = [1000.0]
     monkeypatch.setattr(gold_miner_timing, "_now", lambda: clock[0])
+    monkeypatch.setattr(gold_miner, "LAYOUTS", ((("small_gold", ((210, 164), (270, 164))),), *gold_miner.LAYOUTS[1:]))
     host, guest = register(client), register(client)
     response = create(client, host)
     assert response.status_code == 200, response.text
@@ -101,10 +108,11 @@ def test_independent_casts_idempotent_updates_natural_finish_and_rematch(client,
         first = receive(mine, "game_start")["game"]
         second = receive(other, "game_start")["game"]
         assert not first["solo"] and first["objects"] == second["objects"]
+        assert first["hooks"] == second["hooks"] and len(first["hooks"]) == 2
         assert first["your_seat"] != second["your_seat"]
         assert first["match_id"] == second["match_id"]
 
-        clock[0] += 3.25
+        clock[0] += 3.0
         mine.send_json({"type": "ping", "gold_miner_probe": 7})
         receive(mine, "gold_miner_state", lambda m: m["game"]["can_cast"])
         pong = receive(mine, "pong")
@@ -115,9 +123,16 @@ def test_independent_casts_idempotent_updates_natural_finish_and_rematch(client,
         assert shot["hook"]["phase"] == "extend" and not shot["can_cast"]
         public = receive(other, "gold_miner_state", lambda m: m["game"]["revision"] == shot["revision"])
         assert public["game"]["hook"]["phase"] == "swing" and "action_id" not in public
+        assert public["game"]["hooks"][first["your_seat"]]["hook"] == shot["hook"]
+        touch_at = shot["hook"]["ends_ms"]
+        clock[0] += (touch_at - shot["elapsed_ms"] + 1) / 1000
+        mine.send_json({"type": "ping", "gold_miner_probe": 9})
+        after_touch = receive(mine, "gold_miner_state", lambda m: m["game"]["hook"]["phase"] != "extend")["game"]
+        peer_touch = receive(other, "gold_miner_state", lambda m: m["game"]["revision"] == after_touch["revision"])["game"]
+        assert after_touch["objects"] == peer_touch["objects"] and len(after_touch["objects"]) < len(first["objects"])
         mine.send_json(action)
         duplicate = receive(mine, "gold_miner_state", lambda m: m.get("action_id") == "shot-1")
-        assert duplicate["game"]["revision"] == shot["revision"]
+        assert duplicate["game"]["revision"] == after_touch["revision"]
 
         clock[0] += 150
         mine.send_json({"type": "ping", "gold_miner_probe": 8})

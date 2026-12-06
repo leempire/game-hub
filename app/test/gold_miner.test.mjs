@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  acceptsGoldMinerView, GoldMinerClock, goldMinerAction, goldMinerHookPose, goldMinerPendingAfterView,
+  acceptsGoldMinerView, GoldMinerClock, goldMinerAction, goldMinerHookPose, goldMinerObjectX, goldMinerPendingAfterView,
 } from '../src/goldMiner.ts';
 
 const swing = {
@@ -16,6 +16,13 @@ const game = (extra = {}) => ({
   objects: [], hook: swing, stage_score: 0, score: 0, stage_scores: [], releases_left: 1,
   can_cast: true, can_release: false, standings: [], last_gain: null, reason: null,
   finished: false, paused: false, ...extra,
+});
+
+test('a cave mouse patrol reflects at both ends of its lane and mirrors with the layout', () => {
+  const mouse = { x: 300, motion_started_ms: 3000, patrol_span: 48, patrol_turn_ms: 600 };
+  assert.deepEqual([2800, 3300, 3600, 4200, 4800, 5400].map(time => goldMinerObjectX(mouse, time)),
+    [300, 324, 348, 300, 252, 300]);
+  assert.equal(goldMinerObjectX({ ...mouse, x: 180, patrol_span: -48 }, 3300), 156);
 });
 
 test('the clock uses server time at the sample midpoint and prefers the recent fastest round trip', () => {
