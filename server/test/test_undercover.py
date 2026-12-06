@@ -3,10 +3,10 @@ import random
 import pytest
 
 
-def new_game(count=4):
+def new_game(count=4, **roles):
     from app.game import undercover
 
-    return undercover.create_game(list(range(1, count + 1)), ("雨伞", "雨衣"), "match", random.Random(2))
+    return undercover.create_game(list(range(1, count + 1)), ("雨伞", "雨衣"), "match", random.Random(2), **roles)
 
 
 def end_clues(game):
@@ -16,7 +16,7 @@ def end_clues(game):
         undercover.expire(game)
 
 
-@pytest.mark.parametrize(("count", "faction_sizes"), [(4, [1, 3]), (6, [1, 5]), (7, [2, 5]), (8, [2, 6])])
+@pytest.mark.parametrize(("count", "faction_sizes"), [(4, [1, 3]), (6, [1, 5]), (7, [2, 5]), (8, [2, 6]), (9, [2, 7])])
 def test_opening_view_projects_only_your_word(count, faction_sizes):
     from app.game import undercover
 
@@ -31,10 +31,63 @@ def test_opening_view_projects_only_your_word(count, faction_sizes):
     assert undercover.snapshot(game) is None
 
 
-@pytest.mark.parametrize("count", [3, 9])
+@pytest.mark.parametrize("count", [3, 10])
 def test_rejects_room_sizes_outside_game_limits(count):
     with pytest.raises(ValueError):
         new_game(count)
+
+
+def test_nine_players_can_start_with_three_undercover_and_two_wordless_whiteboards():
+    from app.game import undercover
+
+    game = new_game(9, undercover_count=3, whiteboard_count=2)
+    views = [undercover.view_for(game, uid) for uid in game["player_ids"]]
+    assert sorted(view["your_word"] for view in views if not view["your_is_whiteboard"]) == sorted(
+        [game["word_pair"]["civilian"]] * 4 + [game["word_pair"]["undercover"]] * 3)
+    blanks = [view for view in views if view["your_is_whiteboard"]]
+    assert len(blanks) == 2 and all(view["your_word"] is None for view in blanks)
+    assert all({"roles", "word_pair"}.isdisjoint(view) for view in views)
+    assert not undercover.view_for(game, 99)["your_is_whiteboard"]
+
+
+@pytest.mark.parametrize(("count", "spies", "blanks"), [(9, 4, 0), (9, 1, 3), (4, 2, 0), (4, 1, 2),
+                                                      (4, 0, 0), (9, True, 1), (9, 1, -1)])
+def test_rejects_impossible_or_out_of_range_role_configurations(count, spies, blanks):
+    with pytest.raises(ValueError):
+        new_game(count, undercover_count=spies, whiteboard_count=blanks)
+
+
+def test_a_whiteboard_can_speak_and_civilians_must_eliminate_both_roles():
+    from app.game import undercover
+
+    game = new_game(4, undercover_count=1, whiteboard_count=1)
+    whiteboard = next(uid for uid, role in game["roles"].items() if role == "whiteboard")
+    while game["pending_speakers"][0] != whiteboard:
+        undercover.expire(game)
+    assert undercover.apply_clue(game, whiteboard, "日常会用到", game["phase_id"]) is None
+    spy = next(uid for uid, role in game["roles"].items() if role == "undercover")
+    assert undercover.depart(game, spy, "leave") and game["winner"] is None
+    assert undercover.depart(game, whiteboard, "leave")
+    assert undercover.snapshot(game)["winner"] == "civilian"
+
+
+def test_whiteboard_can_win_with_undercover_team_when_only_one_civilian_remains():
+    from app import database
+    from app.game import undercover
+
+    game = new_game(4, undercover_count=0, whiteboard_count=2)
+    civilian = next(uid for uid, role in game["roles"].items() if role == "civilian")
+    end_clues(game)
+    phase_id = game["phase_id"]
+    for uid in game["player_ids"]:
+        target = civilian if uid != civilian else next(other for other in game["alive"] if other != uid)
+        assert undercover.apply_vote(game, uid, target, phase_id) is None
+    recap = undercover.snapshot(game)
+    assert recap["winner"] == "undercover" and recap["reason"] == "last_civilian"
+    roster = [{"id": uid, "username": str(uid)} for uid in game["player_ids"]]
+    room = {"game": "undercover", "game_state": {"summary": recap}, "_undercover_roster": roster}
+    outcomes = {int(row["username"]): row["result"] for row in database._build_results_record(room)}
+    assert outcomes == {uid: "win" if role == "whiteboard" else "lose" for uid, role in game["roles"].items()}
 
 
 def test_own_word_and_stale_actions_are_rejected_and_skip_is_public():

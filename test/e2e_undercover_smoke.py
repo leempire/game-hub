@@ -325,13 +325,31 @@ def browser_checks(api):
         host.goto(BASE + f"/room/{code}")
         host.get_by_text("房间号", exact=True).wait_for()
 
+        host.get_by_test_id("room-settings-row").click()
+        sheet.get_by_test_id("room-settings-undercover_count-0").click()
+        host.get_by_test_id("room-settings-close").click()
+        expect(host.get_by_test_id("room-start-error")).to_contain_text("至少安排 1 名卧底或白板")
+        host.get_by_test_id("room-settings-row").click()
+        sheet.get_by_test_id("room-settings-undercover_whiteboard_count-1").click()
+        sheet.get_by_test_id("room-settings-undercover_count-1").click()
+        host.get_by_test_id("room-settings-close").click()
+        expect(host.get_by_test_id("room-start-error")).to_have_count(0)
+
         next_opening = start(previous_id=match_id)
         assert len({game["match_id"] for game in next_opening}) == 1
-        next_words = {game["your_word"] for game in next_opening}
+        whiteboards = [seat for seat, game in enumerate(next_opening) if game["your_is_whiteboard"]]
+        assert len(whiteboards) == 1 and next_opening[whiteboards[0]]["your_word"] is None
+        whiteboard_page = pages[whiteboards[0]]
+        blank_card = whiteboard_page.get_by_test_id("undercover-whiteboard")
+        expect(blank_card).not_to_be_visible()
+        whiteboard_page.get_by_test_id("undercover-word-toggle").click()
+        expect(blank_card).to_have_text("你是白板，本局没有词")
+        expect(whiteboard_page.get_by_test_id("undercover-word")).to_have_count(0)
+        next_words = {game["your_word"] for game in next_opening if game["your_word"] is not None}
         assert next_words in nature_pairs and next_words != set(words)
         assert all(not game["clues"] and not game["eliminations"] for game in next_opening)
         assert not errors, errors
-        print("PASS 3: 自然终局、四人战绩、公开分享裁剪、原房续开、新对局标识与新词对", flush=True)
+        print("PASS 3: 自然终局、四人战绩、公开分享裁剪、原房续开、角色设置校验与白板私密词卡", flush=True)
         browser.close()
 
 

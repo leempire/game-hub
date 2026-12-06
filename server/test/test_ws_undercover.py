@@ -60,7 +60,7 @@ def _lobby(client, stack, count=4):
     response = client.post("/api/rooms", json={"game": "undercover"}, headers=_auth(host_token))
     assert response.status_code == 200, response.text
     room = response.json()
-    assert room["max_players"] == 8
+    assert room["max_players"] == 9
     code = room["code"]
     for pid, token in players.items():
         if pid != host:
@@ -164,6 +164,58 @@ def test_host_can_change_word_categories_in_the_lobby_only(client):
         assert actual_pair in {frozenset(pair) for pair in undercover.WORD_CATEGORIES["nature_body"][1]}
         host.send_json(setting_message("food"))
         assert "已经开始" in _recv(host, "error")["message"]
+
+
+def test_nine_players_and_host_role_counts_apply_to_the_match(client):
+    def setting(key, value):
+        return {"type": "room_setting", "key": key, "value": value}
+
+    with ExitStack() as stack:
+        code, players, sockets = _lobby(client, stack, count=9)
+        host_id, guest_id, *_ = players
+        host, guest = sockets[host_id], sockets[guest_id]
+        _, extra_token = _register(client)
+        assert client.post(f"/api/rooms/{code}/join", json={}, headers=_auth(extra_token)).status_code == 409
+        guest.send_json(setting("undercover_count", 1))
+        assert "房主" in _recv(guest, "error")["message"]
+        host.send_json(setting("undercover_count", 4))
+        assert "取值" in _recv(host, "error")["message"]
+        host.send_json(setting("undercover_whiteboard_count", 3))
+        assert "取值" in _recv(host, "error")["message"]
+        host.send_json(setting("undercover_count", 0))
+        _recv(host, "lobby", lambda m: bool(m["room"].get("start_error")))
+        host.send_json({"type": "swap_request", "target_id": guest_id})
+        assert _recv(guest, "swap_request")["from_id"] == host_id
+        host.send_json({"type": "start"})
+        assert "至少" in _recv(host, "error")["message"]
+        assert rm.get_room(code)["swap_requests"] == [{"from": host_id, "to": guest_id}]
+        host.send_json(setting("undercover_count", 3))
+        host.send_json(setting("undercover_whiteboard_count", 2))
+        _recv(guest, "lobby", lambda m: any(s["key"] == "undercover_whiteboard_count" and s["value"] == 2
+                                            for s in m["room"].get("settings", [])))
+        starts = _start(sockets)
+        assert rm.get_room(code)["swap_requests"] == []
+        blanks = [uid for uid, view in starts.items() if view["your_is_whiteboard"]]
+        assert len(blanks) == 2 and all(starts[uid]["your_word"] is None for uid in blanks)
+        words = [view["your_word"] for uid, view in starts.items() if uid not in blanks]
+        assert sorted(words.count(word) for word in set(words)) == [3, 4]
+        host.send_json(setting("undercover_whiteboard_count", 0))
+        assert "已经开始" in _recv(host, "error")["message"]
+        with _connect(client, code, players[blanks[0]]) as reconnected:
+            own = _recv(reconnected, "sync")["game"]
+            assert own["your_is_whiteboard"] and own["your_word"] is None
+
+
+def test_restored_undercover_rooms_can_accept_a_ninth_seat(client):
+    _, token = _register(client)
+    response = client.post("/api/rooms", json={"game": "undercover"}, headers=_auth(token))
+    code = response.json()["code"]
+    old = rm.get_room(code)
+    old["max_players"] = 8
+    persistence.save_room(old)
+    rm._rooms.pop(code)
+    assert rm.restore_rooms() == 1
+    assert rm.get_room(code)["max_players"] == 9
 
 
 def test_private_start_reconnect_and_rejected_actions(client):

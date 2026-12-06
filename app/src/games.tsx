@@ -90,7 +90,7 @@ export const GAMES: GameEntry[] = [
   { key: 'turtle_soup', title: '海龟汤', short: '海龟汤', desc: 'AI 主持答疑，和朋友一起还原隐藏真相',
     badge: '1–8 人 · AI 主持', category: 'coop', ionicon: 'help-circle-outline', Icon: TurtleSoupIcon },
   { key: 'undercover', title: '谁是卧底', short: '谁是卧底', desc: '偷偷看词，轮流给线索，投票找卧底',
-    badge: '4–8 人 · AI 人机', category: 'table', ionicon: 'search-outline', Icon: UndercoverIcon },
+    badge: '4–9 人 · AI 人机', category: 'table', ionicon: 'search-outline', Icon: UndercoverIcon },
 
   { key: '2048', title: '2048 竞速', short: '2048', desc: '同序列公平竞速，比谁先合成 2048',
     badge: '1–4 人 · 竞速', category: 'solo', ionicon: 'calculator-outline', Icon: Game2048Icon },

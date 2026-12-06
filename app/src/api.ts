@@ -197,6 +197,7 @@ export interface Room {
    * 房主在等待大厅里点「玩法设置」打开抽屉逐条改；非房主只能看。
    */
   settings?: RoomSetting[];
+  start_error?: string;
   /** 已打完的局数；>0 说明这房打过至少一局，可提示「可续开新一局」 */
   round?: number;
   /** 请求者是否仍是这局的在局玩家（仅单房接口返回；房间页据此自愈跳转）。 */

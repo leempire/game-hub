@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from random import Random
 from decimal import Decimal
 
 import httpx
@@ -164,6 +165,20 @@ def test_worker_clue_privacy_and_vote(account, monkeypatch):
     assert gs['phase'] == 'vote'
     assert len(gs['votes']) == 3
     assert not errors
+
+
+def test_whiteboard_bot_gets_the_public_role_counts_and_no_secret_word():
+    game = undercover.create_game(range(1, 7), ("雨伞", "雨衣"), "bot-match", Random(1),
+                                  undercover_count=3, whiteboard_count=1)
+    bot = next(uid for uid, role in game["roles"].items() if role == "whiteboard")
+    game["pending_speakers"] = [bot]
+    room = {"game_state": game, "players": [{"id": bot, "is_bot": True}]}
+    _, view, _ = undercover_bots._actors(room)[0]
+    sent = json.loads(undercover_agent.messages_for(view)[1]["content"])
+    assert sent["role_counts"] == {"undercover": 3, "whiteboard": 1, "civilian": 2}
+    assert sent["your_is_whiteboard"] is True and sent["your_word"] is None
+    assert {"roles", "word_pair"}.isdisjoint(sent)
+    assert "雨伞" not in str(sent) and "雨衣" not in str(sent)
 
 
 def test_stale_answer_charged_but_not_applied(account, monkeypatch):

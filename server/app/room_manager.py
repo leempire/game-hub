@@ -380,6 +380,8 @@ def restore_rooms() -> int:
             _restore_abyss(room)
         elif room["game"] == "gold_miner":
             room["max_players"] = gold_miner.MAX_PLAYERS
+        elif room["game"] == "undercover":
+            room["max_players"] = undercover.MAX_PLAYERS
         _normalize_restored_rules(room)
         for p in room.get("players", []):
             if p.get("is_bot"):
@@ -991,6 +993,8 @@ def start_game(code: str, user_id: int, *, prepared_spider: dict | None = None) 
     gs = _start_game_engine(code, user_id, prepared_spider=prepared_spider)
     room = _rooms.get(code)
     if gs is not None and room is not None:
+        # 座位在成功开局后锁定，上一局的换位请求不能带回大厅。
+        room["swap_requests"] = []
         room_timing.initialize(room)
         if room["game"] == "gold_miner":
             gold_miner_timing.refresh(room)
@@ -1016,9 +1020,6 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
     if not all(p["ready"] for p in room["players"] if p["id"] != room["host_id"]):
         return None
     ai_service.require_game_start(room)
-    # 开局后座位就锁死了：还挂着的换位请求一律作废（否则下一局回到大厅时
-    # 会有一条「上一局之前」的请求突然生效）
-    room["swap_requests"] = []
     if room["game"] == "spider":
         return _start_spider(room, prepared_spider)
     if room["game"] == "minesweeper":
@@ -1636,10 +1637,14 @@ def _leave_turtle_soup(room, user_id):
     return ('game_over' if room['status'] == 'waiting' else 'removed', room)
 
 
+def _undercover_role_counts(room: dict) -> tuple[int, int]:
+    return undercover.role_counts(len(room["players"]), room.get("undercover_count", "auto"),
+                                  room.get("undercover_whiteboard_count", 0))
+
+
 def _start_undercover(room: dict) -> dict:
     players = room["players"]
-    if not undercover.MIN_PLAYERS <= len(players) <= undercover.MAX_PLAYERS:
-        raise ValueError("「谁是卧底」需要 4–8 名玩家")
+    spies, blanks = _undercover_role_counts(room)
     if any(not p["connected"] for p in players):
         raise ValueError("请等待所有玩家上线后再开始")
     uses_ai = ai_service.uses_paid_ai(room)
@@ -1647,7 +1652,8 @@ def _start_undercover(room: dict) -> dict:
     rng = random.SystemRandom()
     word_pair = undercover.choose_word_pair(rng, tuple(previous.values()) if previous else None,
                                             categories=room.get("undercover_word_categories"))
-    gs = undercover.create_game([p["id"] for p in players], word_pair, uuid4().hex, rng)
+    gs = undercover.create_game([p["id"] for p in players], word_pair, uuid4().hex, rng,
+                                undercover_count=spies, whiteboard_count=blanks)
     gs["_receipts"] = {}
     if uses_ai:
         gs["ai_owner_id"] = room["host_id"]
@@ -4675,6 +4681,11 @@ def room_to_dict(room: dict) -> dict:
     settings = room_settings.items_for(room["game"], room)
     if settings:
         result["settings"] = settings
+    if room["game"] == "undercover" and room["status"] == "waiting" and len(players) >= undercover.MIN_PLAYERS:
+        try:
+            _undercover_role_counts(room)
+        except ValueError as exc:
+            result["start_error"] = str(exc)
     if room.get("challenge_date"):
         result["challenge"] = challenge_info(room)
     if room.get("practice"):

@@ -286,13 +286,15 @@ export default function UndercoverScreen({ code }: { code: string }) {
       </View>}>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {!game && <Text style={styles.note}>{waiting ? '房间正在等待开局' : '正在同步对局…'}</Text>}
-        {game?.your_word && !result && <Card style={styles.wordCard}>
+        {(game?.your_word || game?.your_is_whiteboard) && !result && <Card style={styles.wordCard}>
           <TouchableOpacity testID="undercover-word-toggle" accessibilityRole="button" accessibilityState={{ expanded: wordOpen }}
             disabled={!connected} onPress={() => setWordOpen(value => !value)} style={styles.wordToggle}>
             <Ionicons name={wordOpen ? 'eye-off-outline' : 'eye-outline'} size={22} color={colors.primary} />
             <Text style={styles.title}>{wordOpen ? '收起我的词' : '查看我的词'}</Text>
           </TouchableOpacity>
-          {wordOpen && <Text testID="undercover-word" style={styles.word}>{game.your_word}</Text>}
+          {wordOpen && <Text testID={game.your_is_whiteboard ? 'undercover-whiteboard' : 'undercover-word'} style={styles.word}>
+            {game.your_is_whiteboard ? '你是白板，本局没有词' : game.your_word}
+          </Text>}
         </Card>}
         {eliminated && <Text testID="undercover-eliminated" style={styles.banner}>你已出局，可以继续查看线索和票数</Text>}
         {voting && game.your_vote != null && <Text style={styles.banner}>已锁票 · 投给 {name(game.your_vote)}</Text>}

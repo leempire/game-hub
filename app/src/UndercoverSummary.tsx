@@ -40,9 +40,9 @@ export default function UndercoverSummary({ summary, name, testID }: {
       <View style={styles.wordTile}>
         <Text style={styles.detail}>平民词</Text><Text style={styles.word}>{summary.word_pair.civilian}</Text>
       </View>
-      <View style={styles.wordTile}>
+      {(!summary.roles || summary.roles.some(entry => entry.role === 'undercover')) && <View style={styles.wordTile}>
         <Text style={styles.detail}>卧底词</Text><Text style={styles.word}>{summary.word_pair.undercover}</Text>
-      </View>
+      </View>}
     </View>}
     {summary.roles?.map(({ user_id, role }) =>
       <Text key={user_id} style={styles.detail}>{name(user_id)} · {undercoverRoleLabels[role]}</Text>)}

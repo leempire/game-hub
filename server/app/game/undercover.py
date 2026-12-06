@@ -6,7 +6,9 @@ import unicodedata
 
 
 MIN_PLAYERS = 4
-MAX_PLAYERS = 8
+MAX_PLAYERS = 9
+MAX_UNDERCOVER = 3
+MAX_WHITEBOARDS = 2
 MAX_ROUNDS = 8
 CLUE_MS = 45_000
 VOTE_MS = 30_000
@@ -60,15 +62,34 @@ def choose_word_pair(rng, previous=None, *, categories=None):
     return rng.choice(pool)
 
 
-def create_game(player_ids, word_pair, match_id, rng):
+def role_counts(player_count, undercover_count="auto", whiteboard_count=0):
+    if not MIN_PLAYERS <= player_count <= MAX_PLAYERS:
+        raise ValueError(f"「谁是卧底」需要 {MIN_PLAYERS}–{MAX_PLAYERS} 名玩家")
+    spies = (2 if player_count >= 7 else 1) if undercover_count == "auto" else undercover_count
+    if type(spies) is not int or not 0 <= spies <= MAX_UNDERCOVER:
+        raise ValueError(f"卧底人数必须是 0–{MAX_UNDERCOVER} 的整数")
+    if type(whiteboard_count) is not int or not 0 <= whiteboard_count <= MAX_WHITEBOARDS:
+        raise ValueError(f"白板人数必须是 0–{MAX_WHITEBOARDS} 的整数")
+    if not spies and not whiteboard_count:
+        raise ValueError("至少安排 1 名卧底或白板")
+    civilians = player_count - spies - whiteboard_count
+    if civilians < 2:
+        raise ValueError("开局至少需要 2 名平民，请减少卧底或白板")
+    if not whiteboard_count and spies >= civilians:
+        raise ValueError("没有白板时，开局平民必须比卧底多")
+    return spies, whiteboard_count
+
+
+def create_game(player_ids, word_pair, match_id, rng, *, undercover_count="auto", whiteboard_count=0):
     players = list(player_ids)
-    if not MIN_PLAYERS <= len(players) <= MAX_PLAYERS or len(set(players)) != len(players):
-        raise ValueError("「谁是卧底」需要 4–8 名不同玩家")
+    spies, blanks = role_counts(len(players), undercover_count, whiteboard_count)
+    if len(set(players)) != len(players):
+        raise ValueError("「谁是卧底」的玩家不能重复")
     words = list(word_pair)
     rng.shuffle(words)
     shuffled_players = players.copy()
     rng.shuffle(shuffled_players)
-    spies = set(shuffled_players[:2 if len(players) >= 7 else 1])
+    roles = ["undercover"] * spies + ["whiteboard"] * blanks + ["civilian"] * (len(players) - spies - blanks)
     gs = {
         "match_id": match_id,
         "revision": 0,
@@ -78,7 +99,7 @@ def create_game(player_ids, word_pair, match_id, rng):
         "player_ids": players,
         "alive": players.copy(),
         "departed": [],
-        "roles": {uid: "undercover" if uid in spies else "civilian" for uid in players},
+        "roles": dict(zip(shuffled_players, roles)),
         "word_pair": {"civilian": words[0], "undercover": words[1]},
         "clues": [],
         "votes": {},
@@ -123,12 +144,16 @@ def _finish(gs, winner, reason):
 
 def _check_win(gs):
     alive = gs["alive"]
-    spies = sum(gs["roles"][uid] == "undercover" for uid in alive)
+    roles = gs["roles"]
+    civilians = sum(roles[uid] == "civilian" for uid in alive)
+    has_whiteboards = "whiteboard" in roles.values()
     if not alive:
         _finish(gs, "aborted", "abandoned")
-    elif spies == 0:
-        _finish(gs, "civilian", "no_undercover")
-    elif spies * 2 >= len(alive):
+    elif civilians == len(alive):
+        _finish(gs, "civilian", "no_infiltrators" if has_whiteboards else "no_undercover")
+    elif has_whiteboards and civilians <= 1:
+        _finish(gs, "undercover", "last_civilian")
+    elif not has_whiteboards and len(alive) - civilians >= civilians:
         _finish(gs, "undercover", "parity")
     return gs["winner"] is not None
 
@@ -165,7 +190,8 @@ def apply_clue(gs, uid, text, phase_id):
     ):
         return "请输入一行 1–60 字的线索"
     text = text.strip()
-    if _normalize_text(gs["word_pair"][gs["roles"][uid]]) in _normalize_text(text):
+    word = gs["word_pair"].get(gs["roles"][uid])
+    if word is not None and _normalize_text(word) in _normalize_text(text):
         return "线索不能直接写出你的词语"
     gs["revision"] += 1
     _next_clue(gs, text)
@@ -280,6 +306,7 @@ def view_for(gs, uid):
     playing_clues = gs["phase"] == "clue" and gs["pending_speakers"]
     speaker = gs["pending_speakers"][0] if playing_clues else None
     published = {clue["user_id"] for clue in gs["clues"] if clue["round"] == gs["round"]}
+    role = gs["roles"].get(uid)
     return {
         "match_id": gs["match_id"],
         "revision": gs["revision"],
@@ -297,7 +324,8 @@ def view_for(gs, uid):
         "candidate_ids": _candidates(gs, uid),
         "votes_cast": len(gs["votes"]),
         "your_vote": gs["votes"].get(uid),
-        "your_word": gs["word_pair"].get(gs["roles"].get(uid)),
+        "your_word": gs["word_pair"].get(role),
+        "your_is_whiteboard": role == "whiteboard",
         "can_clue": speaker is not None and speaker == uid,
     }
 
