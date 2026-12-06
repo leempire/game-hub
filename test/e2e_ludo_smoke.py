@@ -100,7 +100,7 @@ def main():
         n_arrow = pa.locator('[data-testid^="ludo-arrow-"]').count()
         assert n_arrow == 4, f'虚线捷径应为 4 条，实际 {n_arrow}'
         # 每条箭头是三层描边（深墨垫底 / 奶油白 / 本色虚线）→ 4×3 = 12 条虚线元素
-        n_dash = pa.evaluate("document.querySelectorAll('svg [stroke-dasharray]').length")
+        n_dash = pa.locator('[data-testid^="ludo-arrow-"] [stroke-dasharray]').count()
         assert n_dash == 12, f'虚线箭头应有 12 条虚线元素（4 条 × 3 层描边），实际 {n_dash}'
         # 骰子面常驻控制区（起转 → 落定的动效载体），不是只在轮到自己时才出现
         assert pa.locator('[data-testid="ludo-die"]').count() == 1, '控制区没有骰子面'
