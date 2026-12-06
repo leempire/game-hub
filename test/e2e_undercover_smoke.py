@@ -167,7 +167,8 @@ def browser_checks(api):
         civilian = next(uid for uid in seats if uid != undercover)
         for player in players:
             response = requests.get(api + f"/api/rooms/{code}",
-                                    headers={"Authorization": f"Bearer {player['token']}"}, timeout=5)
+                                    headers={"Authorization": f"Bearer {player['token']}",
+                                             "X-GameHub-Game-Capability": "undercover_whiteboard"}, timeout=5)
             response.raise_for_status()
             assert all(word not in json.dumps(response.json(), ensure_ascii=False) for word in set(words))
 

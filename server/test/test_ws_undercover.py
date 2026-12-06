@@ -37,7 +37,7 @@ def _register(client):
 
 
 def _auth(token):
-    return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {token}", "X-GameHub-Game-Capability": "undercover_whiteboard"}
 
 
 def _recv(ws, kind, predicate=lambda message: True):
@@ -51,7 +51,7 @@ def _recv(ws, kind, predicate=lambda message: True):
 
 
 def _connect(client, code, token):
-    return client.websocket_connect(f"/ws/room/{code}?token={token}")
+    return client.websocket_connect(f"/ws/room/{code}?token={token}&game_capability=undercover_whiteboard")
 
 
 def _lobby(client, stack, count=4):
@@ -164,6 +164,21 @@ def test_host_can_change_word_categories_in_the_lobby_only(client):
         assert actual_pair in {frozenset(pair) for pair in undercover.WORD_CATEGORIES["nature_body"][1]}
         host.send_json(setting_message("food"))
         assert "已经开始" in _recv(host, "error")["message"]
+
+
+def test_legacy_clients_must_update_before_entering_whiteboard_games(client):
+    _, token = _register(client)
+    legacy = {"Authorization": f"Bearer {token}", "X-GameHub-Game-Capability": "fruit_bell,gold_miner,gold_miner_shared"}
+    assert client.post("/api/rooms", json={"game": "undercover"}, headers=legacy).status_code == 409
+    room = client.post("/api/rooms", json={"game": "undercover"}, headers=_auth(token)).json()
+    code = room["code"]
+    assert code not in {r["code"] for r in client.get("/api/rooms", headers=legacy).json()["items"]}
+    assert client.get(f"/api/rooms/{code}", headers=legacy).status_code == 409
+    assert client.post(f"/api/rooms/{code}/join", json={}, headers=legacy).status_code == 409
+    with client.websocket_connect(f"/ws/room/{code}?token={token}") as old:
+        assert "更新" in _recv(old, "error")["message"]
+        with pytest.raises(WebSocketDisconnect):
+            old.receive_json()
 
 
 def test_nine_players_and_host_role_counts_apply_to_the_match(client):
