@@ -10,7 +10,7 @@
 | `server/app/ai_pricing.py` | 全部积分精度、单价和开局门槛的唯一来源 |
 | `server/app/ai_credits.py` | 整数余额、管理员覆盖余额、请求登记、实际 token 结算、幂等扣费及未知用量标记 |
 | `server/app/ai_credit_schema.py` | AI 使用流水与管理员调整流水的幂等建表 |
-| `server/app/undercover_agent.py` | 谁是卧底系统提示和私有玩家视图输入 |
+| `server/app/undercover_agent.py` | 谁是卧底系统提示、本人词卡、开局角色人数和公开牌桌输入 |
 | `server/app/undercover_bots.py` | 谁是卧底阶段调度、房间和阶段有效性检查、既有动作入口与提示 |
 
 模型默认 `deepseek-v4.1-flash-economy`，Chat Completions 基址为 `https://ark.cn-beijing.volces.com/api/plan/v3`，`reasoning_effort=low`。密钥仅从后端进程环境变量 `ARK_AGENT_API_KEY` 读取，不写入配置模板、源码、数据库、日志、Web bundle 或 APK。服务端须在正确环境下通过现有运维脚本启动；本功能不修改 systemd 环境；后端代码需用 `scripts/restart.sh backend` 加载。运维脚本的默认 TERM 宽限期为 35 秒，覆盖在途 AI 结算窗口；APK 单独构建和发布。
