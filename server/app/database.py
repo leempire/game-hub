@@ -449,6 +449,13 @@ def _build_results_record(room: dict) -> list[dict]:
             results.append({"username": player["username"], "result": result,
                             "rank": row["rank"], "score": row[metric]})
         return results
+    if room["game"] == "starfall":
+        results = []
+        for player in room["_starfall_roster"]:
+            hero = gs["players"][player["id"]]
+            result = "draw" if gs["winner"] is None else "win" if gs["winner"] == hero["team"] else "lose"
+            results.append(dict(username=player["username"], result="lose" if hero["departed"] else result))
+        return results
     if room["game"] == "gold_miner":
         standings = _build_snapshot(room)["standings"]
         tied_first = sum(row["rank"] == 1 for row in standings) > 1
@@ -628,6 +635,9 @@ def _build_snapshot(room: dict) -> dict:
     if game == "fruit_bell":
         from app.room_manager import fruit_bell_rules
         return fruit_bell_rules(gs["mode"]).snapshot(gs)
+    if game == "starfall":
+        from app.game.starfall import standings
+        return dict(game=game, roster=standings(gs), winner=gs["winner"], kills=gs["kills"], reason=gs["reason"])
     if game == "gold_miner":
         from app.game.gold_miner import snapshot
         return snapshot(gs)

@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rec
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
 import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
-  goldMinerColors } from './theme';
+  starfallColors, goldMinerColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -795,5 +795,16 @@ export function FishIcon({ size = 44 }: { size?: number }) {
     <Circle cx="41" cy="26" r="2.9" fill={fishColors.deep} />
     <Circle cx="18" cy="14" r="2" fill={fishColors.green} />
     <Circle cx="10" cy="11" r="1.4" fill={fishColors.green} />
+  </Svg>;
+}
+
+export function StarfallIcon({ size = 44 }: { size?: number }) {
+  const c = starfallColors;
+  return <Svg width={size} height={size} viewBox="0 0 56 56">
+    <Circle cx="28" cy="28" r="26" fill={c.ink} stroke={c.brass} strokeWidth="2"/>
+    <Path d="M5 18L21 26L28 46L12 35L16 35Z M51 18L35 26L28 46L44 35L40 35Z" fill={c.gold}/>
+    <Path d="M28 6L38 21L28 41L18 21Z" fill={c.teams[0]} stroke={c.pearl} strokeWidth="2"/>
+    <Path d="M28 8V40L37 21Z" fill={c.steel}/>
+    <Path d="M19 21L28 8V18Z" fill={c.pearl}/>
   </Svg>;
 }

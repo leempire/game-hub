@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon,
 } from './icons';
 
 /**
@@ -24,9 +24,9 @@ import {
 export type GameKey =
   | 'gomoku' | 'minesweeper' | 'reversi' | 'battleship' | 'dots' | 'ludo'
   | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'stasis' | 'luzhanqi' | 'spider' | 'uttt' | 'abyss'
-  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner';
+  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall';
 
-export type GameCategoryKey = 'board' | 'table' | 'solo' | 'coop' | 'single';
+export type GameCategoryKey = 'board' | 'table' | 'solo' | 'coop' | 'single' | 'arena';
 
 export interface GameEntry {
   key: GameKey;
@@ -54,6 +54,7 @@ export const GAME_CATEGORIES: Array<{ key: GameCategoryKey; name: string; blurb:
   { key: 'board', name: '棋类对战', blurb: '两人轮流落子，一局定胜负' },
   { key: 'table', name: '多人桌游', blurb: '2–8 人围一桌，出牌、掷骰或推理' },
   { key: 'solo', name: '各玩各的', blurb: '同时开打，各自算成绩' },
+  { key: 'arena', name: '团队竞技', blurb: '分队对抗，协同推塔' },
   { key: 'coop', name: '合作', blurb: '一起扛同一局，输赢同担' },
 ];
 
@@ -106,6 +107,8 @@ export const GAMES: GameEntry[] = [
     badge: '1–4 人 · 同图竞速', category: 'solo', ionicon: 'fish-outline', Icon: FishIcon },
   { key: 'gold_miner', title: '矿脉竞速', short: '矿脉竞速', desc: '看准角度出钩，在计时结束前收回高分矿物',
     badge: '1–3 人 · 同井抢矿', category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
+  { key: 'starfall', title: '星陨峡谷', short: '星陨峡谷', desc: '选英雄、清兵打野，和队友一起攻破敌方核心',
+    badge: '10 人 · 5v5 推塔', category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
   { key: 'abyss', title: '深渊回声', short: '深渊回声', desc: '潜入沉没回收站，合力打退深海怪潮',
     badge: '1–4 人 · 合作', category: 'coop', ionicon: 'water-outline', Icon: AbyssIcon },
   { key: 'stasis', title: '深空休眠', short: '深空休眠', desc: '实时合作守舱，打死静默体',

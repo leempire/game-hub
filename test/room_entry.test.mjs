@@ -63,6 +63,7 @@ function harness() {
     '../help': { GameHelpButton: () => null }, '../games': { gameTitle: game => game },
     '../spider': require('../app/src/spider.ts'),
     '../InviteFriendsModal': { __esModule: true, default: () => null },
+    '../StarfallLobby': { StarfallLobby: () => null, teams: ['苍蓝', '赤曜'] },
     '../TalentTree': { TalentTreeRow: () => null, TalentTreeSheet: () => null },
   };
   const exports = {};

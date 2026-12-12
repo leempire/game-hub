@@ -1,3 +1,4 @@
+import { StarfallLobby, teams } from '../StarfallLobby';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Platform, Modal,
@@ -307,7 +308,8 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   const isConcentration = room.game === 'concentration';
   const isFruitBell = room.game === 'fruit_bell';
   const isGoldMiner = room.game === 'gold_miner';
-  const needsEveryoneOnline = isTurtleSoup || isUndercover || isConcentration || isFruitBell || isGoldMiner || room.game === 'doudizhu' || room.game === 'guandan';
+  const isStarfall = room.game === 'starfall';
+  const needsEveryoneOnline = isStarfall || isTurtleSoup || isUndercover || isConcentration || isFruitBell || isGoldMiner || room.game === 'doudizhu' || room.game === 'guandan';
   // **房间级设置**（v1.15）：扫雷难度 / 军棋玩法 / 深空休眠地图 / 海战棋棋盘 /
   // UNO 档位与房规全部收进这一份结构，界面只按 `kind` 通用渲染 —— 客户端不认识
   // 任何 `key` 的语义，一行规则都不写。没有可调项的游戏（五子棋等）服务端不下发它。
@@ -428,11 +430,13 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
           </View>
         )}
 
+        {isStarfall && isLobbyStatus && me && <StarfallLobby room={room} me={me}
+          send={msg => socketRef.current?.send(msg)} />}
         {/* Players */}
         <Text style={styles.sectionTitle}>
           玩家 ({room.players.length}/{room.max_players})
         </Text>
-        {room.players.map((p: RoomPlayer) => {
+        {(isStarfall ? [...room.players].sort((a,b) => a.team! - b.team!) : room.players).map((p: RoomPlayer) => {
           // 所有玩家（含房主、人机、自己）都只占**一行**：换位 / 移除收成 44pt
           // 图标按钮贴在行尾，不再另起一行按钮区。人机卡片以前比真人高出整整一行。
           const canSwap = isLobbyStatus && p.id !== user?.id;
@@ -440,11 +444,14 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
           const waiting = swapWaitTo === p.id;
           return (
             <View key={p.id} style={styles.playerRow}>
+              {isStarfall && <Text style={{ color: p.team ? colors.danger : colors.primary, fontWeight: '700' }}>
+                {teams[p.team!]} · {room.heroes?.[p.hero!]?.name}
+              </Text>}
               <Text numberOfLines={1} style={[styles.playerName, showOffline && !p.connected && styles.playerDisconnected]}>
                 {p.nickname || p.username}
               </Text>
               {p.is_host && <Text style={styles.hostBadge}>房主</Text>}
-              {p.is_bot && <Text style={styles.botBadge}>
+              {p.is_bot && !isStarfall && <Text style={styles.botBadge}>
                 {isUndercover ? 'AI' : `${BOT_DIFFICULTIES.find((d) => d.key === p.ai_difficulty)?.label ?? '普通'}难度`}
               </Text>}
               <View style={styles.playerSpacer} />

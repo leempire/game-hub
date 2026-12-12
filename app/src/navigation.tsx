@@ -34,6 +34,7 @@ import GoldMinerScreen from './screens/GoldMinerScreen';
 import UndercoverScreen from './screens/UndercoverScreen';
 import TurtleSoupScreen from './screens/TurtleSoupScreen';
 import StasisScreen from './screens/StasisScreen';
+import StarfallScreen from './screens/StarfallScreen';
 import FishScreen from './screens/FishScreen';
 import AbyssScreen from './screens/AbyssScreen';
 import ProfileTab from './screens/ProfileTab';
@@ -80,6 +81,7 @@ export type RootStackParamList = {
   TurtleSoup: { code: string };
   Stasis: { code: string };
   Abyss: { code: string };
+  Starfall: { code: string };
   Fish: { code: string };
   Admin: undefined;
   History: undefined;
@@ -332,6 +334,8 @@ function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any 
           navigation.navigate('TurtleSoup', { code: c });
         } else if (game === 'undercover') {
           navigation.navigate('Undercover', { code: c });
+        } else if (game === 'starfall') {
+          navigation.navigate('Starfall', { code: c });
         } else if (game === 'fish') {
           navigation.navigate('Fish', { code: c });
         } else if (game === 'abyss') {
@@ -451,6 +455,10 @@ function TurtleSoupScreenWrapper({ route }: { route: { params: RootStackParamLis
 
 function UndercoverScreenWrapper({ route }: { route: { params: RootStackParamList['Undercover'] } }) {
   return <UndercoverScreen key={route.params.code} code={route.params.code} />;
+}
+
+function StarfallScreenWrapper({ route }: { route: { params: RootStackParamList['Starfall'] } }) {
+  return <StarfallScreen key={route.params.code} code={route.params.code} />;
 }
 
 function FishScreenWrapper({ route, navigation }: { route: any; navigation: any }) {
@@ -688,6 +696,11 @@ export default function AppNavigation() {
             name="Undercover"
             component={UndercoverScreenWrapper}
             options={{ headerShown: true, title: gameTitle('undercover'), headerStyle: { backgroundColor: colors.card } }}
+          />
+          <Stack.Screen
+            name="Starfall"
+            component={StarfallScreenWrapper}
+            options={{ headerShown: false, gestureEnabled: false, orientation: 'default', title: gameTitle('starfall') }}
           />
           <Stack.Screen
             name="Fish"

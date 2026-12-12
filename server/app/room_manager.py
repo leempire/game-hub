@@ -19,7 +19,7 @@ from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, ut
 from app.game import spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
-from app.game import turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, stasis_ai, undercover
+from app.game import turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, starfall, stasis_ai, undercover
 
 # Room idle TTL in seconds. Sweeper deletes rooms exceeding this.
 # Monkeypatch this constant in tests to avoid real 30-minute waits.
@@ -374,6 +374,11 @@ def restore_rooms() -> int:
             persistence.delete_room(code)
             continue
         room.pop("rematch_votes", None)  # 旧数据兼容：rematch 已删除
+        if room["game"] == "starfall" and (room.get("game_state") or {}).get("finished"):
+            _notify_game_end(room)
+            if not _has_human_player(room):
+                persistence.delete_room(code)
+                continue
         if room["game"] == "spider":
             _restore_spider(room)
         elif room["game"] == "abyss":
@@ -562,7 +567,7 @@ def create_room(
     code = _generate_code()
     room_name = name or f"{user['username']}的房间"
     # 深空休眠 6 人（12 间舱室 / 12 个座位），其余多人游戏 4 人上限
-    max_players = {"turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
+    max_players = {"starfall": 10, "turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
                    "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6, "gold_miner": gold_miner.MAX_PLAYERS}.get(
         game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish") else 2)
     room = {
@@ -581,6 +586,8 @@ def create_room(
         # 待答的换位请求（等待大厅专用，见 `request_swap`）。开局即清空。
         "swap_requests": [],
     }
+    if game == "starfall":
+        starfall.assign([], room["players"][0])
     if challenge_date:
         room.update(challenge_date=challenge_date, max_players=1)
     if game == "minesweeper":
@@ -626,7 +633,7 @@ def join_room(code: str, user: dict, password: str | None) -> dict:
     # 会把「凭房号回到自己所在的房」误判成「你已在房间中」。
     for p in room["players"]:
         if p["id"] == user["id"]:
-            if room["game"] in ("abyss", "fish") and room["status"] == "playing" and not user_in_game(room, user["id"]):
+            if room["game"] in ("abyss", "fish", "starfall") and room["status"] == "playing" and not user_in_game(room, user["id"]):
                 activity = "本次试潜" if room["game"] == "abyss" else "本局"
                 raise ValueError(f"你已退出{activity}，请等待下一局")
             if room["game"] in ("undercover", "gold_miner") and room["status"] == "playing":
@@ -645,13 +652,43 @@ def join_room(code: str, user: dict, password: str | None) -> dict:
         raise ValueError("房间密码错误")
     if len(room["players"]) >= room["max_players"]:
         raise ValueError("房间已满")
-    room["players"].append(_make_player(user, is_host=False))
+    player = _make_player(user, is_host=False)
+    if room["game"] == "starfall":
+        starfall.assign(room["players"], player)
+    room["players"].append(player)
     room["empty_since"] = None
     _touch_activity(room)
     return room
 
 
-def add_bot(code: str, host_id: int, difficulty: str | None = None) -> dict:
+def starfall_lobby(room: dict, uid: int, data: dict):
+    if room["status"] != "waiting":
+        raise ValueError("对局已开始")
+    player = next((p for p in room["players"] if p["id"] == uid), None)
+    if player is None:
+        raise ValueError("不在房间中")
+    if data.get("op") == "fill":
+        if room["host_id"] != uid:
+            raise ValueError("只有房主可以补齐人机")
+        while len(room["players"]) < room["max_players"]:
+            add_bot(room["code"], uid)
+    elif data.get("op") == "team":
+        team = data.get("index")
+        if type(team) is not int:
+            raise ValueError("请选择阵营")
+        starfall.assign(room["players"], player, team)
+        room["swap_requests"] = []
+    elif data.get("op") == "hero":
+        index = data.get("index")
+        if type(index) is not int or not 0 <= index < len(starfall.HEROES):
+            raise ValueError("英雄不存在")
+        player["hero"] = index
+    else:
+        raise ValueError("未知操作")
+    _touch_activity(room)
+
+
+def add_bot(code: str, host_id: int, difficulty: str | None = None, *, team=None) -> dict:
     """Add a bot player to a waiting room. Returns updated room.
 
     difficulty applies to every supported AI game (三档 AI)。
@@ -668,7 +705,7 @@ def add_bot(code: str, host_id: int, difficulty: str | None = None) -> dict:
         raise ValueError("只能在等待大厅添加人机")
     if room["game"] not in ("gomoku", "reversi", "battleship", "dots", "ludo", "xiangqi",
                             "connect4", "uno", "stasis", "luzhanqi", "uttt", "doudizhu", "guandan", "undercover",
-                            "fruit_bell", "gold_miner"):
+                            "fruit_bell", "gold_miner", "starfall"):
         raise ValueError("该游戏不支持人机")
     # 满员即止：双人游戏 max_players=2，加一个 bot 后自然无法再加；
     # 飞行棋/UNO max_players=4，可连加 3 个凑满 4 人局
@@ -678,7 +715,10 @@ def add_bot(code: str, host_id: int, difficulty: str | None = None) -> dict:
     bot_names = {p.get("nickname") for p in room["players"] if p.get("is_bot")}
     seq = next(i for i in range(1, room["max_players"] + 1) if _bot_nickname(i) not in bot_names)
     bot = _make_bot_player(code, seq)
-    if room["game"] in ("undercover", "gold_miner"):
+    if room["game"] == "starfall":
+        starfall.assign(room["players"], bot, team)
+        bot["nickname"] = next(f"人机·{i}" for i in range(1, 11) if f"人机·{i}" not in bot_names)
+    if room["game"] in ("undercover", "gold_miner", "starfall"):
         bot["username"] = f"bot_{code}_{abs(bot['id'])}"
     bot["ai_difficulty"] = normalize_difficulty(difficulty)
     room["players"].append(bot)
@@ -756,6 +796,10 @@ def _swap_seats(room: dict, a_id: int, b_id: int) -> None:
     if idx_a is None or idx_b is None:
         raise ValueError("对方已经不在房间里了")
     players = room["players"]
+    if room["game"] == "starfall":
+        a, b = players[idx_a], players[idx_b]
+        a["team"], b["team"] = b["team"], a["team"]
+        room["swap_requests"] = []
     players[idx_a], players[idx_b] = players[idx_b], players[idx_a]
 
 
@@ -848,8 +892,8 @@ def leave_room(code: str, user_id: int) -> tuple[str, dict | None]:
     if room["status"] == "playing":
         if room["game"] == "spider":
             return _leave_spider(room, user_id)
-        if room["game"] == "fish":
-            return _leave_fish(room, user_id)
+        if room["game"] in ("fish", "starfall"):
+            return _leave_arena(room, user_id)
         if room["game"] == "abyss":
             return _leave_abyss(room, user_id)
         if room["game"] == "turtle_soup":
@@ -1058,6 +1102,12 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         return _start_fruit_bell(room)
     if room["game"] == "gold_miner":
         return _start_gold_miner(room)
+    if room["game"] == "starfall":
+        gs = starfall.create(room["players"])
+        room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None,
+                    _starfall_roster=deepcopy(room["players"]))
+        _ensure_arena_tick(room)
+        return gs
     if room["game"] == "fish":
         return _start_fish(room)
     if room["game"] == "abyss":
@@ -2008,7 +2058,7 @@ def set_room_setting(code: str, user_id: int, key: str, value) -> dict:
     return room
 
 
-_fish_tasks: dict[str, asyncio.Task] = {}
+_arena_tasks: dict[str, asyncio.Task] = {}
 
 
 def _start_gold_miner(room: dict) -> dict:
@@ -2068,25 +2118,31 @@ def _start_fish(room: dict) -> dict:
                      room.get("fish_items", True), room.get("fish_events", True))
     room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
     persistence.save_room(room)
-    _ensure_fish_tick(room)
+    _ensure_arena_tick(room)
     return gs
 
 
-def _ensure_fish_tick(room: dict):
+def arena_engine(room):
+    return starfall if room["game"] == "starfall" else fish
+
+
+def _ensure_arena_tick(room: dict):
     code = room["code"]
-    task = _fish_tasks.get(code)
+    task = _arena_tasks.get(code)
     if task and not task.done():
         return
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    _fish_tasks[code] = loop.create_task(_fish_tick(room))
+    _arena_tasks[code] = loop.create_task(_arena_tick(room))
 
 
-async def _fish_tick(room: dict):
+async def _arena_tick(room: dict):
     from app import ws
     code, gs = room["code"], room["game_state"]
+    engine = arena_engine(room)
+    interval = 1 if engine is starfall else 3
     loop = asyncio.get_running_loop()
     deadline = loop.time()
 
@@ -2095,53 +2151,59 @@ async def _fish_tick(room: dict):
 
     try:
         while active():
-            deadline += fish.STEP
+            deadline += engine.STEP
             await asyncio.sleep(max(0, deadline - loop.time()))
             if not active():
                 return
             deadline = max(deadline, loop.time() - .15)
-            online = {p["id"] for p in room["players"] if p["connected"]}
+            online = {p["id"] for p in room["players"] if p["connected"] and not p.get("is_bot")}
             if not online:
                 continue
-            fish.advance(gs, online)
+            _touch_memory_only(room)
+            engine.advance(gs, online)
             if gs["finished"]:
-                _settle_fish(room)
-                ws.send_fish_end(room)
+                _settle_arena(room)
+                ws.send_arena_end(room)
                 return
-            if gs["frame"] % 3 == 0:
-                ws.send_fish_tick(room)
-            if gs["frame"] % 90 == 0:
+            if gs["frame"] % interval == 0:
+                ws.send_arena_tick(room)
+            if gs["frame"] % (30 * interval) == 0:
                 persistence.save_room(room)
     finally:
-        _fish_tasks.pop(code, None)
+        _arena_tasks.pop(code, None)
         if _rooms.get(code) is room and room["status"] == "playing" and room["game_state"] is not gs:
-            _ensure_fish_tick(room)
+            _ensure_arena_tick(room)
 
 
-def _settle_fish(room: dict):
+def _settle_arena(room: dict):
     _cancel_all_dc_tasks(room["code"])
     _back_to_lobby(room)
-    _touch_activity(room)
-    _notify_game_end(room)
+    if room["game"] == "fish":
+        _touch_activity(room)
+        _notify_game_end(room)
     room["players"] = [p for p in room["players"] if not room["game_state"]["players"][p["id"]]["departed"]]
     _transfer_host(room)
     room["empty_since"] = None if _has_human_online(room) else _time.time()
-    persistence.save_room(room)
+    if room["game"] == "starfall":
+        _touch_activity(room)
+        _notify_game_end(room)
+    else:
+        persistence.save_room(room)
 
 
-def _leave_fish(room: dict, uid: int):
+def _leave_arena(room: dict, uid: int):
     gs = room["game_state"]
     if gs["players"][uid]["departed"]:
         return ("removed", None)
-    fish.depart(gs, uid)
+    arena_engine(room).depart(gs, uid)
     for p in room["players"]:
         if p["id"] == uid:
             p["connected"] = False
     if room["host_id"] == uid:
-        room["host_id"] = next((p["id"] for p in room["players"] if not gs["players"][p["id"]]["departed"]), uid)
+        room["host_id"] = next((p["id"] for p in room["players"] if not p.get("is_bot") and not gs["players"][p["id"]]["departed"]), uid)
     if gs["finished"]:
-        _settle_fish(room)
-        if not room["players"]:
+        _settle_arena(room)
+        if not _has_human_player(room):
             _destroy_room(room["code"])
             return ("closed", None)
         return ("game_over", room)
@@ -2936,7 +2998,7 @@ def user_in_game(room: dict, user_id: int) -> bool:
         return False
     gs = room.get("game_state") or {}
     game = room["game"]
-    if game in ("abyss", "fish"):
+    if game in ("abyss", "fish", "starfall"):
         return not gs["players"].get(user_id, {}).get("departed", True)
     if game == "turtle_soup":
         return user_id in gs.get("active", ())
@@ -4193,8 +4255,8 @@ def handle_player_disconnect(code: str, user_id: int, loop: asyncio.AbstractEven
         _start_dc_timer(code, user_id, loop)
         _maybe_destroy_or_mark(room)
         return
-    if room["game"] == "fish" and room["status"] == "playing":
-        fish.stop(room["game_state"], user_id)
+    if room["game"] in ("fish", "starfall") and room["status"] == "playing":
+        arena_engine(room).stop(room["game_state"], user_id)
         _maybe_destroy_or_mark(room)
     if room["game"] == "abyss" and room["status"] == "playing":
         abyss.stop(room["game_state"], user_id)
@@ -4306,7 +4368,7 @@ def _start_dc_timer(code: str, user_id: int, loop: asyncio.AbstractEventLoop):
     async def _timeout():
         try:
             await asyncio.sleep(_disconnect_timeout)
-            if room and room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
+            if room and room["game"] in ("starfall", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
                 _rooms.get(code) is not room or room.get("game_state") is not state
                 or _dc_tasks.get(key) is not asyncio.current_task()
             ):
@@ -4414,13 +4476,13 @@ def _on_dc_timeout(code: str, user_id: int):
             except RuntimeError:
                 pass
         return
-    if room["game"] == "fish":
+    if room["game"] in ("fish", "starfall"):
         from app import ws
-        action, updated = _leave_fish(room, user_id)
+        action, updated = _leave_arena(room, user_id)
         if action == "game_over":
-            ws.send_fish_end(updated)
+            ws.send_arena_end(updated)
         elif updated:
-            ws.send_fish_lobby(updated)
+            ws.send_arena_lobby(updated)
         return
     if room["game"] == "abyss":
         _mark_abyss_departure(room, user_id)
@@ -4657,6 +4719,8 @@ def room_to_dict(room: dict) -> dict:
             # 不要在界面上写死 120：测试会把超时改成 5 秒，写死就对不上了。
             "reconnect_left": reconnect_seconds_left(room, p),
         }
+        if room["game"] == "starfall":
+            player.update(team=p["team"], hero=p["hero"])
         if p["id"] in spider_boards:
             board = spider_boards[p["id"]]
             player["spider_progress"] = {"completed": board.get("completed", 0),
@@ -4678,6 +4742,8 @@ def room_to_dict(room: dict) -> dict:
     # **房间级设置**（v1.15）：五处设置原先各下发一套字段、可选项列表还有四种形状，
     # 扫雷与军棋的档位表干脆不下发（客户端各抄一份）。现在只有这一份统一结构 ——
     # 客户端按 `kind` 通用渲染，一行规则都不写。见 `room_settings.py`。
+    if room["game"] == "starfall":
+        result["heroes"] = starfall.HEROES
     settings = room_settings.items_for(room["game"], room)
     if settings:
         result["settings"] = settings
@@ -4720,6 +4786,8 @@ def sweep_idle_rooms():
             _ensure_stasis_tick(room["code"])
         if room["game"] == "abyss" and room["status"] == "playing":
             _ensure_abyss_tick(room)
+        if room["game"] in ("starfall", "fish") and room["status"] == "playing":
+            _ensure_arena_tick(room)
     codes_to_check = list(_rooms.keys())
     for code in codes_to_check:
         room = _rooms.get(code)
