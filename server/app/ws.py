@@ -316,7 +316,7 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
                     send_arena_lobby(room)
                 elif rm.user_in_game(room, user_id):
                     starfall.action(room["game_state"], user_id, data)
-                    if data.get("op") in ("buy", "skill", "recall", "auto"):
+                    if data.get("op") in ("buy", "forge", "skill", "recall", "auto"):
                         rm._touch_activity(room)
             except ValueError as exc:
                 await _send_error(code, user_id, str(exc))
@@ -3369,6 +3369,17 @@ def _stasis_send_all(code: str, message: dict, droppable: bool = False):
 
 
 def send_arena_tick(room: dict):
+    if room["game"] == "starfall":
+        gs, frames = room["game_state"], {}
+        for uid, ws in list(_connections.get(room["code"], {}).items()):
+            if _pending_send(ws) is not None or not rm.user_in_game(room, uid):
+                continue
+            team = gs["players"][uid]["team"]
+            if team not in frames:
+                payload = {"type": "starfall_state", "game": starfall.snapshot(gs, team=team)}
+                frames[team] = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+            _stasis_enqueue(ws, frames[team], droppable=True)
+        return
     ready = [ws for ws in _connections.get(room["code"], {}).values() if _pending_send(ws) is None]
     if ready:
         payload = {"type": room["game"] + "_state", "game": rm.arena_engine(room).snapshot(room["game_state"])}

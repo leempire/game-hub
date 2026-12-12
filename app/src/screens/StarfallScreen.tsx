@@ -10,7 +10,9 @@ import { onConfirmLeave, useWebHeldKeys } from '../backGuard';
 import { GameResult } from '../GameShell';
 import type { RootStackParamList } from '../navigation';
 import { RoomSocket } from '../socket';
-import { equipment, type Battle } from '../starfall';
+import { useBattleAudio, type Preferences } from '../starfallAudio';
+import { equipment, type Aim, type Battle } from '../starfall';
+import { Dial } from '../StarfallDial';
 import { SkillSigil, StarfallField } from '../StarfallField';
 import { StarfallStandings, teams } from '../StarfallLobby';
 import { colors, starfallColors as c } from '../theme';
@@ -20,8 +22,13 @@ import { notify } from '../utils';
 const keys: Record<string, number[]> = {
   w: [0,-1], a: [-1,0], s: [0,1], d: [1,0], arrowup: [0,-1], arrowdown: [0,1], arrowleft: [-1,0], arrowright: [1,0],
 };
-type Send = (op: string, index?: number) => void;
-function Controls({ game, enabled, move, act }: {
+type Send = (op: string, index?: number, data?: Record<string, unknown>) => void;
+const preferences: [keyof Preferences, string][] = [
+  ['music','背景音乐'], ['effects','战斗音效'], ['motion','动态特效'], ['vibration','关键事件振动'],
+];
+function Controls({ game, enabled, move, act, aim, setAim }: {
+  aim: Aim|null;
+  setAim: (aim: Aim|null) => void;
   game: Battle; enabled: boolean; move: (x: number, y: number) => void; act: Send;
 }) {
   const me = game.players.find(p => p.id === game.you)!;
@@ -63,16 +70,40 @@ function Controls({ game, enabled, move, act }: {
     }
     const skill = ['j','k','l'].indexOf(key);
     if (skill < 0) return false;
-    if (!repeat) act('skill', skill);
+    if (!repeat && !me.cd[skill]) act('skill', skill);
     return true;
   }, key => { if (held.current.delete(key)) keyboard(); }, stop, enabled);
   // React Native Web has one gesture responder. Each finger needs its own pointer.
-  const lastPointer = useRef({ skill: -1, time: 0 });
-  function cast(index: number, time: number, pointer = false) {
-    if (!enabled || me.cd[index]) return;
-    if (pointer) lastPointer.current = { skill: index, time };
-    else if (lastPointer.current.skill === index && time - lastPointer.current.time < 600) return;
-    act('skill', index);
+  const casting = useRef<{ skill: number; id: string; x: number; y: number; aim: Aim } | null>(null);
+  const cancel = useCallback(() => { casting.current = null; setAim(null); }, [setAim]);
+  useEffect(() => {
+    if (!enabled) cancel();
+    const listener = AppState.addEventListener('change', state => { if (state !== 'active') cancel(); });
+    return () => listener.remove();
+  }, [enabled,cancel]);
+  function begin(skill: number, id: string, x: number, y: number) {
+    if (!enabled || me.cd[skill] || casting.current) return;
+    const aim = { skill, dx: 0, dy: 0, cancel: false };
+    casting.current = { skill, id, x, y, aim };
+    setAim(aim);
+  }
+  function pointSkill(id: string, x: number, y: number) {
+    const p = casting.current;
+    if (!p || id !== p.id) return;
+    const d = Math.hypot(x-p.x,y-p.y);
+    const aim = { skill: p.skill, dx:d<7 ? 0 : (x-p.x)/Math.max(40,d),
+      dy:d<7 ? 0 : (y-p.y)/Math.max(40,d), cancel:d>132 };
+    p.aim = aim;
+    setAim(aim);
+  }
+  function release(id: string) {
+    const p = casting.current;
+    if (!p || p.id !== id) return;
+    const {dx,dy} = p.aim;
+    if (enabled && !p.aim.cancel && !me.cd[p.skill]) {
+      act('skill',p.skill,hero.casts && (dx || dy) ? {dx,dy} : undefined);
+    }
+    cancel();
   }
   function start(e: GestureResponderEvent) {
     if (!enabled) return;
@@ -102,22 +133,42 @@ function Controls({ game, enabled, move, act }: {
         },
         onPointerUp: stop, onPointerCancel: stop,
       } : { onTouchStart: start, onTouchMove: drag, onTouchEnd: stop, onTouchCancel: stop })}>
+      <Dial id="stick" hero={heroId} stick/>
       <View pointerEvents="none" style={[s.knob, { transform: [{ translateX: knob[0]*31 }, { translateY: knob[1]*31 }] }]}>
-        <Ionicons name="move" color={c.pearl} size={26}/>
+        <Dial id="knob" hero={heroId}/>
+        <Ionicons name="move" color={c.pearl} size={23}/>
       </View>
     </View>
     <View style={s.skills} pointerEvents="box-none">
-      {hero.skills.map((skill,i) => <Pressable key={skill} accessibilityRole="button" testID={'skill-'+i}
-        disabled={!enabled || !!me.cd[i]} onPress={e => cast(i, e.timeStamp)}
-        onPointerDown={Platform.OS === 'web' ? e => cast(i, e.timeStamp, true) : undefined}
-        style={({ pressed }) => [s.skill, { right: [113,79,9][i], bottom: [3,62,86][i],
-          borderColor: [c.steel,c.mint,c.gold][i], opacity: pressed ? .65 : 1 }]}>
-        <SkillSigil hero={heroId} index={i}/>
-        <Text style={s.text}>{me.cd[i] ? (me.cd[i]/10).toFixed(1) : skill}</Text>
-      </Pressable>)}
+      {hero.skills.map((skill,i) => <View key={skill} accessibilityRole="button" testID={'skill-'+i}
+        accessibilityLabel={skill} accessibilityState={{disabled:!enabled || !!me.cd[i]}}
+        onAccessibilityTap={() => { if (enabled && !me.cd[i]) act('skill',i); }}
+        {...(Platform.OS === 'web' ? {
+          onPointerDown: e => {
+            const {pointerId,pageX,pageY} = e.nativeEvent;
+            (e.currentTarget as unknown as HTMLElement).setPointerCapture(pointerId);
+            begin(i,String(pointerId),pageX,pageY);
+          },
+          onPointerMove: e => pointSkill(String(e.nativeEvent.pointerId),e.nativeEvent.pageX,e.nativeEvent.pageY),
+          onPointerUp: e => release(String(e.nativeEvent.pointerId)), onPointerCancel: cancel,
+        } : {
+          onTouchStart: e => begin(i,String(e.nativeEvent.identifier),e.nativeEvent.pageX,e.nativeEvent.pageY),
+          onTouchMove: e => pointSkill(String(e.nativeEvent.identifier),e.nativeEvent.pageX,e.nativeEvent.pageY),
+          onTouchEnd: e => release(String(e.nativeEvent.identifier)), onTouchCancel: cancel,
+        })}
+        style={[s.skill, { right: [113,79,9][i], bottom: [3,62,86][i],
+          borderColor: [c.steel,c.mint,c.gold][i],opacity:me.cd[i] ? .78 : 1,
+          transform:[{scale:aim?.skill === i ? 1.1 : 1}] }]}>
+        <Dial id={'cast'+i} hero={heroId} ultimate={i===2} cooldown={me.cd[i]/(hero.casts?.[i].cd || me.cd[i] || 1)}/>
+        <View pointerEvents="none" style={{ alignItems:'center' }}>
+          <SkillSigil hero={heroId} index={i}/>
+          <Text style={s.skillText}>{me.cd[i] ? (me.cd[i]/10).toFixed(1) : skill}</Text>
+        </View>
+      </View>)}
       <Pressable style={[s.skill, s.attack]} disabled={!enabled} onPress={() => act('auto')}>
+        <Dial id="attack" hero={heroId} ultimate={me.auto}/>
         <Ionicons name="locate" size={29} color={me.auto ? c.gold : c.steel}/>
-        <Text style={s.text}>{me.auto ? '自动普攻' : '普攻已关'}</Text>
+        <Text style={s.skillText}>{me.auto ? '自动普攻' : '普攻已关'}</Text>
       </Pressable>
     </View>
   </>;
@@ -131,6 +182,7 @@ export default function StarfallScreen({ code }: { code: string }) {
   const socket = useRef<RoomSocket | null>(null);
   const leaving = useRef(false);
   const [game, setGame] = useState<Battle>();
+  const [aim, setAim] = useState<Aim|null>(null);
   const [online, setOnline] = useState(false);
   const [closed, setClosed] = useState(false);
   const [panel, setPanel] = useState('');
@@ -140,8 +192,9 @@ export default function StarfallScreen({ code }: { code: string }) {
   const move = useCallback((dx: number, dy: number) => {
     socket.current?.send({ type: 'starfall_action', op: 'move', dx, dy });
   }, []);
-  const act: Send = (op, index) => {
-    if (online) socket.current?.send({ type: 'starfall_action', op, index });
+  const { prefs, toggle } = useBattleAudio(game, focused && online && !closed);
+  const act: Send = (op, index, data) => {
+    if (online) socket.current?.send({ type: 'starfall_action', op, index, ...data });
   };
   useEffect(() => {
     if (!error) return;
@@ -220,19 +273,38 @@ export default function StarfallScreen({ code }: { code: string }) {
   const hero = game.heroes[unit[7]];
   const time = Math.floor(game.seconds/60) + ':' + String(game.seconds%60).padStart(2,'0');
   const portrait = size.height > size.width;
-  const status = !online ? '重新连接中…' : me.respawn ? `${Math.ceil(me.respawn/10)} 秒后复活`
-    : me.recall ? `回城中 · ${Math.ceil(me.recall/10)}` : error || game.notice || (me.boost ? '移速提升' : '');
+  const status = aim && hero.casts ? (aim.cancel ? '松开取消施法' : hero.skills[aim.skill]+' · 松开施放，远拖取消') :
+    !online ? '重新连接中…' : me.respawn ? `${Math.ceil(me.respawn/10)} 秒后复活`
+    : me.recall ? `回城中 · ${Math.ceil(me.recall/10)}` : error || game.notice || (unit[9] ? '眩晕' : me.boost ? '移速提升' : me.lock ? '已锁定 · 点空地取消' : '');
+  const buff = game.bonus?.[unit[2]] || 0;
+  const objective = buff ? '推进强化 '+Math.ceil(buff/10)+'s' :
+    me.wild ? '石灵祝福 '+Math.ceil(me.wild/10)+'s' :
+    game.boss === 0 ? '星兽 · '+(game.pit ? '右下河道' : '左上河道') :
+    game.siege ? '决战阶段' : '星兽 '+Math.ceil((game.boss??0)/10)+'s';
+  const full = game.slots !== undefined && me.items.length >= game.slots;
+  const recommended = full ? me.items.find(i => !me.forged?.includes(i)) :
+    hero.build?.find(index => !me.items.includes(index));
+  const quick = recommended == null ? undefined : full ? game.shop[recommended].forge : game.shop[recommended];
   return <View style={[s.root, { paddingTop: safe.top, paddingBottom: safe.bottom, paddingLeft: safe.left, paddingRight: safe.right }]}>
     <View style={s.root} onLayout={e => setSize(e.nativeEvent.layout)}>
+      {portrait && <View style={s.deck} pointerEvents="none">
+        <View style={{ height:1, backgroundColor:c.brass }}/>
+        <View style={s.crest}/>
+      </View>}
       {!!size.width && <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', bottom: portrait ? 147 : 0 }]}>
-        <StarfallField game={game} width={size.width} height={size.height-(portrait ? 147 : 0)} me={unit}/>
+        <StarfallField game={game} width={size.width} height={size.height-(portrait ? 147 : 0)} me={unit} aim={aim}
+          motion={prefs.motion} lock={target => act('lock',undefined,{target})}/>
       </View>}
       {Platform.OS === 'web' && size.width >= 950 &&
-        <Text style={s.keys} pointerEvents="none">WASD 移动　J · K · L 施法</Text>}
-      <View style={s.top} pointerEvents="box-none">
-        <Pressable onPress={() => setPanel('score')} style={s.score}>
+        <Text style={s.keys} pointerEvents="none">WASD 移动　J · K · L 施法　点选锁敌</Text>}
+      <View style={[s.top,size.width<360 && {gap:3,right:4}]} pointerEvents="box-none">
+        <Pressable testID="starfall-preferences" accessibilityLabel="音效与显示设置" style={s.menu}
+          onPress={() => setPanel('settings')}>
+          <Ionicons name={prefs.effects || prefs.music ? 'volume-high-outline' : 'volume-mute-outline'} color={c.pearl} size={21}/>
+        </Pressable>
+        <Pressable onPress={() => setPanel('score')} style={[s.score,size.width<360 && {paddingHorizontal:5}]}>
           <Text style={s.text}><Text style={{color:c.teams[0]}}>{game.kills[0]}</Text>　{time}　<Text style={{color:c.teams[1]}}>{game.kills[1]}</Text></Text>
-          <Text style={s.sub}>{teams[unit[2]]} · {hero.name}　{me.kills}/{me.deaths}</Text>
+          <Text style={s.sub}>{size.width>=360 ? teams[unit[2]]+' · ' : ''}{hero.name}　{me.kills}/{me.deaths}/{me.assists??0}</Text>
         </Pressable>
         <Pressable style={s.menu} onPress={() => setPanel('leave')} accessibilityLabel="退出对局">
           <Ionicons name="exit-outline" size={22} color={c.pearl}/>
@@ -241,27 +313,60 @@ export default function StarfallScreen({ code }: { code: string }) {
       <Pressable style={[s.menu, { position: 'absolute', right: 9, top: 64, width: 78 }]} onPress={() => setPanel('shop')}>
         <Text style={s.gold}>商店 {me.gold}</Text>
       </Pressable>
-      {!!status && <Text pointerEvents="none" style={s.notice}>{status}</Text>}
+      {quick && recommended!=null && quick.cost <= me.gold && (portrait || size.height > 354) &&
+        <Pressable accessibilityLabel={(full?'锻造':'购买')+game.shop[recommended].name} testID="starfall-quick"
+          style={s.quick} onPress={() => act(full?'forge':'buy',recommended)}>
+          <Image source={equipment[recommended]} style={{width:30,height:30}}/>
+          <Text style={s.sub}>{full?'锻造':'购买'}{quick.cost}</Text>
+        </Pressable>}
+      {game.world && <Text pointerEvents="none" style={[s.objective,{top:14+Math.min(148,Math.max(85,Math.min(size.width,size.height-(portrait?147:0))*.257))}]}>
+        {objective}
+      </Text>}
+      {!!status && <Text pointerEvents="none" style={[s.notice,portrait && {top:64,maxWidth:size.width-192},aim?.cancel && {color:c.teams[1]}]}>{status}</Text>}
       <View style={[s.foot, { bottom: portrait ? 152 : 7 }]} pointerEvents="none">
-        <Text style={s.text}>{unit[5]} / {unit[6]}{unit[8] ? '  +'+unit[8] : ''}</Text>
+        <View style={s.vital}><View style={{backgroundColor:c.mint,height:4,width:`${100*unit[5]/unit[6]}%`}}/></View>
+        <Text style={s.text}>{me.level ? 'Lv.'+me.level+'  ' : ''}{unit[5]} / {unit[6]}{unit[8] ? '  +'+unit[8] : ''}</Text>
       </View>
-      {portrait && <View style={s.loadout} pointerEvents="none">
+      {portrait && size.width >= 368 && <View style={s.loadout} pointerEvents="none">
         {me.items.map(i => <Image key={i} source={equipment[i]} style={{ width: 24, height: 24 }} />)}
       </View>}
-      <Controls game={game} move={move} act={act} enabled={focused && online && !panel && !me.respawn && !game.finished}/>
+      <Controls game={game} move={move} act={act} aim={aim} setAim={setAim} enabled={focused && online && !panel && !me.respawn && !game.finished}/>
       <Pressable disabled={!!me.respawn} style={[s.menu, { position: 'absolute', left: 12, bottom: portrait ? 142 : 132 }]}
         onPress={() => act('recall')}><Text style={s.text}>回城</Text></Pressable>
+      <AppModal visible={panel === 'settings'} onClose={close} cardStyle={s.shop}>
+        <Text style={[s.heading,{color:c.gold}]}>音效与显示</Text>
+        {preferences.filter(([k]) => k !== 'vibration' || Platform.OS !== 'web').map(([key,label]) =>
+          <Pressable key={key} testID={'starfall-'+key} accessibilityRole="switch" aria-checked={prefs[key]} accessibilityState={{checked:prefs[key]}}
+            style={[s.row,s.item]} onPress={() => toggle(key)}>
+            <Text style={[s.text,{flex:1}]}>{label}</Text>
+            <Ionicons name={prefs[key] ? 'checkmark-circle' : 'ellipse-outline'} color={prefs[key]?c.mint:c.steel} size={21}/>
+            <Text style={s.text}>{prefs[key]?' 开启':' 关闭'}</Text>
+          </Pressable>)}
+        <Text style={[s.sub,{lineHeight:19}]}>按住小地图查看战场，点击敌人锁定。技能可点按或拖动瞄准，向远处拖动取消。红圈内的大招可以走位避开。</Text>
+        <Pressable style={s.row} onPress={close}><Text style={s.gold}>返回战场</Text></Pressable>
+      </AppModal>
       <AppModal visible={panel === 'shop'} onClose={close} cardStyle={s.shop}>
         <Text style={[s.heading, { color: c.gold }]}>装备商店 · {me.gold} 金币</Text>
+        <Text style={s.sub}>{game.slots ? '已装备 '+me.items.length+'/'+game.slots : ''}　{full ? '装备已满，可继续锻造' : hero.role+' · 推荐出装已标记'}</Text>
         {game.shop.map((item,i) => {
           const owned = me.items.includes(i);
-          return <Pressable key={item.name} style={[s.row, s.item]} disabled={owned || item.cost > me.gold}
-            onPress={() => act('buy', i)}>
+          const forged = !!me.forged?.includes(i);
+          const upgrade = owned && !forged ? item.forge : undefined;
+          const cost = upgrade?.cost ?? item.cost;
+          const disabled = (!upgrade && (full || owned)) || cost > me.gold;
+          return <Pressable key={item.name} style={[s.row, s.item]} disabled={disabled}
+            onPress={() => act(upgrade ? 'forge' : 'buy', i)}>
             <Image source={equipment[i]} style={{ width: 45, height: 45, marginRight: 8 }} />
             <View style={{flex: 1}}><Text style={s.text}>{item.name}</Text>
-              <Text style={{color: c.steel, fontSize: 12}}>{item.text}</Text></View>
-            <Text style={{color: owned ? c.mint : item.cost > me.gold ? c.steel : c.gold}}>
-              {owned ? '已装备' : item.cost + ' 金币'}</Text>
+              <Text style={{color:c.steel,fontSize:12}}>{item.text}</Text>
+              {owned && item.forge && <Text style={{color:c.mint,fontSize:12}}>
+                {forged ? '已强化' : '锻造追加'} · {item.forge.text}</Text>}
+            </View>
+            <View style={{alignItems:'flex-end'}}>
+              {owned && <Text style={{color:c.mint,fontSize:12}}>已装备</Text>}
+              {(!owned || upgrade) && <Text style={{color:disabled ? c.steel : c.gold}}>
+                {upgrade ? '锻造 ' : i===recommended ? '推荐 · ' : ''}{cost} 金币</Text>}
+            </View>
           </Pressable>;
         })}
         <Pressable style={s.row} onPress={close}><Text style={s.gold}>返回战场</Text></Pressable>
@@ -269,6 +374,8 @@ export default function StarfallScreen({ code }: { code: string }) {
       <AppModal visible={panel === 'score'} onClose={close}>
         <Text style={s.heading}>战况 · {time}</Text>
         <Text style={{color: colors.text}}>{hero.skills.join(' / ')}　{hero.text}</Text>
+        {hero.casts && <Text style={{color:colors.textSecondary}}>等级 {me.level} · 攻击 {me.power} · 普攻距离 {hero.reach}{'\n'}
+          {hero.casts.map((a,i) => hero.skills[i]+' '+a.cd/10+'秒').join('　')}</Text>}
         <StarfallStandings data={{ ...game, roster: game.roster.map(p => ({ ...p, ...game.players.find(v => v.id === p.id) })) }} />
         <Pressable style={s.row} onPress={close}><Text style={s.link}>返回战场</Text></Pressable>
       </AppModal>
@@ -291,8 +398,14 @@ const s = StyleSheet.create({
   sub: { color: c.steel, fontSize: 11, marginTop: 2 },
   menu: { backgroundColor: c.panel, borderWidth: 1, borderColor: c.brass, borderRadius: 14, minWidth: 48,
     minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  quick: {position:'absolute',top:116,right:9,width:78,height:54,alignItems:'center',justifyContent:'center',
+    backgroundColor:c.panel,borderColor:c.gold,borderWidth:1,borderRadius:12},
+  objective: {position:'absolute',left:8,fontSize:11,fontWeight:'bold',color:c.gold,paddingHorizontal:6,paddingVertical:3,
+    backgroundColor:c.panel,borderRadius:6},
+  vital: {backgroundColor:c.track,borderRadius:3,overflow:'hidden',marginBottom:2},
   foot: { position: 'absolute', alignSelf: 'center', backgroundColor: c.panel, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
-  notice: { position: 'absolute', alignSelf: 'center', top: '32%', backgroundColor: c.panel, color: c.gold, padding: 8, borderRadius: 10 },
+  notice: { position: 'absolute', alignSelf: 'center', top: '15%', backgroundColor: c.panel, color: c.gold, padding: 8, borderRadius: 10 },
+  skillText: { color:c.pearl,fontWeight:'800',fontSize:12,textShadowColor:c.ink,textShadowRadius:3,textShadowOffset:{width:0,height:1} },
   text: { color: c.pearl, fontSize: 13, fontWeight: '700' },
   gold: { color: c.gold, fontWeight: '700', fontSize: 13 },
   shop: { backgroundColor: c.ink, borderWidth: 1, borderColor: c.brass },
@@ -300,13 +413,16 @@ const s = StyleSheet.create({
   heading: { color: colors.text, fontSize: 19, fontWeight: 'bold', marginBottom: 12 },
   link: { color: colors.primary, fontWeight: '700', fontSize: 16 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 52, paddingVertical: 7 },
-  loadout: { position: 'absolute', bottom: 10, left: 125, width: 48, flexDirection: 'row', flexWrap: 'wrap' },
+  loadout: { position: 'absolute', bottom: 10, left: '36%', width: 48, flexDirection: 'row', flexWrap: 'wrap' },
+  deck:{position:'absolute',height:147,left:0,right:0,bottom:0,backgroundColor:c.ink,overflow:'hidden'},
+  crest:{position:'absolute',width:330,height:330,borderRadius:165,backgroundColor:c.panel,borderWidth:2,
+    borderColor:c.track,alignSelf:'center',top:25},
   stick: { position: 'absolute', bottom: 12, left: 12, width: 112, height: 112, borderRadius: 56, backgroundColor: c.glass,
     borderColor: c.steel, borderWidth: 2, alignItems: 'center', justifyContent: 'center', ...(Platform.OS === 'web' ? { touchAction: 'none' } : {}) },
   knob: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderColor: c.steel, borderWidth: 2,
     borderRadius: 24, backgroundColor: c.glass },
   skills: { position: 'absolute', bottom: 6, right: 5, width: 176, height: 150 },
-  skill: { position: 'absolute', width: 56, height: 56, borderRadius: 28, backgroundColor: c.panel, borderWidth: 2,
+  skill: { position: 'absolute', ...(Platform.OS==='web'?{touchAction:'none'}:{}), width: 59, height: 59, borderRadius: 30, backgroundColor: c.panel, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center' },
   attack: { right: 4, bottom: 2, borderColor: c.gold, width: 78, height: 78, borderRadius: 39 },
 });

@@ -578,4 +578,5 @@ export const starfallColors = {
   gold: '#ffda89', brass: '#bd9554', pearl: '#fff9ea', steel: '#a2c2dc',
   teams: ['#4bcaff', '#ff6269'], mint: '#79ffbc', shadow: 'rgba(0,8,20,0.58)',
   veil: 'rgba(7,23,40,0.12)', violet: '#d6aaff', halo: 'rgba(248,217,140,0.22)',
+  warning: 'rgba(176,31,55,0.32)', shade: 'rgba(6,18,34,0.54)', lake: '#1a4560', track: '#35546b',
 };

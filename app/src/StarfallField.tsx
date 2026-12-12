@@ -1,111 +1,264 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Path, Text as Label } from 'react-native-svg';
-import { sprites, terrain, type Battle, type Unit } from './starfall';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Defs, G, Line, Mask, Path, Polyline, Rect } from 'react-native-svg';
+import { guardian, sprites, terrain, type Aim, type Battle, type Point, type Unit } from './starfall';
+import { CombatEffect, Telegraph } from './StarfallEffects';
 import { starfallColors as c } from './theme';
 
-const spriteIndex = { minion: 5, camp: 6, tower: 7, core: 8 };
-const red = { minion: 9, camp: 6, tower: 10, core: 11 };
-const diameter = { hero: 58, camp: 58, core: 94, tower: 76, minion: 30 };
+const spriteIndex = { minion: 5, camp: 6, tower: 7, core: 8, boss: 6 };
+const red = { minion: 9, camp: 6, tower: 10, core: 11, boss: 6 };
+const diameter = { hero: 60, camp: 60, core: 108, tower: 86, minion: 34, boss: 104 };
 const faction = (team: number) => c.teams[team] ?? c.gold;
+const native = Platform.OS !== 'web';
 
-// Interpolate both the camera and actors over the same server frame.
-function usePosition(x: number, y: number) {
+// Camera, effects and actors share world coordinates and the same interpolation.
+function usePosition(x: number, y: number, snap = false) {
   const [position] = useState(() => new Animated.ValueXY({ x, y }));
   const last = useRef({ x, y });
   useLayoutEffect(() => {
-    const jump = Math.hypot(last.current.x - x, last.current.y - y) > 85;
+    const jump = Math.hypot(last.current.x - x, last.current.y - y) > 235;
     last.current = { x, y };
-    if (jump) position.setValue({ x, y });
-    else Animated.timing(position, { toValue: { x, y }, duration: 98,
-      useNativeDriver: Platform.OS !== 'web', easing: Easing.linear }).start();
+    if (jump || snap) position.setValue({ x, y });
+    else Animated.timing(position, { toValue: { x, y }, duration: 97,
+      useNativeDriver: native, easing: Easing.linear }).start();
     return () => position.stopAnimation();
-  }, [position, x, y]);
+  }, [position, x, y, snap]);
   return position.getTranslateTransform();
 }
 
-function Actor({ unit, scale, own, name }: { unit: Unit; scale: number; own: boolean; name?: string }) {
-  const [, kind, team, x, y, hp, max, hero, shield, stunned, locked] = unit;
-  const size = diameter[kind] * Math.min(1.35, Math.max(.85, scale * .78));
-  const transform = usePosition(x * scale, y * scale);
-  const tint = own ? c.mint : faction(team);
+function useAction(unit: Unit, strike: number, motion: boolean) {
+  const [, kind, team, x, y, hp] = unit;
+  const [lift] = useState(() => new Animated.Value(0));
+  const [swing] = useState(() => new Animated.Value(0));
+  const [hit] = useState(() => new Animated.Value(0));
+  const [face] = useState(() => new Animated.Value(team === 1 ? -1 : 1));
+  const previous = useRef({x,y,hp});
+  const walking = useRef<Animated.CompositeAnimation | null>(null);
+  useLayoutEffect(() => {
+    const last = previous.current;
+    if (x !== last.x && (kind === 'hero' || kind === 'minion')) face.setValue(x > last.x ? 1 : -1);
+    if (motion && hp < last.hp) {
+      hit.setValue(1);
+      Animated.timing(hit,{toValue:0,duration:172,useNativeDriver:native}).start();
+    }
+    previous.current = { x, y, hp };
+  }, [x,y,hp,kind,face,hit,motion]);
+  useEffect(() => {
+    if (!motion || (kind !== 'hero' && kind !== 'minion' && kind !== 'boss')) return;
+    if (!walking.current) {
+      const cycle = Animated.loop(Animated.sequence([1,0].map(toValue =>
+        Animated.timing(lift, {toValue, duration:174, useNativeDriver:native, isInteraction:false,
+          easing:Easing.inOut(Easing.sin)}))));
+      walking.current = cycle;
+      cycle.start();
+    }
+    if (kind === 'boss') return;
+    const timer = setTimeout(() => { walking.current?.stop(); walking.current = null; lift.setValue(0); }, 155);
+    return () => clearTimeout(timer);
+  }, [x,y,kind,lift,motion]);
+  useEffect(() => () => {
+    walking.current?.stop();
+    walking.current = null;
+    lift.setValue(0);
+  }, [lift,motion]);
+  useEffect(() => {
+    if (!strike || !motion) return;
+    swing.setValue(0);
+    Animated.sequence([Animated.timing(swing,{toValue:1,duration:75,useNativeDriver:native}),
+      Animated.timing(swing,{toValue:0,duration:163,useNativeDriver:native})]).start();
+    return () => swing.stopAnimation();
+  }, [strike, swing, motion]);
+  return { lift, swing, hit, face };
+}
+
+function actorSize(unit: Unit, scale: number) {
+  const creep = unit[1] === 'minion';
+  return diameter[unit[1]] * Math.min(1.44, Math.max(.88, scale*.94)) *
+    (creep && unit[11] === 2 ? 1.36 : creep && unit[11] === 1 ? .86 : 1);
+}
+
+function Actor({ unit, scale, own, name, motion, strike, targeted, enhanced, recalling }: {
+  unit: Unit; scale: number; own: boolean; name?: string; motion: boolean;
+  strike: number; targeted: boolean; enhanced: boolean; recalling: boolean;
+}) {
+  const [, kind, team, x, y, hp, max, hero, shield, stunned, locked, rank] = unit;
+  const creep = kind === 'minion';
+  const boss = kind === 'boss';
+  const size = actorSize(unit,scale);
+  const transform = usePosition(x*scale, y*scale);
+  const tint = own ? c.mint : boss ? c.violet : faction(team);
   const figure = kind === 'hero' ? hero : team === 1 ? red[kind] : spriteIndex[kind];
-  const bar = kind === 'minion' ? 23 : Math.max(45, size * .9);
-  return <Animated.View style={{ position: 'absolute', transform, left: -size/2, top: -size*.8, width: size, height: size }}>
-    <View style={[s.shadow, { borderColor: tint, borderWidth: own ? 3 : 1.5 }]} />
-    <Image source={sprites[figure]} resizeMode="contain"
-      style={{ width: size, height: size, transform: [{ scaleX: kind === 'hero' && team === 1 ? -1 : 1 }] }} />
-    {!!shield && <View style={[StyleSheet.absoluteFill, { borderWidth: 2, borderColor: c.gold, borderRadius: size, backgroundColor: c.halo }]} />}
-    <View style={{ position: 'absolute', bottom: '101%', width: bar, alignSelf: 'center', alignItems: 'center' }}>
-      {(name || locked) && <Text numberOfLines={1} style={[s.name, { color: own ? c.mint : c.pearl }]}>
-        {stunned ? '眩晕' : locked ? '核心 · 保护' : name}
-      </Text>}
-      <View style={{ width: bar, height: kind === 'minion' ? 4 : 7, borderRadius: 3, overflow: 'hidden',
-        backgroundColor: c.ink, padding: 1 }}>
-        <View style={{ width: `${hp/max*100}%`, backgroundColor: tint, flex: 1 }} />
+  const bar = creep ? 24 : Math.max(52,size*.97);
+  const { lift, swing, hit, face } = useAction(unit, strike, motion);
+  const hpPct = hp/max;
+  const title = stunned ? '眩晕' : locked ? (kind==='core' ? '核心保护' : '内塔保护') :
+    boss ? '河道星兽' : kind === 'tower' ? (rank ? '内塔' : '外塔') : name;
+  return <Animated.View style={{ position:'absolute',transform,left:-size/2,top:-size*.81,width:size,height:size }}>
+    <View style={[s.shadow,{ borderColor:enhanced ? c.gold : tint,borderWidth:own ? 3 : 1.5 }]}/>
+    {(targeted || recalling || boss) && <View style={[s.focus, {borderColor:targeted ? c.gold : recalling ? c.mint : c.violet}]}>
+      <Svg width="100%" height="100%" viewBox="0 0 100 100">
+        <Path d="M45 1H55L50 12ZM45 99H55L50 88ZM1 45V55L12 50ZM99 45V55L88 50Z" fill={targeted ? c.gold : c.mint}/>
+      </Svg>
+    </View>}
+    {enhanced && <View style={[s.aura,{borderColor:c.gold}]}/>}
+    <Animated.Image source={boss ? guardian : sprites[figure]} resizeMode="contain" style={{width:size,height:size,transform:[
+      {scaleX:face}, {translateY:lift.interpolate({inputRange:[0,1],outputRange:[0,creep ? -2 : -4]})},
+      {translateX:swing.interpolate({inputRange:[0,1],outputRange:[0,creep ? 3 : 7]})},
+      {rotate:swing.interpolate({inputRange:[0,1],outputRange:['0deg','9deg']})},
+      {scale:hit.interpolate({inputRange:[0,1],outputRange:[1,.90]})},
+    ]}}/>
+    {!!shield && <View style={[StyleSheet.absoluteFill,{borderWidth:2,borderColor:c.gold,borderRadius:size,backgroundColor:c.halo}]}/>}
+    <View style={{position:'absolute',bottom:'100%',width:bar,alignSelf:'center',alignItems:'center'}}>
+      {!!title && <View style={s.nameRow}>
+        {kind === 'hero' && !!rank && <Text style={[s.rank,{backgroundColor:tint}]}>{rank}</Text>}
+        <Text numberOfLines={1} style={[s.name,{color:stunned || locked ? c.gold : own ? c.mint : c.pearl}]}>{title}</Text>
+      </View>}
+      <View style={{width:bar,height:creep ? 4 : 7,borderRadius:3,overflow:'hidden',backgroundColor:c.ink,padding:1}}>
+        <View style={{width:`${hpPct*100}%`,backgroundColor:tint,flex:1}}/>
+        {!!shield && <View style={{position:'absolute',bottom:1,left:1,width:`${Math.min(1,shield/max)*100}%`,height:2,backgroundColor:c.gold}}/>}
       </View>
     </View>
   </Animated.View>;
 }
 
-export function StarfallField({ game, width, height, me }: {
-  game: Battle; width: number; height: number; me: Unit;
+function Radar({ game, me, size, camera, peek }: {
+  game: Battle; me: Unit; size: number; camera: number[]; peek: (p: Point|null) => void;
 }) {
-  const scale = Math.max(width / 870, height / 900, Math.min(width, height) / 395);
-  const size = scale * 1000;
-  // Keep the local hero away from both thumb zones, even near a fountain.
-  const margin = Math.min(166, height * .38);
-  const ox = Math.max(0, Math.min(size - width, me[3]*scale - width/2));
-  const oy = Math.max(me[4]*scale-height+margin,
-    Math.min(me[4]*scale-margin, Math.min(size-height, Math.max(0, me[4]*scale-height*.52))));
-  const transform = usePosition(-ox, -oy);
-  const visible = (x: number, y: number) => x*scale >= ox-120 && x*scale < ox+width+120
-    && y*scale >= oy-120 && y*scale < oy+height+120;
-  const mini = Math.min(128, Math.max(75, Math.min(width, height) * .22));
-  const names = new Map(game.roster.map(p => ['h'+p.id, p.name]));
-  const reach = game.heroes[me[7]].reach * scale;
-  return <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="starfall-field">
-    <Image source={terrain} blurRadius={18} style={{ position: 'absolute', width, height, opacity: .45 }} />
-    <Animated.View style={{ width: size, height: size, transform }}>
-      <Image source={terrain} style={{ width: size, height: size }} />
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: c.veil }]} />
-      {!!me[5] && <View style={{ position: 'absolute', width: reach*2, height: reach*2, borderRadius: reach,
-        borderColor: c.mint, opacity: .6, borderWidth: 1, left: me[3]*scale-reach, top: me[4]*scale-reach }} />}
-      {game.units.filter(u => u[5] && visible(u[3], u[4])).sort((a,b) =>
-        a === me ? 1 : b === me ? -1 : a[4]-b[4]).map(u =>
-        <Actor key={u[0]} unit={u} own={u === me} scale={scale} name={u === me ? '我' : names.get(u[0])?.slice(0, 5)} />)}
-    </Animated.View>
-    <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
-      {game.effects.map(([start, kind, team, x, y, tx, ty, damage, r], i) => {
-        if (!visible(tx, ty)) return null;
-        const age = game.frame-start;
-        const tint = kind === 'heal' ? c.mint : kind === 'spell' ? c.gold : faction(team);
-        const X = tx*scale-ox, Y = ty*scale-oy;
-        return <React.Fragment key={i}>
-          {r ? <Circle cx={X} cy={Y} r={r*scale*(.55+.15*age)} stroke={tint} strokeWidth={4-age}
-            fill={tint} fillOpacity={.21-age*.04} /> :
-            <Line x1={x*scale-ox} y1={y*scale-oy-14} x2={X} y2={Y-14} stroke={tint}
-              strokeWidth={kind === 'hit' ? 2 : 5} opacity={1-age*.27} />}
-          <Circle cx={X} cy={Y-14} r={8-age*2} fill={c.pearl} opacity={.85-age*.2}/>
-          {!!damage && <Label x={X+10} y={Y-35-age*9} fill={c.gold} stroke={c.ink} strokeWidth={.45}
-            fontWeight="bold" fontSize={15}>−{damage}</Label>}
-        </React.Fragment>;
-      })}
-    </Svg>
-    <View style={[s.mini, { width: mini+4, height: mini+4 }]}>
-      <Image source={terrain} style={{ width: mini, height: mini, opacity: .65 }} />
-      <Svg width={mini} height={mini} style={StyleSheet.absoluteFill}>
-        {game.units.filter(u => u[5] && u[1] !== 'minion').map(u => <Circle key={u[0]}
-          cx={u[3]*mini/1000} cy={u[4]*mini/1000} r={u===me ? 5 : u[1]==='hero' ? 3.6 : u[1]==='camp' ? 2 : 3}
-          fill={u === me ? c.mint : faction(u[2])} stroke={u===me ? c.pearl : c.ink} strokeWidth={1.1}/>)}
+  const world = game.world;
+  const k = size/(world?.size ?? 1000);
+  const [x,y,w,h] = camera.map(n => n*k);
+  const aim = (px: number, py: number) => peek([Math.max(0,Math.min(px,size))/k,Math.max(0,Math.min(py,size))/k]);
+  return <View testID="starfall-minimap" accessibilityLabel="按住小地图查看战场" style={[s.mini,{width:size+4,height:size+4}]}
+    onStartShouldSetResponder={() => true}
+    onResponderGrant={e => aim(e.nativeEvent.locationX,e.nativeEvent.locationY)}
+    onResponderMove={e => aim(e.nativeEvent.locationX,e.nativeEvent.locationY)}
+    onResponderRelease={() => peek(null)} onResponderTerminate={() => peek(null)}>
+    <View pointerEvents="none">
+      <Image source={terrain} style={{width:size,height:size,opacity:.6}}/>
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        {world?.lanes.map((route,i) => <Polyline key={i} points={route.map(([a,b]) => a*k+','+b*k).join(' ')}
+          fill="none" stroke={c.pearl} strokeWidth={2.5} opacity={.64}/>)}
+        {world && <G>
+          <Defs><Mask id="sight" x="0" y="0" width="100%" height="100%" maskUnits="userSpaceOnUse">
+            <Rect width={size} height={size} fill="white"/>
+            {game.units.filter(u => u[2] === me[2] && u[5]).map(u =>
+              <Circle key={u[0]} cx={u[3]*k} cy={u[4]*k} r={world.sight[u[1]]*k} fill="black"/>)}
+          </Mask></Defs>
+          <Rect width={size} height={size} fill={c.shade} mask="url(#sight)"/>
+          {world.camps.map(([a,b],i) => <Circle key={i} cx={a*k} cy={b*k} r={1.3} fill={c.gold}/>)}
+          {game.boss===0 && <Circle cx={world.river[game.pit!][0]*k} cy={world.river[game.pit!][1]*k}
+            r={4} fill={c.violet} stroke={c.ink}/>}
+        </G>}
+        {game.units.filter(u => u[5] && u[2]>=0).sort((a,b) => +(a[1]==='hero')-+(b[1]==='hero')).map(u => {
+          const X=u[3]*k, Y=u[4]*k;
+          const tint = u===me ? c.mint : faction(u[2]);
+          return u[1]==='tower' || u[1]==='core' ?
+            <Rect key={u[0]} x={X-2.4} y={Y-2.4} width={5} height={5} fill={tint} stroke={c.ink} rotation={45} origin={X+','+Y}/> :
+            <Circle key={u[0]} cx={X} cy={Y} r={u===me ? 4.4 : u[1]==='hero' ? 3.1 : 1.25}
+              fill={tint} stroke={u===me ? c.pearl : c.ink} strokeWidth={u[1]==='minion'?.2:1}/>;
+        })}
+        <Rect x={x} y={y} width={w} height={h} fill="none" stroke={c.pearl} strokeWidth={1} opacity={.84}/>
       </Svg>
     </View>
   </View>;
 }
+
+export function StarfallField({ game, width, height, me, aim, motion, lock }: {
+  game: Battle; width: number; height: number; me: Unit; aim: Aim|null; motion: boolean;
+  lock: (key: string|null) => void;
+}) {
+  const [peek, setPeek] = useState<Point|null>(null);
+  const world = game.world;
+  const extent = world?.size ?? 1000;
+  const scale = Math.max(width/1040,height/900,Math.min(width,height)/428);
+  const size = scale*extent;
+  const margin = Math.min(178,height*.43);
+  const hero = game.heroes[me[7]];
+  const cast = aim && hero.casts?.[aim.skill];
+  // Keep the reticle visible even when the aim radius exceeds half the short edge.
+  const [cx,cy] = peek ?? [me[3]+(cast && aim ? aim.dx*cast.reach*.54 : 0),
+    me[4]+(cast && aim ? aim.dy*cast.reach*.54 : 0)];
+  const ox = Math.min(cx*scale-Math.min(width*.38,188),Math.max(cx*scale-width+Math.min(width*.38,188),
+    Math.min(size-width,Math.max(0,cx*scale-width*.5))));
+  const oy = Math.max(cy*scale-height+margin,Math.min(cy*scale-margin,Math.min(size-height,Math.max(0,cy*scale-height*.52))));
+  const transform = usePosition(-ox,-oy,!!peek || !!aim);
+  const visible = (x: number,y: number,r=150) => x*scale >= ox-r && x*scale < ox+width+r && y*scale >= oy-r && y*scale < oy+height+r;
+  const mini = Math.min(148,Math.max(85,Math.min(width,height)*.257));
+  const names = new Map(game.roster.map(p => ['h'+p.id,p.name]));
+  const state = game.players.find(p => p.id===game.you)!;
+  const reach = (cast ? cast.reach || cast.radius : hero.reach)*scale;
+  const px = me[3]*scale, py=me[4]*scale;
+  const tx = Math.max(0,Math.min(size,px+(cast && aim ? cast.reach*scale*aim.dx : 0)));
+  const ty = Math.max(0,Math.min(size,py+(cast && aim ? cast.reach*scale*aim.dy : 0)));
+  const tint = aim?.cancel ? c.teams[1] : c.mint;
+  const units = game.units.filter(u => u[5] && visible(u[3],u[4])).sort((a,b) => a===me ? 1 : b===me ? -1 : a[4]-b[4]);
+  const strikes = new Map(game.effects.filter(e => e[10]).map(e => [e[10],e[9]]));
+  const effects = game.effects.filter(e => visible(e[5],e[6],Math.max(125,e[8]*scale))
+    && (e[8] || e[10] === me[0] || e[11] === me[0] || e[1] !== 'spell'));
+  const tower = world && game.units.find(u => u[2]!==me[2] && (u[1]==='core'||u[1]==='tower') &&
+    Math.hypot(u[3]-me[3],u[4]-me[4]) < (u[1]==='core'?world.coreRange:world.towerRange)+85);
+  const towerR = (tower?.[1]==='core'?world?.coreRange:world?.towerRange) ?? 0;
+  return <View style={StyleSheet.absoluteFill} testID="starfall-field">
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Image source={terrain} blurRadius={14} style={{ position:'absolute',width,height,opacity:.4 }}/>
+      <Animated.View style={{width:size,height:size,transform}}>
+        <Image source={terrain} style={{width:size,height:size}}/>
+        <View style={[StyleSheet.absoluteFill,{backgroundColor:c.veil}]}/>
+        {world?.rocks.map(([x,y,r],i) => visible(x,y,r*scale) && <View key={i} style={{position:'absolute',left:(x-r)*scale,top:(y-r)*scale,
+          width:2*r*scale,height:2*r*scale,borderRadius:r*scale,borderWidth:1,borderColor:c.halo,backgroundColor:c.veil}}/>)}
+        {world?.bases.map(([x,y],i) => visible(x,y,world.fountain*scale) && <View key={'b'+i} style={{
+          position:'absolute',left:(x-world.fountain)*scale,top:(y-world.fountain)*scale,width:2*world.fountain*scale,
+          height:2*world.fountain*scale,borderRadius:world.fountain*scale,borderColor:faction(i),borderWidth:2,opacity:.59}}/>)}
+        {tower && <View style={{position:'absolute',left:(tower[3]-towerR)*scale,top:(tower[4]-towerR)*scale,width:2*towerR*scale,
+          height:2*towerR*scale,borderRadius:towerR*scale,borderWidth:2,borderColor:c.teams[1],
+          backgroundColor:Math.hypot(tower[3]-me[3],tower[4]-me[4]) <= towerR ? c.warning : c.veil}}/>}
+        {!!me[5] && <View style={{position:'absolute',width:reach*2,height:reach*2,borderRadius:reach,
+          borderColor:tint,opacity:aim ? 1 : .52,borderWidth:aim ? 2 : 1,left:px-reach,top:py-reach}}/>}
+        {game.warnings?.map(q => visible(q.x,q.y,q.r*scale) && <Telegraph key={q.id} cue={q} scale={scale}
+          ownTeam={me[2]} frame={game.frame} motion={motion}/>)}
+        {units.map(u => <Actor key={u[0]} unit={u} own={u===me} scale={scale} motion={motion} strike={strikes.get(u[0])??0}
+          targeted={state.lock===u[0]} recalling={u===me && !!state.recall}
+          enhanced={u===me ? !!(state.boost || state.wild || state.rush) : u[1]==='minion' && !!game.bonus?.[u[2]]}
+          name={u===me ? '我' : names.get(u[0])?.slice(0,5)}/>)}
+        {effects.map((fx,i) => <CombatEffect key={fx[9] ?? fx[0]+'-'+i} fx={fx} scale={scale} motion={motion} frame={game.frame}/>)}
+      </Animated.View>
+    </View>
+    <Pressable style={StyleSheet.absoluteFill} disabled={!world || !me[5]} accessibilityLabel="点选锁定目标"
+      onPress={e => {
+        // RN Web Pressable dispatches a browser click on release.
+        const click = e.nativeEvent as unknown as MouseEvent;
+        const locationX = e.nativeEvent.locationX ?? click.offsetX;
+        const locationY = e.nativeEvent.locationY ?? click.offsetY;
+        let key: string|null = null, best = 1;
+        for (const u of units) {
+          if (u[2]===me[2] || u[10]) continue;
+          const diameter = actorSize(u,scale);
+          const d = Math.hypot(u[3]*scale-ox-locationX,u[4]*scale-oy-locationY-diameter*.31)/Math.max(30,diameter*.57);
+          if (d<best) { key=u[0]; best=d; }
+        }
+        if (key || state.lock) lock(state.lock===key ? null : key);
+      }}/>
+    {cast && <View pointerEvents="none" testID="starfall-aim" style={StyleSheet.absoluteFill}>
+      <Svg width={width} height={height}>
+        <Line x1={px-ox} y1={py-oy} x2={tx-ox} y2={ty-oy} stroke={tint} strokeWidth={3} strokeDasharray="8 4"/>
+        <Circle cx={tx-ox} cy={ty-oy} r={Math.max(22,cast.radius*scale)} stroke={tint} strokeWidth={2} fill={tint} fillOpacity={.19}/>
+        <Circle cx={tx-ox} cy={ty-oy} r={7} fill={c.pearl}/>
+      </Svg>
+    </View>}
+    <Radar game={game} me={me} size={mini} camera={[ox/scale,oy/scale,width/scale,height/scale]} peek={setPeek}/>
+    {peek && <Text testID="starfall-peek" style={s.peek} pointerEvents="none">松开回到英雄</Text>}
+  </View>;
+}
 const s = StyleSheet.create({
-  shadow: { position: 'absolute', left: '8%', bottom: '1%', width: '84%', height: '32%', borderRadius: 100, backgroundColor: c.shadow },
-  name: { backgroundColor: c.glass, fontSize: 11, fontWeight: 'bold', paddingHorizontal: 3, borderRadius: 4 },
-  mini: { position: 'absolute', left: 8, top: 8, borderWidth: 2, borderColor: c.brass, backgroundColor: c.ink, borderRadius: 8, overflow: 'hidden' },
+  shadow:{position:'absolute',left:'8%',bottom:'1%',width:'84%',height:'32%',borderRadius:100,backgroundColor:c.shadow},
+  nameRow:{flexDirection:'row',alignItems:'center',backgroundColor:c.glass,borderRadius:5,marginBottom:1},
+  name:{fontSize:11,fontWeight:'bold',paddingHorizontal:3},
+  rank:{fontSize:10,fontWeight:'900',paddingHorizontal:3,borderRadius:4,color:c.ink},
+  focus:{position:'absolute',left:'-12%',top:'-6%',width:'124%',height:'124%',borderWidth:2,borderRadius:110},
+  aura:{position:'absolute',left:'-9%',top:'63%',width:'118%',height:'41%',borderWidth:1,borderRadius:100,backgroundColor:c.halo},
+  mini:{position:'absolute',left:8,top:8,borderWidth:2,borderColor:c.brass,backgroundColor:c.ink,borderRadius:11,overflow:'hidden',
+    ...(Platform.OS==='web'?{touchAction:'none'}:{})},
+  peek:{position:'absolute',alignSelf:'center',bottom:44,backgroundColor:c.panel,padding:6,color:c.pearl,borderRadius:12},
 });
 
 // Each skill has a distinct silhouette, even when the colour is hard to see.
