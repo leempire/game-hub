@@ -18,7 +18,7 @@ def client(ws_client, monkeypatch, tmp_path):
     monkeypatch.setattr(database, "_db_path", str(tmp_path / "daily.db"))
     database.init_db(database._db_path)
     monkeypatch.setattr(security, "_jwt_secret", "daily-test-secret-that-is-at-least-32-bytes")
-    for name in ("_rooms", "_dc_tasks", "_bot_tasks", "_fish_tasks"):
+    for name in ("_rooms", "_dc_tasks", "_bot_tasks", "_arena_tasks"):
         monkeypatch.setattr(rm, name, {})
     monkeypatch.setattr(rm, "_game_end_callback", database.save_game_record)
     monkeypatch.setattr(rm, "_game_end_listeners", [])

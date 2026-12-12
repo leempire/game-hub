@@ -572,3 +572,10 @@ export const fishColors = {
   coral: '#ff9a83', amber: '#ffce82', peer: '#c5adff',
   currentTint: '#8065c31c', schoolTint: '#18ba951a', harmTint: '#ff593f29',
 };
+
+export const starfallColors = {
+  ink: '#07192e', panel: 'rgba(7,22,43,0.91)', glass: 'rgba(12,37,63,0.74)',
+  gold: '#ffda89', brass: '#bd9554', pearl: '#fff9ea', steel: '#a2c2dc',
+  teams: ['#4bcaff', '#ff6269'], mint: '#79ffbc', shadow: 'rgba(0,8,20,0.58)',
+  veil: 'rgba(7,23,40,0.12)', violet: '#d6aaff', halo: 'rgba(248,217,140,0.22)',
+};

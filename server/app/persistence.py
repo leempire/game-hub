@@ -47,6 +47,10 @@ def save_room(room: dict):
     """整房写盘（INSERT OR REPLACE）。未启用时 no-op。"""
     if not _enabled:
         return
+    if room.get("game") == "starfall" and room.get("game_state"):
+        gs = room["game_state"]
+        players = {uid: dict(p, dx=0, dy=0, moving_until=0) for uid, p in gs["players"].items()}
+        room = dict(room, game_state=dict(gs, players=players))
     data = dumps_state(room)
     conn = database.get_conn()
     try:

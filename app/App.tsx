@@ -43,6 +43,7 @@ const LINKING = {
       GoldMiner: 'gold-miner/:code',
       Stasis: 'stasis/:code',
       Abyss: 'abyss/:code',
+      Starfall: 'starfall/:code',
       Fish: 'fish/:code',
       History: 'history',
       Competition: 'competition',

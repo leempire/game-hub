@@ -1,4 +1,5 @@
 import { abyssResults } from '../abyss';
+import { StarfallStandings } from '../StarfallLobby';
 import AbyssResult from '../AbyssResult';
 import UndercoverSummary from '../UndercoverSummary';
 import TurtleSoupSummary from '../TurtleSoupSummary';
@@ -20,7 +21,7 @@ import RecordShareActions from '../RecordShareActions';
 import { useAuth } from '../auth';
 import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot } from '../api';
 import { replayStepCount, snapshotAtStep } from '../replay';
-import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon } from '../icons';
+import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
 import LuzhanqiBoardView from './LuzhanqiBoardView';
 import { LzqView } from '../luzhanqi';
@@ -113,6 +114,7 @@ export default function HistoryScreen() {
     if (game === 'guandan') return <GuandanIcon size={36} />;
     if (game === 'concentration') return <ConcentrationIcon size={36} />;
     if (game === 'fruit_bell') return <FruitBellIcon size={36} />;
+    if (game === 'starfall') return <StarfallIcon size={36} />;
     if (game === 'gold_miner') return <GoldMinerIcon size={36} />;
     if (game === 'abyss') return <AbyssIcon size={36} />;
     if (game === 'uttt') return <UltimateTicTacToeIcon size={36} />;
@@ -198,7 +200,7 @@ export default function HistoryScreen() {
                   </View>
                 )}
                 <BoardSnapshot rec={rec} viewerId={user?.id} />
-                {rec.game !== 'gold_miner' && <RecordShareActions token={token} recordId={rec.id}
+                {rec.game !== 'gold_miner' && rec.game !== 'starfall' && <RecordShareActions token={token} recordId={rec.id}
                   resultOnly={rec.game === 'undercover' || rec.game === 'concentration' || rec.game === 'fruit_bell' ? rec.game : undefined} />}
               </View>
             )}
@@ -254,6 +256,7 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     </View>;
   }
 
+  if (view.game === 'starfall' && view.roster) return <StarfallStandings data={view} />;
   if (view.game === 'fish') {
     return <View>
       {view.ranking.map((row: import('../fish').FishRank) => <Text key={row.id} style={{ color: colors.text, marginVertical: spacing.xs }}>

@@ -125,6 +125,8 @@ export function adminSetRole(token: string, userId: number, role: 'admin' | 'use
 // --- Room API ---
 
 export interface RoomPlayer {
+  team?: number;
+  hero?: number;
   id: number;
   username: string;
   nickname: string | null;
@@ -179,6 +181,7 @@ export interface RoomSetting {
 }
 
 export interface Room {
+  heroes?: import('./starfall').Hero[];
   code: string;
   name: string;
   game: string;
@@ -446,11 +449,11 @@ export type AbyssSnapshot = { game: 'abyss' } & import('./abyss').AbyssSummary;
 
 export type FishSnapshot = { game: 'fish'; ranking: import('./fish').FishRank[]; reason: string };
 
-export type GameSnapshot = FishSnapshot | FruitBellSnapshot | GoldMinerSnapshot | AbyssSnapshot | GomokuSnapshot | ReversiSnapshot | MinesweeperSnapshot | BattleshipSnapshot | DotsSnapshot | LudoSnapshot | Game2048Snapshot | XiangqiSnapshot | ConnectFourSnapshot | TetrisSnapshot | UnoSnapshot | LuzhanqiSnapshot | SpiderSnapshot | UtttSnapshot | import('./undercover').UndercoverSnapshot | (import('./doudizhu').DoudizhuSnapshot & { game: 'doudizhu' }) | (import('./guandan').GuandanSnapshot & { game: 'guandan' }) | import('./concentration').ConcentrationSnapshot | import('./turtleSoup').SoupSnapshot;
+export type GameSnapshot = import('./starfall').Summary | FishSnapshot | FruitBellSnapshot | GoldMinerSnapshot | AbyssSnapshot | GomokuSnapshot | ReversiSnapshot | MinesweeperSnapshot | BattleshipSnapshot | DotsSnapshot | LudoSnapshot | Game2048Snapshot | XiangqiSnapshot | ConnectFourSnapshot | TetrisSnapshot | UnoSnapshot | LuzhanqiSnapshot | SpiderSnapshot | UtttSnapshot | import('./undercover').UndercoverSnapshot | (import('./doudizhu').DoudizhuSnapshot & { game: 'doudizhu' }) | (import('./guandan').GuandanSnapshot & { game: 'guandan' }) | import('./concentration').ConcentrationSnapshot | import('./turtleSoup').SoupSnapshot;
 
 export interface GameRecord {
   id: number;
-  game: 'gomoku' | 'reversi' | 'minesweeper' | 'battleship' | 'dots' | 'ludo' | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'luzhanqi' | 'stasis' | 'uttt' | 'abyss' | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner';
+  game: 'gomoku' | 'reversi' | 'minesweeper' | 'battleship' | 'dots' | 'ludo' | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'luzhanqi' | 'stasis' | 'uttt' | 'abyss' | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall';
   room_code: string;
   players: HistoryPlayer[];
   results: HistoryResult[];
