@@ -26,7 +26,7 @@ def _game_capabilities(capability: str = Header("", alias="X-GameHub-Game-Capabi
 
 def game_update_required(game: str, capability: str) -> str | None:
     message = GAME_UPDATE_MESSAGES.get(game)
-    required = {"gold_miner": "gold_miner_shared", "undercover": "undercover_whiteboard"}.get(game, game)
+    required = {"starfall": "starfall_world", "gold_miner": "gold_miner_shared", "undercover": "undercover_whiteboard"}.get(game, game)
     if message and required not in {value.strip() for value in capability.split(",")}:
         return message
     return None

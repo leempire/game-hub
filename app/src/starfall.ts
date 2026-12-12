@@ -11,19 +11,34 @@ export const equipment = [
   require('../assets/starfall/14.png'), require('../assets/starfall/15.png'),
   require('../assets/starfall/16.png'), require('../assets/starfall/17.png'),
 ];
+export const guardian = require('../assets/starfall/river.png');
 export const terrain = require('../assets/starfall/map.png');
-export type Hero = { name: string; role: string; skills: string[]; text: string; hp: number; power: number; reach: number };
+export type Cast = { mode: 'point'|'unit'|'self'|'dash'|'shield'|'heal'|'speed'; reach: number; radius: number; delay: number; cd: number };
+export type Hero = { name: string; role: string; skills: string[]; text: string; hp: number; power: number;
+  reach: number; casts?: Cast[]; build?: number[] };
 export type Summary = {
   game: 'starfall'; winner: number | null; kills: number[]; reason: string;
-  roster: { id: number; name: string; hero: string; team: number; kills: number; deaths: number; departed: boolean }[];
+  roster: { id: number; name: string; hero: string; team: number; kills: number; deaths: number;
+    assists?: number; level?: number; departed: boolean }[];
 };
-export type Unit = [key: string, kind: 'hero'|'minion'|'tower'|'core'|'camp', team: number, x: number, y: number,
-  hp: number, maximum: number, hero: number, shield: number, stunned: boolean, locked: boolean];
+export type Unit = [key: string, kind: 'hero'|'minion'|'tower'|'core'|'camp'|'boss', team: number, x: number, y: number,
+  hp: number, maximum: number, hero: number, shield: number, stunned: boolean, locked: boolean, rank: number];
+export type Effect = [start: number, kind: string, team: number, x: number, y: number, tx: number, ty: number,
+  value: number, radius: number, id: number, source: string, target: string | null];
+export type Point = [number, number];
+export type Aim = { skill: number; dx: number; dy: number; cancel: boolean };
+export type World = {
+  size: number; sight: Record<string,number>; bases: Point[]; lanes: Point[][]; rocks: [number,number,number][];
+  river: Point[]; camps: Point[]; towerRange: number; coreRange: number; fountain: number;
+};
+export type Warning = { id: number; start: number; end: number; x: number; y: number; r: number; team: number; hero: number };
 export type Battle = Summary & {
   frame: number; seconds: number; you: number; heroes: Hero[]; finished: boolean; notice: string;
-  shop: { name: string; text: string; cost: number }[];
+  shop: { name: string; text: string; cost: number; forge?: {cost: number; text: string} }[];
+  world?: World; slots?: number; warnings?: Warning[]; bonus?: number[]; boss?: number; pit?: number; siege?: boolean;
   units: Unit[];
   players: { id: number; gold: number; auto: boolean; cd: number[]; items: number[]; kills: number;
-    deaths: number; recall: number; respawn: number; boost: boolean; departed: boolean }[];
-  effects: [number, string, number, number, number, number, number, number, number][];
+    deaths: number; recall: number; respawn: number; boost: boolean; departed: boolean; level?: number;
+    xp?: number; assists?: number; wild?: number; rush?: boolean; lock?: string|null; power?: number; forged?: number[] }[];
+  effects: Effect[];
 };

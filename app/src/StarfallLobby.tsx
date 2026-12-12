@@ -36,7 +36,7 @@ export function StarfallLobby({ room, me, send }: {
     {me.is_host && room.players.length < room.max_players && <Pressable style={s.button} onPress={() => pick('fill')}>
       <Text style={s.gold}>一键补齐人机</Text>
     </Pressable>}
-    <Text style={{ color: c.steel, fontSize: 12 }}>阵营已满时，点下方玩家右侧的换座按钮。</Text>
+    <Text style={{ color: c.steel, fontSize: 12 }}>满队可点玩家右侧换座。跟兵推外塔、内塔，再攻核心。</Text>
   </View>;
 }
 
@@ -45,7 +45,7 @@ export function StarfallStandings({ data }: { data: Summary }) {
     <Text style={{ color: colors.text, fontWeight: 'bold' }}>{team} · 击败 {data.kills[i]} {data.winner === i ? '· 胜利' : ''}</Text>
     {data.roster.filter(p => p.team === i).map(p => <View key={p.id} style={s.row}>
       <Text numberOfLines={1} style={{ color: colors.text, flex: 1 }}>{p.name}</Text>
-      <Text style={{ color: colors.textSecondary }}>{p.hero}　{p.kills} / {p.deaths}{p.departed && ' · 退出'}</Text>
+      <Text style={{ color: colors.textSecondary }}>{p.level ? 'Lv.'+p.level+' ' : ''}{p.hero}　{p.kills} / {p.deaths}{p.assists!=null ? ' / '+p.assists : ''}{p.departed && ' · 退出'}</Text>
     </View>)}
   </View>)}</View>;
 }

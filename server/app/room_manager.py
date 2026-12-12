@@ -374,6 +374,8 @@ def restore_rooms() -> int:
             persistence.delete_room(code)
             continue
         room.pop("rematch_votes", None)  # 旧数据兼容：rematch 已删除
+        if room["game"] == "starfall":
+            starfall.restore(room.get("game_state"))
         if room["game"] == "starfall" and (room.get("game_state") or {}).get("finished"):
             _notify_game_end(room)
             if not _has_human_player(room):
