@@ -18,7 +18,17 @@ export type Field = {
   crop: number;
   start: number;
 };
+export type Research = {
+  tracks: { name: string; icon: string; nodes: [string, string][] }[];
+  costs: number[];
+  awards: number[];
+  priority: number;
+  duration: number;
+  festival: number;
+};
+export type Order = { batch: number; crop: number; goal: number; current: number; until: number };
 export type Farm = Region & {
+  research?: Research;
   fields: Field[];
   cell: number;
   size: number;
@@ -40,6 +50,8 @@ export type Totals = {
   rare: number;
   levels: number[];
   departed: boolean;
+  tech?: number[];
+  fulfilled?: number;
 };
 export type Driver = Totals & {
   x: number;
@@ -55,10 +67,16 @@ export type Driver = Totals & {
   max_speed: number;
   rate: number;
   helper: number;
+  output?: number;
+  papers?: number;
+  cooldown?: number;
+  overtime?: number;
+  fertile?: number;
 };
-export type Season = { mode: string; stock: number; mills: number; reason: string };
+export type Season = { deliveries?: number; mode: string; stock: number; mills: number; reason: string };
 export type Summary = Season & { game: 'harvest'; goal: number; seconds: number; players: Totals[] };
 export type Match = Season & {
+  order?: Order;
   frame: number;
   seed: number;
   bonus: number;
@@ -74,8 +92,8 @@ export type Position = { x: number; z: number; yaw: number; speed: number; meter
 export type Truck = Position & { driver: Driver };
 export type FarmFrame = Frame & { trucks: Truck[]; uid: number; mills: number; millAngle: number[] };
 export type Options = { quality: Quality; sound: boolean; counter: boolean };
-export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | null;
-export type Action = 'sync' | 'buy' | 'home' | 'wind';
+export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | null;
+export type Action = 'sync' | 'buy' | 'home' | 'wind' | 'research';
 export type Request =
   | { type: 'harvest_drive'; seed: number; dx: number; dz: number; seq: number }
   | { type: 'harvest_action'; seed: number; op: Action; index?: number; level?: number };

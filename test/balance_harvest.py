@@ -36,6 +36,16 @@ def simulate(world, n, mode="standard", style="balanced", seed=123):
     stalls = dict.fromkeys(online, 0)
     peaks, first, durations = [], [], []
     last = 0
+    first_paper = -1
+    first_order = -1
+    priorities = {
+        "wind": [0, 0, 0, 0, 1, 2, 2, 1],
+        "seed": [1, 1, 1, 1, 0, 0, 0, 0],
+        "mill": [2, 2, 2, 2, 0, 1, 0, 0],
+        "balanced": [0, 1, 2, 0, 1, 0, 0, 1],
+        "active": [0, 1, 0, 0, 0, 1, 1, 1],
+        "calm": [1, 2, 1, 1, 1, 2, 2, 2],
+    }
     for frame in range(g.HZ * 60 * 24):
         if frame % 4 == 0:
             for uid, p in gs["players"].items():
@@ -63,6 +73,16 @@ def simulate(world, n, mode="standard", style="balanced", seed=123):
                 if style != "calm" and p["ready"] <= frame:
                     g.activate(gs, uid)
                 if frame % g.HZ == 0:
+                    if gs["order"]["batch"] and first_order < 0:
+                        first_order = round(frame / g.HZ, 1)
+                    if style in priorities:
+                        used = sum(p["tech"])
+                        if used < g._papers(gs):
+                            if first_paper < 0:
+                                first_paper = round(frame / g.HZ, 1)
+                            tree = priorities[style][used]
+                            if p["coins"] >= g.RESEARCH["costs"][p["tech"][tree]]:
+                                g.research(gs, uid, tree, p["tech"][tree])
                     price, which = min(
                         (g.price(p, k) or math.inf, k)
                         for k in range(len(g.TRAITS))
@@ -84,6 +104,10 @@ def simulate(world, n, mode="standard", style="balanced", seed=123):
     assert gs["stock"] == sum(p["stock"] for p in gs["players"].values())
     return dict(
         players=n,
+        tech=gs["players"][1]["tech"],
+        orders=gs["order"]["batch"],
+        first_paper=first_paper,
+        first_order=first_order,
         mode=mode,
         style=style,
         seed=seed,
@@ -106,7 +130,7 @@ def main():
             for mode in g.MODES:
                 result = simulate(w, n, mode, seed=seed)
                 print(json.dumps(result), flush=True)
-        for style in ("active", "calm"):
+        for style in ("active", "calm", "wind", "seed", "mill", "vanilla"):
             print(json.dumps(simulate(w, 1, style=style, seed=seed)), flush=True)
 
 

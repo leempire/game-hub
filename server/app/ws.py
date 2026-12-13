@@ -3516,7 +3516,7 @@ def _stasis_send_all(code: str, message: dict, droppable: bool = False):
 
 
 def _harvest_action(room: dict, uid: int, data: dict):
-    """移动只更新瞬时输入，设备、回仓和蓄风立即确认。旧一季的操作永不跨局。"""
+    """移动只更新瞬时输入，设备、研究、回仓和蓄风立即确认。旧一季的操作永不跨局。"""
     gs = room["game_state"]
     if type(data.get("seed")) is not int or data["seed"] != gs["seed"]:
         raise ValueError("收获季已变化，请重新载入")
@@ -3528,6 +3528,8 @@ def _harvest_action(room: dict, uid: int, data: dict):
         harvest.activate(gs, uid)
     elif op == "buy":
         harvest.buy(gs, uid, data.get("index"), data.get("level"))
+    elif op == "research":
+        harvest.research(gs, uid, data.get("index"), data.get("level"))
     elif op == "home":
         harvest.home(gs, uid)
     elif op != "sync":

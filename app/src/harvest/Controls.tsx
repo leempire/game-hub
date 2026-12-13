@@ -111,7 +111,16 @@ function Top(props: Layout) {
       {state.options.counter && (
         <View
           pointerEvents="none"
-          style={[s.box, { position: 'absolute', top: 61, right: 10, width: 69, paddingVertical: 2 }]}
+          style={[
+            s.box,
+            {
+              position: 'absolute',
+              top: slim && m.order ? 122 : 61,
+              right: 10,
+              width: 69,
+              paddingVertical: 2,
+            },
+          ]}
         >
           <Label small id="harvest-fps" style={{ textAlign: 'center', color: c.mint }}>
             {state.fps} FPS
@@ -214,21 +223,59 @@ export function Controls(props: Layout) {
   const current = v.data.fields[field];
   const speed = Math.round(me.speed * 3.6);
   const info = notice || (!me.area ? '摇杆移动 · 右手转向' : '');
-  const top = small ? 126 : 69;
+  const top = site ? (small ? 171 : 117) : small ? 126 : 69;
+  const order = state.match.order,
+    papers = me.papers ?? 0;
+  const lab = !!v.data.research && !!order;
+  const festival = order ? Math.max(0, Math.ceil((order.until - state.match.frame) / v.rules.rate)) : 0;
+  const widthLab = small ? Math.min(164, width - 200) : compact ? 143 : 174;
   const bottomW = clamp(width - 352, 114, 223);
   return (
-    <WorldPads game={game} state={state} prefix="harvest" width={width} height={height}>
+    <WorldPads pointerOnly game={game} state={state} prefix="harvest" width={width} height={height}>
       <Top {...props} />
       <Actions {...props} />
+      {lab && order && (
+        <BattlePad
+          testID="harvest-lab"
+          accessibilityRole="button"
+          accessibilityLabel="订单与研究"
+          press={() => game.open('lab')}
+          style={[
+            s.box,
+            s.center,
+            {
+              position: 'absolute',
+              top: 67,
+              ...(small ? { right: 8 } : { left: 8 }),
+              width: widthLab,
+              height: small ? 52 : 46,
+              paddingHorizontal: 7,
+              borderColor: papers ? c.gold : c.border,
+            },
+          ]}
+        >
+          <View style={[s.row, { width: '100%', justifyContent: 'space-between', gap: 2 }]}>
+            <Label small style={papers ? s.gold : undefined} id="harvest-lab-count">
+              研究 {papers}
+            </Label>
+            <Label small style={{ color: festival ? c.mint : c.paper }} id="harvest-contract">
+              {festival ? '丰收 ' + festival + 's' : v.data.crops[order.crop].name}
+            </Label>
+          </View>
+          <View style={{ width: '100%', marginTop: 3 }}>
+            <Meter p={order.current / order.goal} />
+          </View>
+        </BattlePad>
+      )}
       <View
         pointerEvents="none"
         style={[
           s.center,
           {
             position: 'absolute',
-            top: small && compact ? 65 : top,
-            left: small && compact ? 184 : 8,
-            right: 8,
+            top,
+            left: small ? 8 : 190,
+            right: !small ? 122 : state.options.counter && !site ? 84 : 8,
           },
         ]}
       >
@@ -263,7 +310,7 @@ export function Controls(props: Layout) {
             s.box,
             {
               position: 'absolute',
-              left: 8,
+              left: small || !lab ? 8 : widthLab + 16,
               top: small ? 123 : 67,
               width: 156,
               height: 44,

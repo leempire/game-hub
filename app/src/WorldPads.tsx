@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform, StyleSheet, View, type ViewProps, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { BattlePad, PadContext } from './StarfallTouch';
@@ -15,6 +15,8 @@ type Controls = {
   width: number;
   height: number;
   prefix: string;
+  /** 只含 BattlePad 的控制层可禁用触控兼容点击。含 Pressable 时必须保留点击。 */
+  pointerOnly?: boolean;
   children: React.ReactNode;
 };
 function Stick({ state, game, width, height, prefix }: Controls) {
@@ -55,9 +57,21 @@ function Stick({ state, game, width, height, prefix }: Controls) {
 const fill = StyleSheet.absoluteFill;
 // Web 指针捕获或原生多触点只装一层，环视、摇杆和动作能独立抬起。
 export function WorldPads(props: Controls) {
-  const { game, width, height, prefix, children } = props;
+  const { game, width, height, prefix, children, pointerOnly } = props;
   const [layer] = useState(createBattlePads);
   useEffect(() => () => layer.clear(), [layer]);
+  const surface = useRef<View>(null);
+  // 控制层用 Pointer Events 多指操作。移动浏览器在抬手后还会向原坐标补发
+  // 鼠标点击，若此时新面板已打开，可能误触购买或带路。仅取消此层的兼容点击。
+  useLayoutEffect(() => {
+    if (!pointerOnly || Platform.OS !== 'web' || !surface.current) return;
+    const node = surface.current as unknown as HTMLElement;
+    const contact = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    node.addEventListener('touchstart', contact, { passive: false });
+    return () => node.removeEventListener('touchstart', contact);
+  }, [pointerOnly]);
   function native(kind: 'start' | 'move' | 'end' | 'cancel', e: GestureResponderEvent) {
     for (const { id, x, y } of changedContacts(e.nativeEvent)) {
       if (kind === 'start') {
@@ -82,7 +96,7 @@ export function WorldPads(props: Controls) {
         };
   return (
     <PadContext.Provider value={layer}>
-      <View style={[fill, Platform.OS === 'web' && padStyle]} testID={prefix + '-play'} {...events}>
+      <View ref={surface} style={[fill, Platform.OS === 'web' && padStyle]} testID={prefix + '-play'} {...events}>
         <BattlePad
           priority={0}
           drag={(pos) => game.look(pos, width, height)}
