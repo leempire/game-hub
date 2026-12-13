@@ -9,7 +9,7 @@ import { hareModel, preyRig } from './fauna';
 import { type Wolf, type Habitat, wind } from './sim';
 import { wolfModel, wolfRig } from './wolf';
 
-export type WildFrame = Frame & { wolf: Wolf; gaze: number; track: number; scent: boolean };
+export type WildFrame = Frame & { wolf: Wolf; shell?: number; gaze: number; track: number; scent: boolean };
 function nest(w: Habitat, x: number, z: number) {
   const m = new Sculpt();
   const r = seeded(201);

@@ -4,6 +4,8 @@ import { clamp, type Lens, type Shot, type Trip, type Valley } from './world';
 export type Quality = 'high' | 'low';
 export interface Frame {
   trip: Pick<Trip, 'x' | 'y' | 'z' | 'vy' | 'yaw' | 'meters' | 'tick'>;
+  // 潜水时眼睛与跟随机位都受湖床和水线约束。普通涉水仍维持水面视角。
+  submerged?: boolean;
   mount?: { anchor: number; lift: number; distance: number; shoulder: number; eyes: number };
   lens: Lens;
   photo: boolean;
@@ -32,7 +34,7 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
   if (shot) eye = [shot.x, shot.y, shot.z];
   else if (photo) eye = [p.x, p.y + (mount?.eyes ?? v.rules.eyes), p.z];
   else {
-    const anchor: V3 = [p.x, swimming ? 0.34 : p.y + (mount?.anchor ?? 1.245), p.z];
+    const anchor: V3 = [p.x, swimming && !frame.submerged ? 0.34 : p.y + (mount?.anchor ?? 1.245), p.z];
     const length = mount?.distance ?? (frame.title ? 6.82 : 5.05);
     const shoulder = mount?.shoulder ?? (frame.title ? -1.84 : 0.62);
     const offset: V3 = [
@@ -44,8 +46,15 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
     for (let i = 1; i <= 28; i++) {
       const target = add(anchor, scale(offset, i / 28));
       const [x, y, z] = target;
-      if (v.blocked(x, y, z, 0.24)) break;
-      target[1] = Math.max(0.26, v.ground(x, z) + 0.24, y);
+      if (frame.submerged) {
+        const bed = v.height(x, z) + 0.23;
+        if (bed > -0.16) break;
+        target[1] = clamp(y, bed, -0.16);
+        if (v.blocked(x, target[1], z, 0.2)) break;
+      } else {
+        if (v.blocked(x, y, z, 0.24)) break;
+        target[1] = Math.max(0.26, v.ground(x, z) + 0.24, y);
+      }
       eye = target;
     }
     if (Math.hypot(eye[0] - p.x, eye[2] - p.z) < 0.67) {
@@ -53,6 +62,7 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
       eye = [p.x, p.y + (mount?.eyes ?? v.rules.eyes), p.z];
     }
   }
+  if (frame.submerged) eye[1] = Math.min(-0.16, eye[1]);
   const half = Math.tan(fov * 0.5),
     cone = Math.atan(half * Math.hypot(aspect, 1));
   const projection = perspective(fov, aspect, 0.065, 3400);
@@ -72,8 +82,8 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
   return { main, mirror, hide };
 }
 
-export function lightCamera(eye: V3, dir: V3, sun: V3, quality: Quality) {
-  const size = quality === 'high' ? 43 : 31;
+export function lightCamera(eye: V3, dir: V3, sun: V3, quality: Quality, extent = 1) {
+  const size = extent * (quality === 'high' ? 43 : 31);
   const p = add(eye, scale(dir, size * 0.34));
   const origin: V3 = [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
   const camera = view(add(origin, scale(sun, 112)), origin);

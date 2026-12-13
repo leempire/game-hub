@@ -238,3 +238,71 @@ print(json.dumps(dict(world=w.data,cases=cases)))
   assert.equal(sample.cases[0].current.chapter, 2);
   assert.equal(sample.cases[0].current.kills[0], 1);
 });
+
+test('水獭预测跟随三维鱼群、冲刺、采贝、水底水面约束与耗尽气息后的强制上浮', () => {
+  const sample = JSON.parse(
+    execFileSync(
+      'python',
+      [
+        '-c',
+        `
+from pathlib import Path
+from app.game import wild_lake as g
+from app.game.wild_lake_world import Lake
+import random,copy,json
+w=Lake(Path('app/game/wild_lake_land.bin').read_bytes())
+rng=random.Random(527)
+cases=[]
+def add(s,cmd):
+ old=copy.deepcopy(s)
+ g.advance(w,s,cmd)
+ cases.append(dict(old=old,current=copy.deepcopy(s),cmd=cmd))
+s=g.start(w)
+add(s, [[17,0,-100,4],[36,0,-100,1]])
+for i in range(4):
+ add(s,[[200,0,0,0]])
+for i in range(33):
+ s=g.start(w)
+ s['found']=list(range(6))
+ g.travel(w,s,i%6)
+ s.update(tick=rng.randint(0,1900),talents=[rng.randint(0,3) for _ in range(4)])
+ add(s,[[rng.randint(1,15),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(8)] for _ in range(22)])
+print(json.dumps(dict(world=w.data,cases=cases)))
+`,
+      ],
+      { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 8_000_000 },
+    ),
+  );
+  const bay = new Habitat(sample.world);
+  const { channel } = load('wild/channel');
+  const { rules, water, places } = sample.world;
+  const goals = [...places, ...water.shells.map(([x, z]) => ({ x, z }))];
+  for (const from of places)
+    for (const to of goals) {
+      if (from === to) continue;
+      let a = from;
+      const bends = channel(bay, from, to);
+      for (const b of [...bends, to]) {
+        const n = Math.ceil(Math.hypot(a.x - b.x, a.z - b.z));
+        for (let i = 0; i <= n; i++) {
+          const t = n ? i / n : 1;
+          const x = a.x + (b.x - a.x) * t,
+            z = a.z + (b.z - a.z) * t;
+          assert.ok(
+            bay.height(x, z) + water.floor <= water.surface &&
+              !bay.blocked(x, water.surface, z, rules.radius),
+            JSON.stringify({ from, to, bends, x, z }),
+          );
+        }
+        a = b;
+      }
+    }
+  for (const [i, c] of sample.cases.entries()) {
+    const backup = JSON.stringify(c.old);
+    compare(replay(bay, c.old, c.cmd), c.current, 'diving ' + i);
+    assert.equal(JSON.stringify(c.old), backup);
+  }
+  assert.equal(sample.cases[0].current.chapter, 2);
+  assert.deepEqual(sample.cases[0].current.water.shells, [0]);
+  assert.equal(sample.cases[4].current.water.oxygen, 100);
+});

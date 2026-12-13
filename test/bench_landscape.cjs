@@ -34,7 +34,8 @@ function run(factories) {
     const { createScene, ids } = require('ridge/scene');
     const { Device } = require('cape/gl');
     const eagle = game === 'eagle';
-    const wild = game === 'wild' || eagle;
+    const otter = game === 'otter' || game === 'dive';
+    const wild = game === 'wild' || eagle || otter;
     const farm = game === 'harvest';
     const Terrain = farm
       ? require('harvest/farm').Farmland
@@ -42,13 +43,15 @@ function run(factories) {
         ? require('wild/sim').Habitat
         : require('ridge/world').Valley;
     const v = new Terrain(world);
-    const art = eagle
-      ? require('wild/highlands').skyArt
-      : farm
-        ? require('harvest/art').landscape(v)
-        : wild
-          ? require('wild/art').wildArt
-          : undefined;
+    const art = otter
+      ? require('wild/lake').lakeArt
+      : eagle
+        ? require('wild/highlands').skyArt
+        : farm
+          ? require('harvest/art').landscape(v)
+          : wild
+            ? require('wild/art').wildArt
+            : undefined;
     if (farm) v.receive(state);
     const canvas = document.querySelector('canvas');
     const gl = canvas.getContext('webgl2', {
@@ -75,9 +78,14 @@ function run(factories) {
       const invoke = gl[method].bind(gl);
       gl[method] = (...args) => {
         calls++;
-        triangles +=
-          ((method === 'drawElements' ? args[1] : args[2]) / 3) *
-          (method === 'drawArraysInstanced' ? args[3] : 1);
+        const vertices = method === 'drawElements' ? args[1] : args[2];
+        const faces =
+          args[0] === gl.TRIANGLE_STRIP
+            ? Math.max(0, vertices - 2)
+            : args[0] === gl.TRIANGLES
+              ? vertices / 3
+              : 0;
+        triangles += faces * (method === 'drawArraysInstanced' ? args[3] : 1);
         return invoke(...args);
       };
     }
@@ -100,6 +108,22 @@ function run(factories) {
           scent: true,
           mount: { distance: 3.86, lift: 0.66, shoulder: 0.34, anchor: 0.75, eyes: 0.95 },
         });
+      if (otter) {
+        frame.mount = {
+          distance: 2.78,
+          lift: game === 'dive' ? 0.374 : 0.052,
+          shoulder: 0.117,
+          anchor: 0.092,
+          eyes: 0.415,
+        };
+        frame.submerged = game === 'dive';
+        if (frame.submerged) {
+          p.y = -2.75;
+          p.z -= 13.2;
+        }
+        p.meters = i * 0.18;
+        lens.pitch = frame.submerged ? -0.16 : -0.31;
+      }
       if (eagle) {
         Object.assign(p, {
           x: -127,
@@ -156,6 +180,7 @@ for (const id of [
   'harvest/farm',
   'wild/art',
   'wild/highlands',
+  'wild/lake',
   'wild/sim',
   'ridge/scene',
   'ridge/world',

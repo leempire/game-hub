@@ -10,6 +10,7 @@ import { wildColors as c } from '../theme';
 import { Hunt, defaults, type Options } from '../wild/hunt';
 import { Habitat, type Save, type WildRegion, type Command } from '../wild/sim';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { lakeArt } from '../wild/lake';
 import { skyArt } from '../wild/highlands';
 import { wildArt } from '../wild/art';
 import { soundscape } from '../wild/sound';
@@ -69,7 +70,7 @@ function Roam({ game, exit, reload, change }: RoamProps) {
         return (
           <>
             {!state.ready ? (
-              <Loading sky={!!state.wolf.air} percent={state.percent} />
+              <Loading water={!!state.wolf.water} sky={!!state.wolf.air} percent={state.percent} />
             ) : !state.active ? (
               <Trailhead {...props} />
             ) : (
@@ -83,12 +84,14 @@ function Roam({ game, exit, reload, change }: RoamProps) {
   );
 }
 
-function journey(sky: boolean): SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> {
+function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> {
+  const sky = animal === 'eagle',
+    water = animal === 'otter';
   return {
-    prefs: sky ? 'wild.eagle.options.v1' : 'wild.options.v1',
-    path: sky ? '/api/wild/eagle' : '/api/wild',
+    prefs: water ? 'wild.otter.options.v1' : sky ? 'wild.eagle.options.v1' : 'wild.options.v1',
+    path: water ? '/api/wild/otter' : sky ? '/api/wild/eagle' : '/api/wild',
     create({ world, ...save }, raw, send, remember) {
-      const audio = soundscape(sky);
+      const audio = soundscape(sky, water);
       const game = new Hunt(
         new Habitat(world),
         save,
@@ -96,7 +99,7 @@ function journey(sky: boolean): SessionAdapter<Save & { world: WildRegion }, Com
         send,
         audio,
         remember,
-        sky ? skyArt : wildArt,
+        water ? lakeArt : sky ? skyArt : wildArt,
       );
       return {
         game,
@@ -108,7 +111,7 @@ function journey(sky: boolean): SessionAdapter<Save & { world: WildRegion }, Com
     },
   };
 }
-const adventures = { wolf: journey(false), eagle: journey(true) };
+const adventures = { wolf: journey('wolf'), eagle: journey('eagle'), otter: journey('otter') };
 const lastAnimal = 'wild.animal.v1';
 
 export default function WildScreenWrapper() {
@@ -118,7 +121,7 @@ export default function WildScreenWrapper() {
     void AsyncStorage.getItem(lastAnimal)
       .catch(() => null)
       .then((a) => {
-        if (mounted) setAnimal(a === 'eagle' ? 'eagle' : 'wolf');
+        if (mounted) setAnimal(a === 'otter' || a === 'eagle' ? a : 'wolf');
       });
     return () => {
       mounted = false;
@@ -177,10 +180,10 @@ function WildSession({ animal, change }: { animal: Animal; change: ChangeAnimal 
             <Key label="返回游戏库" press={exit} />
             <Key main label="重新连接" press={reload} />
           </View>
-          <SwitchAnimal sky={animal === 'eagle'} change={change} />
+          <SwitchAnimal animal={animal} change={change} small />
         </View>
       ) : (
-        <Loading sky={animal === 'eagle'} />
+        <Loading water={animal === 'otter'} sky={animal === 'eagle'} />
       )}
     </View>
   );

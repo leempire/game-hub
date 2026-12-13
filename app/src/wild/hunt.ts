@@ -1,6 +1,8 @@
 import { angle, clamp, meters, type Order } from '../ridge/world';
 import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
+import { channel } from './channel';
+import { fishDistance, swimTarget } from './swim';
 import { diveTarget } from './air';
 import type { WildFrame } from './art';
 import {
@@ -66,6 +68,8 @@ export interface Snapshot {
   filter: number;
   mark: number;
   thermal: number;
+  shell: number;
+  route: { x: number; z: number }[];
   mode: number;
   stick: [number, number];
   notice: string;
@@ -81,9 +85,9 @@ export function closest(w: Habitat, s: Wolf, filter = -1, prefer = -1) {
   for (let i = 0; i < s.beasts.length; i++) {
     const a = s.beasts[i];
     if (a.down || (filter >= 0 && w.data.spawns[i][0] !== filter)) continue;
-    const range = meters(a, s);
+    const range = s.water ? fishDistance(s, a) : meters(a, s);
     // 掠过正上方后，下一次标记应优先落在前方视野，避免引导玩家反复掉头。
-    const ahead = s.air ? Math.cos(s.yaw - Math.atan2(a.x - s.x, s.z - a.z)) : 1;
+    const ahead = s.air || s.water ? Math.cos(s.yaw - Math.atan2(a.x - s.x, s.z - a.z)) : 1;
     const d = range * (i === prefer ? 0.73 : 1) * (ahead < 0.3 ? 2.3 - 2.5 * ahead : 1);
     if (d < dist) {
       best = i;
@@ -99,11 +103,37 @@ export function track(w: Habitat, s: Wolf, i: number): Signal | null {
     h = w.data.hunt,
     r = w.rules,
     prey = w.data.species[kind];
-  const distance = meters(a, s);
+  const distance = s.water ? fishDistance(s, a) : meters(a, s);
   const heading = Math.atan2(a.x - s.x, s.z - a.z);
   const dazed = a.daze > s.tick,
     flee = a.flight > s.tick;
   const air = w.data.air;
+  if (s.water && w.data.water) {
+    const f = w.data.water;
+    const dy = s.y - a.y!;
+    const leap = distance <= f.cast && Math.abs(dy) <= f.drop && swimTarget(w, s, heading) === i;
+    const status = s.leap
+      ? '突进中'
+      : leap
+        ? '可以突进'
+        : dy > f.drop
+          ? '下潜 ' + Math.ceil(dy) + ' m'
+          : dy < -f.drop
+            ? '上浮 ' + Math.ceil(-dy) + ' m'
+            : flee
+              ? '正在逃逸'
+              : '继续接近';
+    return {
+      index: i,
+      kind,
+      distance,
+      heading,
+      status,
+      reach: f.cast,
+      leap,
+      close: distance < w.rules.reach,
+    };
+  }
   if (air && s.air) {
     const deltaY = s.y - w.ground(a.x, a.z);
     const leap = diveTarget(w, s, heading) === i;
@@ -190,6 +220,9 @@ export class Hunt {
   private track = -1;
   private mark = -1;
   private thermal = -1;
+  private shell = -1;
+  private route: { x: number; z: number }[] = [];
+  private shellDelay = 0;
   private cooldown = 0;
   private edgeHint = 0;
   private launched = 0;
@@ -224,6 +257,7 @@ export class Hunt {
   ) {
     this.s = clone(saved.state);
     this.heading = this.yaw = this.s.yaw;
+    if (this.s.water) this.pitch = this.s.y < -0.43 ? -0.14 : -0.31;
     if (this.s.air) this.pitch = this.s.air.flying ? -0.35 : -0.545;
     this.track = closest(v, this.s);
     this.publish();
@@ -253,7 +287,7 @@ export class Hunt {
       s.energy >= this.v.data.hunt.cost &&
       !s.leap &&
       s.ready <= s.tick + 1 &&
-      s.y > -this.v.rules.depth + 0.001
+      (s.water ? !s.water.gasping : s.y > -this.v.rules.depth + 0.001)
     );
   }
   private publish() {
@@ -268,6 +302,7 @@ export class Hunt {
       revision: this.saved.revision,
       wolf: {
         ...this.s,
+        ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
         kills: this.s.kills.slice(),
         found: this.s.found.slice(),
@@ -282,6 +317,8 @@ export class Hunt {
       filter: this.filter,
       mark: this.mark,
       thermal: this.thermal,
+      shell: this.shell,
+      route: this.route.slice(),
       mode: this.mode,
       stick: this.stick,
       busy,
@@ -330,9 +367,17 @@ export class Hunt {
     if (!this.ready) return;
     this.active = true;
     this.sound();
-    if (this.s.air && this.v.data.hunt.story[this.s.chapter]?.field === 'soar') this.findThermal();
+    if (this.s.water && this.v.data.hunt.story[this.s.chapter]?.field === 'shells') this.toShell();
+    else if (this.s.air && this.v.data.hunt.story[this.s.chapter]?.field === 'soar') this.findThermal();
     else if (!this.s.leaps)
-      this.hint(this.s.air ? '瞄准坡下草兔 · 点俯冲出巢' : '沿金色足迹靠近 · 亮起时扑跃', 5.5);
+      this.hint(
+        this.s.water
+          ? '前面有银鲫 · 亮起时点突进'
+          : this.s.air
+            ? '瞄准坡下草兔 · 点俯冲出巢'
+            : '沿金色足迹靠近 · 亮起时扑跃',
+        5.5,
+      );
     this.publish();
   }
   open(panel: Exclude<Panel, null>) {
@@ -363,13 +408,18 @@ export class Hunt {
     this.options = { ...this.options, [key]: value };
     this.remember(this.options);
     if (key === 'quality') this.ready = false;
-    if (key === 'first') this.pitch = this.s.air ? -0.36 : value ? -0.046 : -0.13;
+    if (key === 'first')
+      this.pitch = this.s.water ? (value ? -0.105 : -0.21) : this.s.air ? -0.36 : value ? -0.046 : -0.13;
     this.sound();
     this.publish();
   }
   stance(n: number) {
     if (!this.blocked()) {
       this.mode = this.mode === n ? 0 : n;
+      if (this.s.water) this.shellDelay = this.clock + 2;
+      if (this.s.water && this.mode) {
+        this.pitch = this.mode === 1 ? -0.31 : 0.07;
+      }
       this.publish();
     }
   }
@@ -377,11 +427,12 @@ export class Hunt {
     if (this.blocked()) return;
     this.sniff = !this.sniff;
     if (this.sniff) this.lock();
-    else this.hint(this.s.air ? '已收起鹰眼' : '已收起气味线索', 1.5);
+    else this.hint(this.s.water ? '已收起触须感知' : this.s.air ? '已收起鹰眼' : '已收起气味线索', 1.5);
     this.publish();
   }
   private lock() {
-    this.thermal = this.mark = -1;
+    this.thermal = this.mark = this.shell = -1;
+    this.route = [];
     this.track = closest(this.v, this.s, this.filter);
     const signal = track(this.v, this.s, this.track);
     if (signal) {
@@ -429,12 +480,51 @@ export class Hunt {
     this.hint('对准风线向前飞 · 松开压翼');
     this.publish();
   }
+  private toShell() {
+    const points = this.v.data.water?.shells,
+      p = this.s;
+    if (!points || !p.water) return;
+    let best = -1,
+      d = Infinity;
+    points.forEach(([x, z], i) => {
+      const q = Math.hypot(p.x - x, p.z - z);
+      if (q < d && !p.water!.shells.includes(i)) {
+        best = i;
+        d = q;
+      }
+    });
+    if (best < 0) return;
+    this.mark = -1;
+    this.shell = best;
+    this.sniff = false;
+    this.mode = 0;
+    this.shellDelay = 0;
+    const [x, z] = points[best];
+    this.route = channel(this.v, p, { x, z });
+    const next = this.route[0] ?? { x, z };
+    this.yaw = Math.atan2(next.x - p.x, p.z - next.z);
+    this.pitch = -0.35;
+  }
+  findShell() {
+    this.toShell();
+    this.panel = this.back = null;
+    this.sound();
+    this.hint('跟随气泡 · 下潜贴近河蚌');
+    this.publish();
+  }
   markSite(index: number) {
     this.thermal = -1;
     this.mark = index;
+    this.shell = -1;
     this.sniff = false;
     const d = this.v.data.places[index];
-    this.yaw = Math.atan2(d.x - this.s.x, this.s.z - d.z);
+    if (this.s.water) {
+      this.route = channel(this.v, this.s, d);
+      this.mode = 0;
+      this.pitch = -0.19;
+    }
+    const goal = this.route[0] ?? d;
+    this.yaw = Math.atan2(goal.x - this.s.x, this.s.z - goal.z);
     if (this.s.air) this.pitch = -0.17;
     this.panel = this.back = null;
     this.sound();
@@ -445,6 +535,7 @@ export class Hunt {
     if (this.blocked()) return;
     if (!this.canLeap()) {
       if (this.s.energy < this.v.data.hunt.cost) this.hint('先缓一缓，恢复体力', 1.4);
+      else if (this.s.water) this.hint(this.s.water.gasping ? '先浮上水面换气' : '突进正在恢复', 1.1);
       else if (this.s.y <= -this.v.rules.depth + 0.001) this.hint('到浅滩上再起跳', 1.4);
       this.publish();
       return;
@@ -528,12 +619,20 @@ export class Hunt {
     this.yaw = angle(this.yaw + (2.3 * q) / r.rate);
     if (q) this.cooldown = this.clock + 1;
     const k = 100 / Math.max(1, Math.hypot(dx, dz));
-    this.track = p.leap && p.air && p.air.target >= 0 ? p.air.target : closest(w, p, this.filter, this.track);
+    const diving = p.water ?? p.air;
+    this.track =
+      p.leap && diving && diving.target >= 0 ? diving.target : closest(w, p, this.filter, this.track);
     const signal = track(w, p, this.track);
     const air = p.air;
+    const diver = p.water;
+    const lake = w.data.water;
+    const known = diver?.shells.length;
+    const gasping = diver?.gasping;
+    const oxygen = diver?.oxygen ?? 0;
+    const above = lake && p.y >= lake.breath;
     const prevLift = air?.used.length;
     const perched = air && !air.flying;
-    const hadDive = air && p.leap > 0;
+    const hadDive = diving && p.leap > 0;
     const delta = signal ? angle(signal.heading - this.yaw) : 0;
     const guiding =
       signal &&
@@ -551,14 +650,16 @@ export class Hunt {
       aim = signal.heading;
       const a = p.beasts[signal.index];
       const slope = Math.atan2(
-        w.ground(a.x, a.z) + w.data.species[signal.kind].center - p.y - 0.82,
+        diver ? a.y! - p.y - 0.19 : w.ground(a.x, a.z) + w.data.species[signal.kind].center - p.y - 0.82,
         signal.distance,
       );
-      const incline = air
-        ? clamp(slope - 0.032, -1.04, 0.37)
-        : this.options.first
-          ? slope
-          : slope * 0.65 - 0.115;
+      const incline = diver
+        ? clamp(slope - 0.13, -0.91, 0.53)
+        : air
+          ? clamp(slope - 0.032, -1.04, 0.37)
+          : this.options.first
+            ? slope
+            : slope * 0.65 - 0.115;
       this.pitch += clamp(incline - this.pitch, -0.17, 0.17) * 0.28;
     }
     if (air && !this.pointer && this.clock > this.cooldown) {
@@ -579,14 +680,54 @@ export class Hunt {
         this.pitch += (dip - this.pitch) * (p.leap ? 0.25 : 0.054);
       }
     }
+    let vertical = held('shift') ? 2 : this.mode;
+    if (diver && lake) {
+      const pt = lake.shells[this.shell];
+      while (this.route.length && meters(p, this.route[0]) < 1.12) this.route.shift();
+      const to = this.route[0] ?? (pt ? { x: pt[0], z: pt[1] } : w.data.places[this.mark]);
+      const assist =
+        this.options.assist &&
+        !this.pointer &&
+        this.clock > this.cooldown &&
+        dz < -0.41 &&
+        Math.abs(dx) < 0.32;
+      if (to && assist) {
+        const desired = Math.atan2(to.x - p.x, p.z - to.z);
+        const off = angle(desired - this.yaw);
+        if (Math.abs(off) < 1.74 && meters(p, to) > 0.65) {
+          this.yaw = angle(this.yaw + 0.27 * off);
+          aim = desired;
+        }
+      }
+      if (!vertical && assist && this.clock > this.shellDelay && !diver.gasping) {
+        if (this.route.length && p.y < -1.3) vertical = 2;
+        else if (
+          pt &&
+          !this.route.length &&
+          to &&
+          meters(p, to) < Math.max(13, 1.83 * Math.abs(w.height(to.x, to.z)))
+        ) {
+          this.pitch += (-0.46 - this.pitch) * 0.08;
+          vertical = 1;
+        } else if (guiding && signal && signal.distance < 30) {
+          const dy = p.beasts[signal.index].y! - p.y;
+          if (Math.abs(dy) > 2.05) vertical = dy < 0 ? 1 : 2;
+        }
+      }
+      if (p.leap && !this.pointer) {
+        this.yaw = angle(this.yaw + angle(p.yaw - this.yaw) * 0.36);
+        this.pitch +=
+          (clamp(Math.atan2(diver.vy, Math.max(p.speed, 1)) - 0.1, -0.7, 0.4) - this.pitch) * 0.16;
+      }
+    }
     let ax = Math.round((dx * Math.cos(aim) - dz * Math.sin(aim)) * k);
     let az = Math.round((dx * Math.sin(aim) + dz * Math.cos(aim)) * k);
     const leap = this.jump && this.canLeap();
-    const flags = (held('shift') ? 2 : this.mode) + (leap ? 4 : 0);
+    const flags = vertical + (leap ? 4 : 0);
     if (leap) {
       let direction = dx || dz ? Math.atan2(ax, -az) : this.yaw;
       if (
-        air &&
+        diving &&
         signal &&
         this.sniff &&
         this.options.assist &&
@@ -595,7 +736,7 @@ export class Hunt {
       ) {
         direction = signal.heading;
       } else if (
-        !air &&
+        !diving &&
         signal &&
         this.options.assist &&
         signal.distance < 12 &&
@@ -622,6 +763,35 @@ export class Hunt {
       hit = p.hit;
     const alert = signal ? p.beasts[signal.index].flight > p.tick : false;
     step(w, p, ax, az, flags);
+    if (diver && lake) {
+      if (oxygen > lake.low && diver.oxygen <= lake.low) this.hint('气息不足 · 点上浮换气', 2.3);
+      if (!gasping && diver.gasping) {
+        this.mode = 0;
+        this.hint('正在自动上浮换气', 3.6);
+      }
+      if (!above && p.y >= lake.breath) {
+        this.emit('water');
+        if (this.mode === 2) this.mode = 0;
+      }
+      if (above && p.y < lake.breath) this.emit('water');
+      if (this.mode === 2 && p.y >= lake.surface) this.mode = 0;
+      if (diver.shells.length !== known) {
+        this.hint(
+          '发现河蚌　' + diver.shells.length + ' / ' + lake.shells.length + '　经验 +' + lake.shellXp,
+          3.1,
+        );
+        this.emit('talent');
+        if (diver.shells.includes(this.shell)) {
+          this.shell = -1;
+          this.route = [];
+          this.mode = 0;
+        }
+      }
+      if (p.speed < 0.01 && (ax || az) && !p.leap && this.clock > this.edgeHint) {
+        this.hint('前方是岩岸 · 上浮或转向绕过', 1.74);
+        this.edgeHint = this.clock + 4;
+      }
+    }
     if (perched && air.flying) this.launched = p.meters;
     if (air && Math.max(Math.abs(p.x), Math.abs(p.z)) >= w.data.limit && this.clock > this.edgeHint) {
       this.hint('已到台地边缘 · 转向内侧', 2.2);
@@ -632,7 +802,7 @@ export class Hunt {
     this.heading = angle(this.heading + angle(p.yaw - this.heading) * (p.leap ? 0.58 : 0.37));
     if (leap) this.emit('jump');
     if (!water && p.y <= -r.depth + 0.001) this.emit('water');
-    if (prevEnergy >= h.cost && p.energy < h.cost && p.sprint && !p.leap)
+    if (!diver && prevEnergy >= h.cost && p.energy < h.cost && p.sprint && !p.leap)
       this.hint(air ? '松开振翅 · 滑翔恢复体力' : '体力不足 · 松开疾跑恢复', 1.6);
     if (signal && !alert && p.beasts[signal.index].flight > p.tick) this.emit('alert');
     if (count < p.kills.reduce((a, b) => a + b, 0)) {
@@ -642,20 +812,28 @@ export class Hunt {
       const name = kind >= 0 ? w.data.species[w.data.spawns[kind][0]].name : '猎物';
       const gain = p.stock - stock + p.carry - carry;
       this.hint(
-        '捕获' + name + '　口粮 +' + gain + (p.chapter === 1 ? (air ? ' · 前往风线' : ' · 可回巢交粮') : ''),
+        '捕获' +
+          name +
+          '　口粮 +' +
+          gain +
+          (p.chapter === 1 ? (diver ? ' · 跟随气泡采贝' : air ? ' · 前往风线' : ' · 可回巢交粮') : ''),
         3.2,
       );
       this.emit('catch');
       this.mode = 0;
       this.track = closest(w, p, this.filter);
+      if (diver && p.chapter !== chapter && h.story[p.chapter]?.field === 'shells') this.toShell();
       if (air && p.chapter !== chapter && h.story[p.chapter]?.field === 'soar') this.findThermal();
     } else if (!hit && p.hit) {
       this.hint('猎物已减速 · 再扑一次', 2.3);
       this.emit('hit');
     } else if (
-      air ? hadDive && !p.leap && !p.hit : p.leaps && p.tick === p.ready - h.cooldown + h.leap && !p.hit
+      diving ? hadDive && !p.leap && !p.hit : p.leaps && p.tick === p.ready - h.cooldown + h.leap && !p.hit
     )
-      this.hint(air ? '俯冲落空 · 亮起时再试' : '扑空了 · 靠近后再试', 1.55);
+      this.hint(
+        diver ? '突进落空 · 留意深度差' : air ? '俯冲落空 · 亮起时再试' : '扑空了 · 靠近后再试',
+        1.55,
+      );
     if (air && air.used.length !== prevLift) {
       this.hint('乘风上升 · 已发现 ' + air.used.length + ' 处气流', 3.2);
       this.emit('talent');
@@ -667,7 +845,10 @@ export class Hunt {
     if (p.found.length > found) {
       const i = p.found[p.found.length - 1];
       this.hint('发现' + w.data.places[i].name + ' · 已解锁回巢', 3.2);
-      if (this.mark === i) this.mark = -1;
+      if (this.mark === i) {
+        this.mark = -1;
+        this.route = [];
+      }
       this.emit('howl');
     } else if (p.stock > stock) {
       this.hint('已交粮 · 巢中共 ' + p.stock + ' 份', 2.6);
@@ -680,7 +861,14 @@ export class Hunt {
     )
       this.mark = -1;
     if (p.chapter !== chapter && p.chapter === h.story.length) {
-      this.hint(air ? '飞越峡江 · 幼雕已经回巢' : '族群重聚 · 已完成迁徙故事', 4.6);
+      this.hint(
+        diver
+          ? '家族团聚 · 可以继续畅游碧流湖'
+          : air
+            ? '飞越峡江 · 幼雕已经回巢'
+            : '族群重聚 · 已完成迁徙故事',
+        4.6,
+      );
       this.emit('howl');
     }
     if (
@@ -689,6 +877,7 @@ export class Hunt {
       p.carry !== carry ||
       p.stock !== stock ||
       p.chapter !== chapter ||
+      diver?.shells.length !== known ||
       air?.used.length !== prevLift
     )
       this.flush();
@@ -712,42 +901,51 @@ export class Hunt {
     const title = !this.active,
       eyes = this.active && this.options.first;
     const yaw = title ? angle(p.yaw + (p.air ? 2.54 : 2.17) + Math.sin(this.clock * 0.13) * 0.28) : this.yaw;
-    const pitch = title ? (p.air ? -0.112 : -0.072) : this.pitch;
+    const submerged = !!p.water && p.y < (this.v.data.water?.breath ?? -0.43);
+    const pitch = title ? (p.water ? (submerged ? -0.089 : -0.166) : p.air ? -0.112 : -0.072) : this.pitch;
     const sign = track(this.v, p, this.track);
     const h = this.v.data.hunt;
     const jump = p.leap ? Math.sin(Math.PI * (1 - p.leap / h.leap)) : 0;
     const crouch = p.stealth ? 0.216 : 0;
-    const mount = p.air
-      ? title
-        ? {
-            anchor: 0,
-            distance: aspect < 1 ? 3.16 : 2.39,
-            lift: aspect < 1 ? 0.17 : 0.1,
-            shoulder: aspect < 1 ? 0 : -0.87,
-            eyes: 0.26,
-          }
-        : {
-            anchor: 0.1,
-            distance: aspect < 1 ? 5.45 : 3.24,
-            lift: !p.air.flying ? 1.02 : 0.34 + Math.max(0, 1 - (p.meters - this.launched) / 16) * 0.68,
-            shoulder: 0,
-            eyes: 0.26,
-          }
-      : title
-        ? {
-            anchor: 0.67,
-            distance: aspect < 1 ? 2.74 : 2.49,
-            lift: aspect < 1 ? 0.58 : 0.215,
-            shoulder: aspect < 1 ? 0 : -0.775,
-            eyes: 0.96,
-          }
-        : {
-            anchor: 0.765 - crouch,
-            distance: aspect < 1 ? 4.7 : 3.89,
-            lift: 0.746 - crouch * 0.52 + Math.min(0.48, p.speed * 0.032),
-            shoulder: aspect < 1 ? 0 : 0.47,
-            eyes: this.v.rules.eyes - crouch + 0.23 * jump,
-          };
+    const mount = p.water
+      ? {
+          anchor: 0.092,
+          distance: title ? (aspect < 1 ? 2.07 : 1.57) : aspect < 1 ? 4.05 : 2.78,
+          lift: title ? (submerged ? 0.059 : -0.148) : submerged ? 0.374 : 0.052,
+          shoulder: aspect < 1 ? 0 : title ? -0.49 : 0.117,
+          eyes: submerged ? 0.19 : 0.415,
+        }
+      : p.air
+        ? title
+          ? {
+              anchor: 0,
+              distance: aspect < 1 ? 3.16 : 2.39,
+              lift: aspect < 1 ? 0.17 : 0.1,
+              shoulder: aspect < 1 ? 0 : -0.87,
+              eyes: 0.26,
+            }
+          : {
+              anchor: 0.1,
+              distance: aspect < 1 ? 5.45 : 3.24,
+              lift: !p.air.flying ? 1.02 : 0.34 + Math.max(0, 1 - (p.meters - this.launched) / 16) * 0.68,
+              shoulder: 0,
+              eyes: 0.26,
+            }
+        : title
+          ? {
+              anchor: 0.67,
+              distance: aspect < 1 ? 2.74 : 2.49,
+              lift: aspect < 1 ? 0.58 : 0.215,
+              shoulder: aspect < 1 ? 0 : -0.775,
+              eyes: 0.96,
+            }
+          : {
+              anchor: 0.765 - crouch,
+              distance: aspect < 1 ? 4.7 : 3.89,
+              lift: 0.746 - crouch * 0.52 + Math.min(0.48, p.speed * 0.032),
+              shoulder: aspect < 1 ? 0 : 0.47,
+              eyes: this.v.rules.eyes - crouch + 0.23 * jump,
+            };
     return {
       wolf: p,
       trip: { x: p.x, y: p.y, z: p.z, meters: p.meters, yaw: p.yaw, tick: p.tick, vy: 0 },
@@ -758,13 +956,19 @@ export class Hunt {
       clock: this.clock,
       title,
       mount,
-      gaze: p.air
-        ? !title && this.sniff && sign?.close
-          ? clamp(angle(sign.heading - this.heading), -1.22, 1.22)
-          : 0
-        : !title && this.sniff && sign?.close
-          ? sign.heading
-          : this.heading,
+      submerged,
+      shell: this.shell,
+      gaze: p.water
+        ? title
+          ? 0.37
+          : clamp(angle(yaw - this.heading), -0.62, 0.62)
+        : p.air
+          ? !title && this.sniff && sign?.close
+            ? clamp(angle(sign.heading - this.heading), -1.22, 1.22)
+            : 0
+          : !title && this.sniff && sign?.close
+            ? sign.heading
+            : this.heading,
       track: this.track,
       scent: !title && this.sniff && !!sign?.close,
     };
@@ -824,9 +1028,10 @@ export class Hunt {
         this.s = replay(this.v, save.state, this.queue);
         if (cmd.travel != null) {
           this.heading = this.yaw = this.s.yaw;
-          this.pitch = this.s.air ? -0.545 : -0.13;
-          this.thermal = this.mark = -1;
-          if (this.s.air) this.sniff = true;
+          this.pitch = this.s.water ? -0.31 : this.s.air ? -0.545 : -0.13;
+          this.thermal = this.mark = this.shell = -1;
+          this.route = [];
+          if (this.s.air || this.s.water) this.sniff = true;
           this.mode = 0;
           this.launched = this.s.meters;
           this.track = closest(this.v, this.s, this.filter);

@@ -17,10 +17,57 @@ vec3 horizon(vec3 d){
   float glow=pow(max(0.,dot(d,sun)),6.);
   return mix(vec3(.712,.817,.889),vec3(1.,.866,.696),glow*.82);
 }
+#ifdef LAKE
+// 光束的方向跟着太阳，水下的衰减取决于真实光程和所在深度。
+vec3 lakeFog(vec3 d){
+  float level=exp(min(eye.y,0.)*.037);
+  float t=pow(sat(dot(d,sun)),4.);
+  vec2 shaft=(d.xz-sun.xz*d.y/max(.15,sun.y))*.35;
+  float bands=noise(shaft+eye.xz*.004+time*.002);
+  vec2 rip=shaft*vec2(1.84,.43)+eye.xz*.003;
+  float run=noise(rip+time*vec2(.006,.003));
+  float shafts=smoothstep(.3,.82,bands)*(.076+.179*t)+
+    smoothstep(.29,.81,run)*smoothstep(-.4,.48,d.y)*(.097+.23*t);
+  return level*(mix(vec3(.018,.118,.176),vec3(.14,.69,.72),smoothstep(-.76,1.,d.y))
+    + vec3(.58,.95,.97)*(shafts+.261*t));
+}
+vec3 ceiling(vec3 d){
+  vec3 mist=lakeFog(d);
+  if(d.y<.023)return mist;
+  vec2 p=eye.xz-d.xz*eye.y/d.y;
+  vec2 ripples=texture(noiseTex,p*.094+time*vec2(.024,.009)).rg+
+               texture(noiseTex,p.yx*vec2(.12,.045)-time*vec2(.015,.027)).rg-1.;
+  vec3 bounced=normalize(d+vec3(ripples.x,.0,ripples.y)*.173);
+  float radius=smoothstep(.61,.688,bounced.y);
+  float sparkle=pow(sat(dot(bounced,sun)),82.);
+  vec3 skyColor=mix(vec3(.104,.528,.506),vec3(.807,.978,1.),radius);
+  float wave=smoothstep(.17,.49,d.y)*(.17*ripples.y+.123*ripples.x);
+  return mix(mist,skyColor+wave+sparkle*.49,smoothstep(.026,.54,d.y)*exp(.018*eye.y/d.y));
+}
+vec3 poolLight(vec3 p, vec3 albedo){
+  vec2 ca=(p.xz-p.y*sun.xz*.68);
+  vec2 shift=texture(noiseTex,ca*.022+time*.004).rg-.5;
+  vec2 net=texture(noiseTex,ca*.055+shift*.037+time*.009).rg+
+    texture(noiseTex,ca.yx*.083-time*.011).gr-1.;
+  float focus=abs(net.x+.44*net.y);
+  float strands=exp(-focus*24.)+.46*exp(-abs(net.y-.19*net.x)*36.);
+  float rays=exp(min(0.,p.y*.041));
+  return albedo*mix(vec3(.44,.794,.89),vec3(.962,1.047,1.),rays)+
+    vec3(.258,.291,.193)*strands*rays*(albedo+.31);
+}
+#endif
 vec3 atmosphere(vec3 col,vec3 p){
   vec3 diff=p-eye;
   float dist=length(diff);
   vec3 d=diff/max(dist,.0001);
+#ifdef LAKE
+  if(p.y<0. && mirror<.5){
+    col=poolLight(p,col);
+    float path=eye.y<0.?dist:dist*sat(-p.y/max(.002,eye.y-p.y));
+    col=mix(lakeFog(d),col,exp(-path*vec3(.108,.056,.061)));
+    return col;
+  }
+#endif
   float fog=.00104*mix(1.19,.69,smoothstep(5.,264.,max(0.,p.y)*.63+max(0.,eye.y)*.37));
   if(plateau>.5)fog=mix(.00143,.00182,smoothstep(44.,232.,eye.y));
   float t=1.-exp(-pow(dist*fog,1.17));
@@ -28,6 +75,9 @@ vec3 atmosphere(vec3 col,vec3 p){
   return mix(col,haze,t);
 }
 vec3 sky(vec3 d){
+#ifdef LAKE
+  if(eye.y<0. && mirror<.5)return ceiling(d);
+#endif
   float s=max(0.,dot(d,sun));
   float y=max(.0,d.y);
   float u=atan(d.x,-d.z)*.159154943+.518+time*.00027;
@@ -84,7 +134,7 @@ uniform vec3 dir, across, up;
 out vec3 ray;
 void main(){
   ray=dir+across*corner.x+up*corner.y;
-  gl_Position=vec4(corner,.999998,1.);
+  gl_Position=vec4(corner,1.,1.);
 }
 `;
 export const skyF =
@@ -135,6 +185,9 @@ uniform vec4 contact;
 out vec4 frag;
 void main(){
   if(mirror>.5&&p.y<-.07)discard;
+#ifdef LAKE
+  if(eye.y<0. && mirror<.5 && p.y>0.)discard;
+#endif
   vec3 normal=normalize(n);
   vec4 mask=texture(map,mapUV(p.xz));
   float edge=max(abs(p.x),abs(p.z));
@@ -142,6 +195,23 @@ void main(){
   float dist=distance(p,eye);
   float mottled=noise(p.xz*.0106);
   float grit=noise(p.xz*.123);
+#ifdef LAKE
+  // 湖床在水下不使用草地、山岩三平面或雪线。深水里仍投射角色阴影。
+  if(p.y<-.15){
+    if(eye.y<0.&&dist>57.){
+      frag=vec4(lakeFog(normalize(p-eye)),1.);
+      return;
+    }
+    vec2 uv=p.xz+vec2(p.y*.34);
+    vec3 bed=mix(texture(pathTex,uv*.312).rgb*vec3(1.24,1.268,1.14),
+      texture(crag,uv*.587).rgb*vec3(1.12,1.31,1.37),
+      smoothstep(.39,.81,mask.r+.18*(grit-.5)));
+    bed*=mix(vec3(.54,.87,.67),vec3(1.14,1.063,.948),mottled*.76+grit*.24);
+    float shade=visibility(p,normal);
+    frag=vec4(illuminate(bed,normal,p,mask.g*(.908+.13*mottled),shade*mix(.34,1.,mask.g),0.),1.);
+    return;
+  }
+#endif
   float pattern=noise(p.xz*.0039);
   float h=p.y+(grit-.5)*3.+(mottled-.5)*7.;
   float cliff=max(smoothstep(.15,.56,1.-normal.y+(grit-.5)*.14),smoothstep(72.,138.,h+pattern*15.));
@@ -203,13 +273,27 @@ void main(){
     normal=normalize(normal+bump*(.81-.52*ice)*cliff*(1.-.99*smoothstep(63.,340.,dist)));
     albedo=mix(albedo,mix(gray,white,ice),cliff);
   }
+#ifdef LAKE
+  if(p.y<.65){
+    vec2 sandUV=p.xz+vec2(p.y*.34);
+    vec3 sand=texture(pathTex,sandUV*.312).rgb;
+    vec3 pebble=texture(crag,sandUV*.587).rgb;
+    float damper=mask.r+.18*(grit-.5);
+    vec3 bed=mix(sand*vec3(1.24,1.268,1.14),pebble*vec3(1.12,1.31,1.37),
+      smoothstep(.39,.81,damper));
+    bed*=mix(vec3(.54,.87,.67),vec3(1.14,1.063,.948),mottled*.76+grit*.24);
+    albedo=mix(albedo,bed,(1.-cliff*.76)*(1.-smoothstep(-.15,.65,p.y)));
+  }
+#endif
   float shade=visibility(p,normalize(n));
   float foot=exp(-dot(p.xz-contact.xz,p.xz-contact.xz)*6.5-abs(p.y-contact.y)*2.8)*contact.w;
   float ao=mask.g*(.908+.13*mottled)*(1.-.53*foot);
   shade*=mix(.34,1.,mask.g)*(1.-foot*.55);
   vec3 color=illuminate(albedo,normal,p,ao,shade,0.);
   float wet=1.-smoothstep(-.15,.25,p.y);
+#ifndef LAKE
   color=mix(color,color*vec3(.55,.71,.736),wet);
+#endif
   frag=vec4(color,1.);
 }
 `;
@@ -270,7 +354,12 @@ void main(){
   color+=vec3(1.,.88,.68)*glint*1.58;
   float foam=1.-smoothstep(.0,.14,depth+.037*sin(2.7*time+noise(p.xz*.042)*19.));
   color=mix(color,vec3(.816,.984,.971),foam*(.06+.33*noise(p.xz*.26)));
+#ifdef LAKE
+  float alpha=mix(.064,1.,smoothstep(.0,.97,fresnel+.15*foam+.68*smoothstep(4.,38.,dist)+glint));
+  frag=vec4(color,alpha);
+#else
   frag=vec4(color,1.);
+#endif
 }
 `;
 
@@ -425,6 +514,9 @@ uniform float useCoat;
 out vec4 frag;
 void main(){
   if(mirror>.5&&p.y<-.01)discard;
+#ifdef LAKE
+  if(eye.y<0. && mirror<.5 && p.y>0.)discard;
+#endif
   vec3 normal=normalize(n);
   vec3 toward=normalize(eye-p);
   float f=sat(dot(normal,toward));
@@ -464,6 +556,19 @@ void main(){
     color*=stone(2.*p,normal,rough);
     normal=normalize(normal+rough*.71);
     ao=smoothstep(-.81,.33,normal.y)*.49+.51;
+#ifdef LAKE
+  }else if(k==14){
+    // 鱼鳞沿身体环向错列。用视线夹角调出虹彩，保留背部深色斑纹。
+    vec2 scales=vec2(coord.z*34.,atan(normal.y,abs(normal.x)+.001)*4.6);
+    scales.y+=.5*mod(floor(scales.x),2.);
+    float spot=pow(max(0.,1.-length(fract(scales)-.5)),4.);
+    color=mix(color,color*vec3(.89,1.11,1.13),rim);
+    color+=spot*.117;
+    gloss=.54;spec=47.;
+  }else if(k==15){
+    if(dot(normal,toward)<0.)normal=-normal;
+    gloss=.134;spec=38.;
+#endif
   }else if(k==13){
     // 飞羽两侧都可见。纹路沿飞羽向外展开，掠过光源时边缘略透光。
     if(dot(normal,toward)<0.)normal=-normal;
@@ -477,6 +582,12 @@ void main(){
   vec3 lit=illuminate(color,normal,p,ao,shade,0.);
   float specular=pow(sat(dot(normal,normalize(toward+sun))),spec)*shade;
   lit+=gloss*(specular*vec3(1.,.903,.801)+rim*vec3(.151,.236,.299));
+#ifdef LAKE
+  if(k==6){
+    float film=.15*pow(sat(dot(normal,normalize(toward+sun))),22.)+.04*rim;
+    lit+=vec3(.734,.902,.949)*film;
+  }
+#endif
   if(k==5||k==9){
     vec3 reflection=sky(reflect(-toward,normal));
     lit=mix(lit,reflection*(.68+.29*rim),.49);

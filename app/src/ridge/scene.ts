@@ -32,6 +32,8 @@ export interface Actor {
   pose: Mat;
   // 近处角色可省去倒影，在主要镜头和光照中保持相同位置。
   reflect?: boolean;
+  // 远处薄片、发光微粒等可以省略投影，近处高面数角色可复用低精模型。
+  shadow?: BufferSet | false;
 }
 export interface LandscapeArt {
   label: string;
@@ -39,6 +41,7 @@ export interface LandscapeArt {
   sun?: V3;
   autumn?: boolean;
   plateau?: boolean;
+  lake?: boolean;
   meadow?: (x: number, z: number) => boolean;
   cast: (device: Device, v: Valley, high: boolean) => (frame: Frame, eye: V3, hide: boolean) => Actor[];
   // 大片动态地物可合批绘制，和地形共用深度、光照、相机。
@@ -90,7 +93,7 @@ export async function createScene(
   const gl = device.gl,
     high = quality === 'high';
   const sun = art?.sun ?? sunlight;
-  const size = high ? 1280 : 640;
+  const size = art?.lake ? (high ? 768 : 384) : high ? 1280 : 640;
   const shadowMap = device.target(size, size, true);
   const mirror = device.target(high ? 640 : 320, high ? 360 : 180);
   const maps = {
@@ -108,7 +111,7 @@ export async function createScene(
   const entries = Object.entries(maps);
   const units = Object.fromEntries(entries.map(([k], i) => [k, i]));
   const program = (a: string, b: string) => {
-    const p = device.program(a, b);
+    const p = device.program(a, art?.lake ? b.replace(shader.head, shader.head + '#define LAKE\n') : b);
     p.samplers(units);
     p.pair('region', v.side * v.step, v.step * v.half);
     p.set('pixel', 1 / size);
@@ -151,12 +154,17 @@ export async function createScene(
     const aspect = shot?.aspect ?? width / height;
     const { main, mirror: reflection, hide } = camera(v, frame, aspect);
     const time = frame.clock;
-    const light = lightCamera(main.eye, main.dir, sun, quality);
+    const submerged = !!frame.submerged;
+    const light = lightCamera(main.eye, main.dir, sun, quality, art?.lake ? 0.55 : 1);
     const shadowVisible: Visible = (x, y, z, r) =>
       Math.hypot(x - light.origin[0], y - light.origin[1], z - light.origin[2]) <= light.radius + r;
     const fr = (cam: typeof main) => frustum(cam.eye, cam.dir, cam.cone);
-    const mainVisible = fr(main),
-      reflectVisible = fr(reflection);
+    const view = fr(main);
+    const mainVisible: Visible = submerged
+      ? (x, y, z, r) =>
+          y < r && (x - main.eye[0]) ** 2 + (z - main.eye[2]) ** 2 < (63 + r) ** 2 && view(x, y, z, r)
+      : view;
+    const reflectVisible = fr(reflection);
     const clear = () => {
       gl.clearColor(1, 1, 1, 1);
       gl.clearDepth(1);
@@ -197,24 +205,35 @@ export async function createScene(
         rocks(visible, main.eye);
       }
       for (const a of actors)
-        if ((!reflected || a.reflect !== false) && visible(a.x, a.y, a.z, a.radius)) {
+        if (
+          (!reflected || a.reflect !== false) &&
+          (!shadow || a.shadow !== false) &&
+          visible(a.x, a.y, a.z, a.radius)
+        ) {
           program.matrix('bones[0]', a.pose);
-          device.draw(a.shape);
+          device.draw(shadow && a.shadow ? a.shadow : a.shape);
         }
     };
-    trees.update(main.eye);
+    if (!submerged) trees.update(main.eye);
     bind();
     device.useTex(units.shadowMap, null);
     device.targetView(shadowMap);
     clear();
     if (!airborne) {
       activate(terrainShadow);
-      hills.draw(shadowVisible, main.eye, 1);
-      plants(true);
+      // 碧流湖光线近垂直，水下仍保留礁石和浅滩的阴影。
+      hills.draw(
+        shadowVisible,
+        art?.lake ? light.origin : main.eye,
+        art?.lake ? 0.43 : 1,
+        submerged ? 'mirror' : undefined,
+        art?.lake ? light.radius + 2 : Infinity,
+      );
+      if (!submerged) plants(true);
     }
     figures(true, shadowVisible);
     device.useTex(units.shadowMap, maps.shadowMap);
-    const waterInFrame = lake.visible(mainVisible);
+    const waterInFrame = !submerged && lake.visible(mainVisible);
     const aspectWidth = Math.min(width, Math.round(height * aspect)),
       aspectHeight = Math.min(height, Math.round(width / aspect));
     function draw(cam: typeof main, visible: Visible, reflect: boolean) {
@@ -230,6 +249,20 @@ export async function createScene(
           aspectWidth,
           aspectHeight,
         );
+      activate(ground);
+      ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
+      if (art?.lake) {
+        hills.draw(
+          visible,
+          main.eye,
+          reflect ? 0.35 : high ? 0.75 : 0.51,
+          reflect ? 'mirror' : submerged ? 'dive' : 'shore',
+          submerged ? 64 : Infinity,
+        );
+      } else {
+        hills.draw(visible, main.eye, reflect ? 0.47 : high ? Math.min(3, frame.lens.zoom) * 1.36 : 1);
+      }
+      // 先有地表深度，让天空和水下光束只在露出的天空区域求值。
       activate(sky);
       sky.vec('dir', cam.dir);
       sky.vec('across', cam.across);
@@ -237,17 +270,19 @@ export async function createScene(
       gl.depthMask(false);
       device.draw(quad);
       gl.depthMask(true);
-      activate(ground);
-      ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
-      hills.draw(visible, main.eye, reflect ? 0.47 : high ? Math.min(3, frame.lens.zoom) * 1.36 : 1);
       figures(false, visible);
       if (!reflect && field) field(vp, eye, frame, visible, sun, light.vp);
-      plants(false);
+      if (!submerged) plants(false);
       if (!reflect && waterInFrame) {
         activate(water);
         water.matrix('reflectedVP', previous?.vp ?? reflection.vp);
         water.four('wake', p.x, p.z, 0, hide || p.y > 0.12 ? 0 : 1);
+        if (art?.lake) {
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        }
         lake.draw();
+        if (art?.lake) gl.disable(gl.BLEND);
       }
     }
     if (waterInFrame) {
@@ -255,12 +290,19 @@ export async function createScene(
       // 镜头大幅转向、切换焦距、回看照片或临水时更频繁地更新。
       const delta = previous ? sub(main.eye, previous.eye) : null;
       const altitude = art?.plateau ? Math.min(4, Math.max(1, main.eye[1] / 35)) : 1;
-      const threshold = main.eye[1] < 2 ? 0.17 : altitude * (high ? 0.58 : 0.9);
+      const threshold = art?.lake
+        ? high
+          ? 0.92
+          : 1.42
+        : main.eye[1] < 2
+          ? 0.17
+          : altitude * (high ? 0.58 : 0.9);
       if (
         !previous ||
         !delta ||
         time < previous.time ||
-        time - previous.time > Math.min(altitude, 2) * (high ? 0.09 : 0.16) ||
+        time - previous.time >
+          (art?.lake ? (high ? 0.138 : 0.218) : Math.min(altitude, 2) * (high ? 0.09 : 0.16)) ||
         previous.aspect !== aspect ||
         previous.cone !== main.cone ||
         previous.shot !== shot?.no ||
