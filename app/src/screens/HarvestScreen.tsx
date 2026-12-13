@@ -99,6 +99,11 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
             云溪梯田 · 水车 {m.flow.opened}/{m.flow.progress.length} · 收割 +{m.flow.bonus}%
           </Text>
         )}
+        {m.relics && (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.textSecondary }}>
+            风仪零件 {m.relics.count}/{m.relics.pieces.length} · 全队收割 +{m.relics.bonus}%
+          </Text>
+        )}
         {m.players.map((p) => (
           <View key={p.id} style={{ marginVertical: spacing.xs }}>
             <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>

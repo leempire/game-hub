@@ -11,6 +11,7 @@ import { YearInfo } from './Years';
 import { Lab } from './Lab';
 import { Wheels, Zones } from './Water';
 import { Pilot } from './Pilot';
+import { Hunt } from './Hunt';
 
 function Garage({ state, game, width }: Layout) {
   const { me, match } = state,
@@ -423,7 +424,8 @@ function Guidance({ game }: Layout) {
       <Label style={s.gold}>顺风、工坊与磨坊</Label>
       <Text style={s.note}>
         空格启动顺风，基础效果是提速、加宽并让每格收成变为 {power.value} 倍，每 {power.cooldown} 秒可用一次。B
-        打开工坊改良收获车和雇用助手。T 打开订单与研究。谷币各自使用，产量共同累计。五座磨坊复工即可完成本季。
+        打开工坊改良收获车和雇用助手。地图点寻宝或按 H 追踪风仪零件，点方向箭头对准目标。T
+        打开订单与研究。谷币各自使用，产量共同累计。五座磨坊复工即可完成本季。
       </Text>
     </>
   );
@@ -431,6 +433,7 @@ function Guidance({ game }: Layout) {
 const titles = {
   garage: '改良工坊',
   lab: '订单与研究',
+  hunt: '失落的风仪',
   map: '原野地图',
   pause: '风穗原野',
   help: '驾驶手册',
@@ -447,6 +450,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
         (p === 'lab' && key === 't') ||
         (p === 'garage' && key === 'b') ||
         (p === 'map' && key === 'm') ||
+        (p === 'hunt' && key === 'h') ||
         (p === 'pause' && key === 'p')
       ) {
         if (!repeated) game.close();
@@ -488,11 +492,24 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
               正在重连
             </Label>
           )}
-          {(p === 'garage' || p === 'lab' || p === 'map') && state.connected && (
-            <Label small style={[s.gold, { width: 94, textAlign: 'right' }]}>
-              余额 {amount(state.me.coins)}
-            </Label>
+          {p === 'map' && state.match.relics && game.v.data.relics && (
+            <Key
+              id="hunt"
+              label={'寻宝 ' + state.match.relics.count + '/' + state.match.relics.pieces.length}
+              icon="compass-outline"
+              main
+              press={() => game.open('hunt')}
+            />
           )}
+          {p === 'hunt' && (
+            <Key id="hunt-map" label="地图" icon="map-outline" press={() => game.open('map')} />
+          )}
+          {(p === 'garage' || p === 'lab' || (p === 'map' && (!state.match.relics || props.width > 514))) &&
+            state.connected && (
+              <Label small style={[s.gold, { width: 94, textAlign: 'right' }]}>
+                余额 {amount(state.me.coins)}
+              </Label>
+            )}
           <Pressable
             testID="harvest-close"
             accessibilityRole="button"
@@ -512,6 +529,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
           {p === 'lab' && <Lab {...props} />}
           {p === 'garage' && <Garage {...props} />}
           {p === 'map' && <Atlas {...props} />}
+          {p === 'hunt' && <Hunt {...props} />}
           {p === 'score' && <Roster {...props} />}
           {p === 'help' && <Guidance {...props} />}
           {p === 'exit' && (

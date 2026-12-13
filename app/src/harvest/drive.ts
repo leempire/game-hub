@@ -11,7 +11,7 @@ export type Sounds = {
   mix: (speed: number, gather: boolean, wind: boolean) => void;
 };
 const directions = ['a', 's', 'd', 'w', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
-const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', 't', ' ', 'escape', 'p', 'x']);
+const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', 'h', 't', ' ', 'escape', 'p', 'x']);
 const pitch = [-0.263, -0.94, -0.127];
 
 type Revenue = { at: number; stock: number };
@@ -55,6 +55,7 @@ export class Drive {
   private pitch = pitch[0];
   private view = 0;
   private mark = -1;
+  private seek = -1;
   private cruise = false;
   private lookUntil = 0;
   private panel: Panel = null;
@@ -119,6 +120,7 @@ export class Drive {
       connected: this.online,
       panel: this.panel,
       mark: this.mark,
+      seek: this.seek,
       revision: this.count,
       options: this.options,
       view: this.view,
@@ -205,6 +207,7 @@ export class Drive {
     this.match = msg;
     this.me = me;
     if (
+      op === 'modify' ||
       op === 'buy' ||
       op === 'research' ||
       op === 'assign' ||
@@ -220,12 +223,16 @@ export class Drive {
       this.audio.play('upgrade');
       this.hint(op === 'invest' ? '印记已生效' : op === 'seal' ? '丰收印 +1' : '导航仪已升级');
     }
+    if (op === 'modify') {
+      this.audio.play('upgrade');
+      this.hint('风仪改造已生效', 2);
+    }
     if (op === 'assign' && me.career && this.v.data.career) {
       this.audio.play('upgrade');
       this.hint('岗位生效 · ' + this.v.data.career.jobs[me.career.job].name, 2.1);
     }
     if ((op === 'work' || op === 'dispatch') && me.pilot) {
-      this.mark = -1;
+      this.mark = this.seek = -1;
       this.lookUntil = 0;
       this.hint(me.pilot.follow ? '按订单换田 · 推摇杆接管' : '自动作业 · 推摇杆接管');
       if (this.panel === 'map') this.resume();
@@ -313,6 +320,25 @@ export class Drive {
       this.hint('到达' + this.v.data.fields[this.mark].name);
       this.mark = -1;
     }
+    if (msg.relics) {
+      const item = msg.relics.pieces[this.seek];
+      const found = msg.relics.count - (before.relics?.count ?? 0);
+      if (item?.by != null) this.seek = -1;
+      if (!initial && found > 0 && !msg.finished) {
+        const n = msg.relics.count;
+        this.hint(
+          (n === msg.relics.pieces.length ? '风仪复原' : '风仪 ' + n + '/' + msg.relics.pieces.length) +
+            ' · 铜齿 +' +
+            found +
+            ' · 地图里改造',
+          3.9,
+        );
+        this.audio.play('festival');
+      } else if (item?.x != null && before.relics?.pieces[this.seek]?.x == null) {
+        this.hint('发现零件 · 点方向箭头对准', 2.6);
+        this.audio.play('rare');
+      }
+    }
     if (msg.finished) {
       this.panel = null;
       this.clear();
@@ -385,6 +411,7 @@ export class Drive {
     if (key === 'b') this.open('garage');
     if (key === 't' && this.match.order && this.v.data.research) this.open('lab');
     if (key === 'm') this.open('map');
+    if (key === 'h' && this.v.data.relics && this.match.relics) this.open('hunt');
     if (key === 'p' || key === 'escape') this.open('pause');
     if (key === ' ') this.wind();
     if (key === 'v') this.camera();
@@ -449,7 +476,7 @@ export class Drive {
   open(panel: Exclude<Panel, null>) {
     if (this.match.finished || this.panel === panel) return;
     if ((panel === 'pause' || panel === 'exit') && this.me.pilot) this.command('brake');
-    if (panel === 'garage' || panel === 'lab' || panel === 'map') this.until = 0;
+    if (panel === 'hunt' || panel === 'garage' || panel === 'lab' || panel === 'map') this.until = 0;
     this.back = this.panel === 'pause' ? 'pause' : null;
     this.panel = panel;
     this.clear();
@@ -539,14 +566,41 @@ export class Drive {
   home() {
     if (this.command('home')) this.resume();
   }
+  modify(i: number) {
+    const level = this.me.mods?.[i];
+    if (this.panel !== 'hunt' || this.pending !== -1 || level == null || !this.me.gears) return;
+    if (this.command('modify', { index: i, level })) {
+      this.pending = this.v.data.upgrades.length + 19 + i;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  seekPiece(i: number) {
+    if (i !== -1 && this.match.relics?.pieces[i]?.by != null) return;
+    this.brake();
+    this.mark = -1;
+    this.seek = i;
+    this.align();
+    this.resume();
+  }
+  target() {
+    const item = this.match.relics?.pieces[this.seek];
+    if (!item || item.by != null) return null;
+    if (item.x != null && item.z != null) {
+      return { name: this.v.data.relics?.names[this.seek] ?? '零件', x: item.x, z: item.z };
+    }
+    return this.v.center(item.field);
+  }
   destination(i: number) {
     this.brake();
+    this.seek = -1;
     this.mark = i;
     this.align();
     this.resume();
   }
   align() {
-    this.heading = this.mark === -1 ? this.me.yaw : bearing(this.me.x, this.me.z, this.v.center(this.mark));
+    const site = this.target() ?? (this.mark >= 0 ? this.v.center(this.mark) : null);
+    this.heading = site ? bearing(this.me.x, this.me.z, site) : this.me.yaw;
     this.pitch = pitch[this.view];
     this.publish();
   }
@@ -653,6 +707,7 @@ export class Drive {
       mills: this.match.mills,
       millAngle: this.millAngle,
       flow: this.match.flow,
+      relics: this.match.relics,
       trip: { x: p.x, y: height, z: p.z, yaw: p.yaw, vy: 0, tick: this.match.frame, meters: p.meters },
       lens: { yaw: this.heading, pitch: this.pitch, zoom: 1, aspect },
       photo: this.view === 2,

@@ -71,7 +71,17 @@ export type Pilot = {
   gust: number;
 };
 export type Flow = { progress: number[]; goal: number; opened: number; bonus: number };
+export type Salvage = {
+  names: string[];
+  radius: number;
+  reveal: number;
+  milestones: [number, number][];
+  tracks: { name: string; hint: string; icon: string; rates: number[] }[];
+};
+export type Piece = { field: number; x?: number; z?: number; by?: number };
+export type Relics = { count: number; bonus: number; pieces: Piece[] };
 export type Farm = Region & {
+  relics?: Salvage;
   region?: string;
   flow?: { wheels: { name: string; x: number; z: number }[]; step: number; connected: number };
   pilot?: Pilot;
@@ -105,9 +115,11 @@ export type Totals = {
   guided?: number;
   seals?: number[];
   extra_seals?: number;
+  mods?: number[];
 };
 export type Recap = Totals & { career?: { name: string; title: string; gain: number } };
 export type Driver = Totals & {
+  gears?: number;
   career?: License;
   x: number;
   z: number;
@@ -131,6 +143,7 @@ export type Driver = Totals & {
   fertile?: number;
 };
 export type Season = {
+  relics?: Relics;
   region?: string;
   flow?: Flow;
   years?: Progress;
@@ -159,6 +172,7 @@ export type Match = Season & {
 export type Position = { x: number; z: number; yaw: number; speed: number; meters: number };
 export type Truck = Position & { driver: Driver };
 export type FarmFrame = Frame & {
+  relics?: Relics;
   flow?: Flow;
   trucks: Truck[];
   uid: number;
@@ -166,7 +180,7 @@ export type FarmFrame = Frame & {
   millAngle: number[];
 };
 export type Options = { adaptive: boolean; quality: Quality; sound: boolean; counter: boolean };
-export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | null;
+export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | 'hunt' | null;
 export type Action =
   | 'sync'
   | 'buy'
@@ -178,6 +192,7 @@ export type Action =
   | 'work'
   | 'dispatch'
   | 'invest'
+  | 'modify'
   | 'seal'
   | 'brake';
 export type Request =
@@ -200,6 +215,7 @@ export type UI = {
   heading: number;
   options: Options;
   mark: number;
+  seek: number;
   notice: string;
   gain: number;
   rate: number;

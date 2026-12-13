@@ -365,3 +365,36 @@ test('执照只提交岗位和当前修订，收到确认再更新，旧房不�
   assert.equal(sent.length, 1);
   game.dispose();
 });
+
+test('compass tracks a field then the exposed relic, resolves on team pickup, and spends once', () => {
+  const { game, sent, v } = session();
+  assert.ok(game.keyDown('h'));
+  assert.equal(game.get().panel, 'hunt');
+  game.seekPiece(2);
+  assert.equal(game.get().panel, null);
+  assert.equal(game.target().name, v.center(match.relics.pieces[2].field).name);
+  const found = change(2, 0);
+  Object.assign(found.relics.pieces[2], { x: 15, z: 44 });
+  game.sync(found);
+  assert.equal(game.target().name, Farm.relics.names[2]);
+  game.align();
+  const shared = change(4, 2);
+  shared.relics.pieces[2].by = 2;
+  shared.relics.count = 1;
+  shared.players.forEach((p) => p.gears = 1);
+  game.sync(shared);
+  assert.equal(game.target(), null);
+  game.open('hunt');
+  game.modify(2);
+  game.modify(1);
+  assert.equal(sent.filter(x => x.op === 'modify').length, 1);
+  const ack = change(6,4);
+  ack.relics = shared.relics;
+  ack.players[0].mods[2] = 1;
+  game.sync(ack, 'modify');
+  assert.equal(game.get().me.mods[2], 1);
+  assert.equal(game.get().pending, -1);
+  assert.equal(sent.at(-1).level, 0);
+  game.close();
+  game.dispose();
+});

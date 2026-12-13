@@ -222,7 +222,7 @@ export function Controls(props: Layout) {
     v = game.v;
   const small = width < 578,
     compact = height < 316;
-  const site = me.pilot ? v.center(me.pilot.field) : mark >= 0 ? v.center(mark) : null;
+  const site = me.pilot ? v.center(me.pilot.field) : (game.target() ?? (mark >= 0 ? v.center(mark) : null));
   const current = v.data.fields[field];
   const speed = Math.round(me.speed * 3.6);
   const info = notice || (!me.area ? '摇杆移动 · 右手转向' : '');
@@ -308,7 +308,7 @@ export function Controls(props: Layout) {
         <BattlePad
           testID="harvest-guide"
           press={() => (me.pilot ? game.open('map') : game.align())}
-          accessibilityLabel={me.pilot ? '查看自动作业' : '朝向已选田地'}
+          accessibilityLabel={state.seek >= 0 ? '对准寻宝方向' : me.pilot ? '查看自动作业' : '朝向已选田地'}
           style={[
             s.row,
             s.box,
@@ -331,7 +331,9 @@ export function Controls(props: Layout) {
           <Label small id="harvest-guide-status" style={s.fill}>
             {me.pilot
               ? (me.pilot.follow ? '跟单' : '自动') + ' · ' + site.name
-              : site.name + '　' + Math.round(meters(me, site)) + ' m'}
+              : state.seek >= 0
+                ? '寻宝·' + site.name + ' ' + Math.round(meters(me, site)) + 'm'
+                : site.name + '　' + Math.round(meters(me, site)) + ' m'}
           </Label>
         </BattlePad>
       )}
