@@ -4,6 +4,7 @@ import math
 import random
 
 from .landscape import clamp
+from . import harvest_pilot as pilot
 from .harvest_world import CELL, CROPS, FIELDS, FIELD_BOUNDS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
 
 HZ = RULES["rate"]
@@ -114,6 +115,10 @@ def _delivery(gs, frame):
     order = gs["order"]
     if order["current"] < order["goal"]:
         return
+    # 村庄把改良种子送回刚交货的产区，低产田收到更多提升。
+    if "yields" in gs:
+        crop = order["crop"]
+        gs["yields"][crop] = min(gs["yields"][crop] + 1, max(4, CROPS[crop]["value"] + 1))
     order["batch"] += 1
     order["crop"] = (order["crop"] + 1) % len(CROPS)
     count = sum(not p["departed"] for p in gs["players"].values())
@@ -157,7 +162,13 @@ def _helper(p, frame):
 
 def catalog():
     return dict(
-        research=RESEARCH, upgrades=TRAITS, power=POWER, multipliers=MULTIPLIERS, rare=RARE, colors=COLORS
+        pilot=pilot.PILOT,
+        research=RESEARCH,
+        upgrades=TRAITS,
+        power=POWER,
+        multipliers=MULTIPLIERS,
+        rare=RARE,
+        colors=COLORS,
     )
 
 
@@ -195,6 +206,9 @@ def create(players, seed, mode="standard"):
             fertile=0,
             credit=0,
             fulfilled=0,
+            navigator=0,
+            pilot=None,
+            guided=0,
         )
     # 多人目标随实际开局人数温和递增。掉线不改变达标线，正式离场按剩余人数折算。
     targets = goals(n, mode)
@@ -206,6 +220,7 @@ def create(players, seed, mode="standard"):
         mills=0,
         stock=0,
         targets=targets,
+        yields=[c["value"] for c in CROPS],
         order=dict(batch=0, crop=0, goal=_order_goal(0, n), current=0, until=0),
         finished=False,
         reason="",
@@ -243,7 +258,10 @@ def effects(p, frame):
 def stop(gs, uid):
     if not gs or uid not in gs["players"]:
         return
-    gs["players"][uid].update(dx=0, dz=0, speed=0, expires=0)
+    p = gs["players"][uid]
+    p.update(dx=0, dz=0, speed=0, expires=0)
+    if p.get("pilot"):
+        p["pilot"] = None
 
 
 def _active(gs, uid):
@@ -260,9 +278,19 @@ def drive(gs, uid, dx, dz, seq):
         or not 0 <= seq < 2**31
     ):
         raise ValueError("行驶方向无效")
+    if p.get("pilot"):
+        p["pilot"] = None
     p.update(dx=dx, dz=dz, expires=gs["frame"] + MAX_AGE, seq=seq)
     if not dx and not dz:
         p["speed"] = 0
+
+
+def navigate(gs, uid, world, index=None, *, follow=False):
+    pilot.set_course(gs, _active(gs, uid), world, index, follow)
+
+
+def tune(gs, uid, level):
+    pilot.upgrade(gs, _active(gs, uid), level)
 
 
 def home(gs, uid):
@@ -319,15 +347,26 @@ def depart(gs, uid):
     _progress(gs)
 
 
-def _move(world, p, frame):
-    if frame > p["expires"] and (p["dx"] or p["dz"]):
-        p.update(dx=0, dz=0, speed=0)
-    dx, dz = p["dx"], p["dz"]
-    if not (dx or dz):
-        return
-    _, speed, _ = effects(p, frame)
-    length = math.hypot(dx, dz)
-    speed *= min(1, length / 100)
+def _move(gs, world, p, frame):
+    if p.get("pilot"):
+        if p["pilot"]["lane"] is not None and p["navigator"] >= pilot.PILOT["gust"] and p["ready"] <= frame:
+            activate(gs, p["id"])
+        width, speed, _ = effects(p, frame)
+        dx, dz, scale = pilot.steer(gs, world, p, width)
+        length = math.hypot(dx, dz)
+        if not length:
+            p["speed"] = 0
+            return
+        speed = min(speed * scale, length * HZ)
+    else:
+        if frame > p["expires"] and (p["dx"] or p["dz"]):
+            p.update(dx=0, dz=0, speed=0)
+        dx, dz = p["dx"], p["dz"]
+        if not (dx or dz):
+            return
+        _, speed, _ = effects(p, frame)
+        length = math.hypot(dx, dz)
+        speed *= min(1, length / 100)
     x, z = p["x"], p["z"]
     if world.terrain(x, z) < 0.2:
         speed = min(RULES["swim"], speed)
@@ -338,6 +377,10 @@ def _move(world, p, frame):
     if world.blocked(u, world.ground(u, v) + 0.55, v, RULES["radius"]):
         v = z
     p.update(x=u, z=v, yaw=math.atan2(dx, -dz), speed=HZ * math.hypot(u - x, v - z))
+    if route := p.get("pilot"):
+        route["stalled"] = route["stalled"] + 1 if p["speed"] < 0.2 else 0
+        if route["stalled"] >= HZ:
+            stop(gs, p["id"])
 
 
 def _gather(gs, p, f, rect, r, frame):
@@ -348,7 +391,8 @@ def _gather(gs, p, f, rect, r, frame):
     crop = CROPS[f["crop"]]
     start_area = p["area"]
     _, breed, mechanical = p.get("tech", NONE)
-    unit = crop["value"] + (1 if breed >= 4 else 0)
+    base_value = gs["yields"][f["crop"]] if "yields" in gs else crop["value"]
+    unit = base_value + (1 if breed >= 4 else 0)
     rare = 12 if breed else RARE
     cols = f["cols"]
     first = max(0, math.floor((x - r - a) / CELL))
@@ -379,6 +423,8 @@ def _gather(gs, p, f, rect, r, frame):
     if not out:
         return 0
     cells = p["area"] - start_area
+    if p.get("pilot"):
+        p["guided"] += cells
     priority = False
     if order := gs.get("order"):
         priority = order["crop"] == f["crop"]
@@ -413,7 +459,7 @@ def advance(gs, online, world):
         if not p["online"]:
             stop(gs, p["id"])
             continue
-        _move(world, p, frame)
+        _move(gs, world, p, frame)
         width, _, factor = effects(p, frame)
         amount = 0
         if p["speed"] or frame % HZ == 0:
@@ -465,6 +511,12 @@ def _driver(p, frame, papers, multiplier):
         rate=yield_rate,
         helper=_helper(p, frame),
     )
+    if papers is not None and "navigator" in p:
+        result.update(navigator=p["navigator"], guided=p["guided"], pilot=None)
+        if route := p["pilot"]:
+            result["pilot"] = dict(
+                field=route["field"], follow=route["follow"], working=route["lane"] is not None
+            )
     if papers is not None:
         result.update(
             tech=p["tech"][:],
@@ -503,6 +555,8 @@ def summary(gs):
                     "departed",
                     "tech",
                     "fulfilled",
+                    "navigator",
+                    "guided",
                 )
                 if k in p
             }
@@ -534,6 +588,10 @@ def snapshot(gs, since=None):
     )
     if papers is not None:
         result["order"] = gs["order"].copy()
+        if "yields" in gs:
+            result["yields"] = gs["yields"][:]
+        if all("navigator" in p for p in gs["players"].values()):
+            result["pilot_ready"] = pilot.unlocked(gs)
     if full:
         result["rare"] = sorted(gs["rare"])
         tiles = gs["cuts"].keys()

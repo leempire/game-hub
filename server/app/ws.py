@@ -43,6 +43,7 @@ from app.game.connect4 import (
     COLS as C4_COLS, ROWS as C4_ROWS,
     BLACK as C4_BLACK, WHITE as C4_WHITE,
 )
+from app.harvest_map import prairie
 from app.game import harvest, abyss, concentration, doudizhu, doudizhu_ai, fish, guandan, guandan_ai, starfall, undercover
 from app.game import stasis as stasis_engine
 from app.game import (battleship_ai, gomoku_ai, reversi_ai, dots_ai, ludo_ai, xiangqi_ai,
@@ -3530,6 +3531,12 @@ def _harvest_action(room: dict, uid: int, data: dict):
         harvest.buy(gs, uid, data.get("index"), data.get("level"))
     elif op == "research":
         harvest.research(gs, uid, data.get("index"), data.get("level"))
+    elif op == "navigator":
+        harvest.tune(gs, uid, data.get("level"))
+    elif op in ("work", "dispatch"):
+        harvest.navigate(gs, uid, prairie(), data.get("index"), follow=op == "dispatch")
+    elif op == "brake":
+        harvest.stop(gs, uid)
     elif op == "home":
         harvest.home(gs, uid)
     elif op != "sync":

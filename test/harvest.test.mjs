@@ -201,7 +201,9 @@ test('研究消耗本人的图纸，重复按键只发一次，回执到达再�
   assert.equal(game.get().panel, 'lab');
   game.research(1);
   game.research(1);
-  assert.deepEqual(structuredClone(sent), [{ type: 'harvest_action', op: 'research', index: 1, level: 0, seed: match.seed }]);
+  assert.deepEqual(structuredClone(sent), [
+    { type: 'harvest_action', op: 'research', index: 1, level: 0, seed: match.seed },
+  ]);
   assert.equal(game.get().me.tech[1], 0);
   const updated = change(2, 2);
   updated.players[0].tech[1] = 1;
@@ -244,5 +246,36 @@ test('同图 60 帧、10 次快照的每秒界面更新有上限，加载时不�
   assert.ok(paints > 2 && paints <= 9, paints);
   game.tick(0.15, 2);
   assert.equal(game.get().match.stock, 60);
+  game.dispose();
+});
+
+test('dispatch sends only an intent, manual control, pause and app suspension take over', () => {
+  const { game, sent } = session();
+  const msg = change(1, 0, { pilot_ready: true });
+  game.sync(msg);
+  game.open('map');
+  game.work(10);
+  game.work(7);
+  assert.equal(sent.length, 1);
+  assert.deepEqual({ ...sent[0] }, { type: 'harvest_action', op: 'work', seed: match.seed, index: 10 });
+  const reply = change(2, 1, { pilot_ready: true });
+  reply.players[0].pilot = { field: 10, follow: false, working: false };
+  game.sync(reply, 'work');
+  assert.equal(game.get().panel, null);
+  game.open('garage');
+  game.close();
+  game.tick(0.12, 2);
+  assert.equal(sent.length, 1);
+  game.auto();
+  assert.equal(sent.at(-1).op, 'brake');
+  game.move(0.3, -0.7);
+  assert.equal(sent.at(-1).type, 'harvest_drive');
+  game.move(0, 0);
+  game.open('pause');
+  assert.equal(sent.at(-1).op, 'brake');
+  game.close();
+  game.open('map');
+  game.suspend(true);
+  assert.equal(sent.at(-1).op, 'brake');
   game.dispose();
 });

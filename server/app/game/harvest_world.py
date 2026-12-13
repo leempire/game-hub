@@ -4,6 +4,7 @@ import math
 import random
 
 from .landscape import Landscape
+from .harvest_paths import Roads
 
 SIDE, DELTA, LIMIT = 193, 3, 252
 CELL = 2.5
@@ -102,3 +103,4 @@ class Prairie(Landscape):
                 self.place(1, x, z, round(0.74 + 1.34 * rng.random(), 1))
             else:
                 self.place(0, x, z, round(6.5 + 13.6 * rng.random(), 1))
+        self.roads = Roads(self, FIELD_BOUNDS)

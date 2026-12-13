@@ -195,10 +195,10 @@ function Actions({ state, game, width, height }: Layout) {
       )}
       {action(
         'auto',
-        state.cruise ? '停车' : '巡航',
-        state.cruise ? 'pause' : 'play',
+        state.me.pilot ? '接管' : state.cruise ? '停车' : '巡航',
+        state.me.pilot || state.cruise ? 'pause' : 'play',
         () => game.auto(),
-        state.cruise,
+        !!state.me.pilot || state.cruise,
         25 + big,
         15,
         rad,
@@ -219,7 +219,7 @@ export function Controls(props: Layout) {
     v = game.v;
   const small = width < 578,
     compact = height < 316;
-  const site = mark >= 0 ? v.center(mark) : null;
+  const site = me.pilot ? v.center(me.pilot.field) : mark >= 0 ? v.center(mark) : null;
   const current = v.data.fields[field];
   const speed = Math.round(me.speed * 3.6);
   const info = notice || (!me.area ? '摇杆移动 · 右手转向' : '');
@@ -303,8 +303,8 @@ export function Controls(props: Layout) {
       {site && (
         <BattlePad
           testID="harvest-guide"
-          press={() => game.align()}
-          accessibilityLabel="朝向已选田地"
+          press={() => (me.pilot ? game.open('map') : game.align())}
+          accessibilityLabel={me.pilot ? '查看自动作业' : '朝向已选田地'}
           style={[
             s.row,
             s.box,
@@ -324,8 +324,10 @@ export function Controls(props: Layout) {
             color={c.gold}
             style={{ transform: [{ rotate: angle(bearing(me.x, me.z, site) - state.heading) + 'rad' }] }}
           />
-          <Label small style={s.fill}>
-            {site.name}　{Math.round(meters(me, site))} m
+          <Label small id="harvest-guide-status" style={s.fill}>
+            {me.pilot
+              ? (me.pilot.follow ? '跟单' : '自动') + ' · ' + site.name
+              : site.name + '　' + Math.round(meters(me, site)) + ' m'}
           </Label>
         </BattlePad>
       )}
@@ -350,7 +352,7 @@ export function Controls(props: Layout) {
                 ' · ' +
                 v.data.crops[current.crop].name +
                 ' ×' +
-                v.data.crops[current.crop].value
+                (state.match.yields?.[current.crop] ?? v.data.crops[current.crop].value)
               : '原野通道'}
           </Label>
           <Label small id="harvest-speed">

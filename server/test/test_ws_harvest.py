@@ -10,7 +10,7 @@ from app.game import harvest
 
 
 @pytest.fixture
-def client(isolated_rooms):
+def client(isolated_rooms):  # noqa: F811
     return isolated_rooms
 
 
@@ -198,3 +198,48 @@ def test_cursor_only_advances_when_enqueued(monkeypatch):
     gs["frame"] += harvest.HISTORY + 1
     links._harvest_send(gs, conn, {})
     assert sent[-1][0]["game"]["full"] and sent[-1][1]
+
+
+def test_dispatch_replicates_and_stops_without_replaying_after_restart(client):
+    with ExitStack() as stack:
+        persistence.init()
+        code, (a, b), (host, guest), start = launch(client, stack)
+        req = {"type": "harvest_action", "seed": start["seed"]}
+        assert not start["pilot_ready"] and start["yields"] == [1, 2, 4, 6]
+        host.send_json(dict(req, op="work", index=0))
+        assert "解锁" in recv(host, "error")["message"]
+
+        async def unlock():
+            gs = rm.get_room(code)["game_state"]
+            gs["order"]["batch"] = 1
+            gs["players"][a[0]]["coins"] = 100000
+
+        client.portal.call(unlock)
+        host.send_json(dict(req, op="work", index=-1))
+        assert "田" in recv(host, "error")["message"]
+        for i in range(2):
+            host.send_json(dict(req, op="navigator", level=i))
+            view = state(host, "navigator")["players"]
+            assert [p["navigator"] for p in view] == [i + 1, 0]
+        host.send_json(dict(req, op="navigator", level=1))
+        assert "更新" in recv(host, "error")["message"]
+        guest.send_json(dict(req, op="dispatch"))
+        assert "调度" in recv(guest, "error")["message"]
+        guest.send_json(dict(req, op="work", index=5))
+        assert state(guest, "work")["players"][1]["pilot"]["field"] == 5
+        host.send_json(dict(req, op="dispatch"))
+        view = state(host, "dispatch")["players"]
+        assert view[0]["pilot"]["follow"] and not view[1]["pilot"]["follow"]
+        assert all("path" not in p["pilot"] for p in view)
+        guest.send_json(dict(req, op="sync"))
+        shared = state(guest, "sync")
+        assert shared["players"][0]["pilot"]["field"] == view[0]["pilot"]["field"]
+        old = persistence.load_all_rooms()[0]["game_state"]
+        assert old["players"][a[0]]["navigator"] == 2
+        assert all(p["pilot"] is None for p in old["players"].values())
+        guest.send_json(dict(req, op="brake"))
+        assert state(guest, "brake")["players"][1]["pilot"] is None
+        host.send_json(dict(type="harvest_drive", seed=start["seed"], dx=55, dz=0, seq=47))
+        host.send_json(dict(req, op="sync"))
+        own = state(host, "sync")["players"][0]
+        assert own["pilot"] is None and own["seq"] == 47

@@ -56,6 +56,7 @@ export class Drive {
   private view = 0;
   private mark = -1;
   private cruise = false;
+  private lookUntil = 0;
   private panel: Panel = null;
   private back: Panel = null;
   private pending = -1;
@@ -188,7 +189,7 @@ export class Drive {
         this.cars.set(p.id, vehicle(p));
         continue;
       }
-      if (p.id !== this.uid) {
+      if (p.id !== this.uid || p.pilot) {
         car.fromX = car.x;
         car.fromZ = car.z;
         car.turn = car.yaw;
@@ -199,7 +200,28 @@ export class Drive {
     this.channelAge = 0;
     this.match = msg;
     this.me = me;
-    if (op === 'buy' || op === 'research' || msg.frame > this.pendingFrame + hz * 3) this.pending = -1;
+    if (
+      op === 'buy' ||
+      op === 'research' ||
+      op === 'navigator' ||
+      op === 'work' ||
+      op === 'dispatch' ||
+      msg.frame > this.pendingFrame + hz * 3
+    )
+      this.pending = -1;
+    if (op === 'navigator') {
+      this.audio.play('upgrade');
+      this.hint('导航仪已升级');
+    }
+    if ((op === 'work' || op === 'dispatch') && me.pilot) {
+      this.mark = -1;
+      this.lookUntil = 0;
+      this.hint(me.pilot.follow ? '按订单换田 · 推摇杆接管' : '自动作业 · 推摇杆接管');
+      if (this.panel === 'map') this.resume();
+      if (this.hidden || this.panel === 'pause') this.command('brake');
+    } else if (op === 'brake') {
+      this.hint('已停止作业', 1.45);
+    }
     if (op === 'home') {
       this.heading = 0;
       this.mark = -1;
@@ -239,6 +261,9 @@ export class Drive {
         this.count++;
       } else if (!prev.coins && !prev.stock && me.stock > 0)
         this.hint('收获 +' + amount(me.stock) + ' · 继续向前', 1.6);
+    }
+    if (!initial && !reset && msg.pilot_ready && !before.pilot_ready) {
+      this.hint('地图已解锁自动收割 · 图纸 +1', 3.8);
     }
     if (!this.samples.length || this.samples[this.samples.length - 1].at < msg.frame)
       this.samples.push({ at: msg.frame, stock: me.stock });
@@ -300,6 +325,7 @@ export class Drive {
       return;
     }
     if (this.pointer) {
+      this.lookUntil = this.clock + 3.4;
       const k = 2.25 / Math.max(240, Math.min(w, h) * 1.14);
       this.heading = angle(this.heading + (pos[0] - this.pointer[0]) * k);
       this.pitch = clamp(this.pitch - (pos[1] - this.pointer[1]) * k, -1.35, this.view === 2 ? 0.95 : 0.21);
@@ -374,13 +400,15 @@ export class Drive {
     if (hidden === this.hidden) return;
     this.hidden = hidden;
     if (hidden && !this.panel && this.ready && !this.match.finished) this.open('pause');
+    else if (hidden && this.me.pilot) this.command('brake');
     this.clear();
     this.sound();
     this.publish();
   }
   open(panel: Exclude<Panel, null>) {
     if (this.match.finished || this.panel === panel) return;
-    if (panel === 'garage' || panel === 'lab') this.until = 0;
+    if ((panel === 'pause' || panel === 'exit') && this.me.pilot) this.command('brake');
+    if (panel === 'garage' || panel === 'lab' || panel === 'map') this.until = 0;
     this.back = this.panel === 'pause' ? 'pause' : null;
     this.panel = panel;
     this.clear();
@@ -429,10 +457,31 @@ export class Drive {
       this.publish();
     }
   }
+  tune() {
+    const level = this.me.navigator;
+    if (this.panel !== 'map' || level == null || this.pending !== -1) return;
+    if (this.command('navigator', { level })) {
+      this.pending = this.v.data.upgrades.length + 10;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  work(index?: number) {
+    if (this.panel !== 'map' || this.pending !== -1) return;
+    if (this.command(index === undefined ? 'dispatch' : 'work', { index })) {
+      this.pending = this.v.data.upgrades.length + 11;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  brake() {
+    if (this.me.pilot) this.command('brake');
+  }
   home() {
     if (this.command('home')) this.resume();
   }
   destination(i: number) {
+    this.brake();
     this.mark = i;
     this.align();
     this.resume();
@@ -444,6 +493,10 @@ export class Drive {
   }
   auto() {
     if (!this.canDrive()) return;
+    if (this.me.pilot) {
+      this.brake();
+      return;
+    }
     const was = this.cruise;
     this.clear();
     this.cruise = !was;
@@ -464,7 +517,7 @@ export class Drive {
     const p = car.driver;
     const x = car.x,
       z = car.z;
-    if (p.id !== this.uid) {
+    if (p.id !== this.uid || (p.pilot && !this.previous[0] && !this.previous[1])) {
       const u = Math.min(1, this.channelAge / car.span);
       car.x = car.fromX + (p.x - car.fromX) * u;
       car.z = car.fromZ + (p.z - car.fromZ) * u;
@@ -512,6 +565,11 @@ export class Drive {
     }
     for (const car of this.cars.values()) this.simulate(car, dt);
     const p = this.cars.get(this.uid)!;
+    if (this.me.pilot && this.canDrive() && p.speed > 0.1) {
+      if (this.pointer || this.keys.has('q') || this.keys.has('e')) this.lookUntil = this.clock + 3.4;
+      if (this.clock >= this.lookUntil)
+        this.heading = angle(this.heading + clamp(angle(p.yaw - this.heading), -2.35 * dt, 2.35 * dt));
+    }
     if (this.clock >= this.nextAudio && this.canDrive() && this.options.sound) {
       this.nextAudio = this.clock + 0.12;
       this.audio.mix(this.me.speed, this.clock < this.grainUntil - 0.21, this.me.power > this.match.frame);
