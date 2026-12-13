@@ -3,6 +3,7 @@ import math
 import random
 
 from .landscape import Landscape
+from .wild_cycle import calendar
 from .wild_pack import FAMILY
 
 DENS = [
@@ -65,7 +66,7 @@ SPAWNS = [
 class Range(Landscape):
     def __init__(self, land):
         super().__init__(land, 385, 3, 504, RULES, places=DENS, species=PREY)
-        self.data.update(hunt=HUNT, spawns=SPAWNS, family=FAMILY)
+        self.data.update(hunt=HUNT, spawns=SPAWNS, family=FAMILY, cycle=calendar("wolf", self.rules["rate"]))
         self._forest()
 
     def _forest(self):

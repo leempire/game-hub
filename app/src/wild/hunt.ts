@@ -2,6 +2,8 @@ import { angle, clamp, meters, type Order } from '../ridge/world';
 import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
 import { echo } from './pack';
+import { marked, timeOfDay } from './cycle';
+import { daylight } from './daylight';
 import { channel } from './channel';
 import { fishDistance, swimTarget } from './swim';
 import { diveTarget } from './air';
@@ -39,7 +41,17 @@ export const defaults: Options = {
   sensitivity: 1,
   fps: false,
 };
-export type Panel = 'pause' | 'leave' | 'map' | 'story' | 'learn' | 'sync' | 'settings' | 'controls' | null;
+export type Panel =
+  | 'pause'
+  | 'leave'
+  | 'map'
+  | 'story'
+  | 'cycle'
+  | 'learn'
+  | 'sync'
+  | 'settings'
+  | 'controls'
+  | null;
 export interface Audio {
   resume(): void;
   silence(): void;
@@ -69,6 +81,7 @@ export interface Snapshot {
   signal: Signal | null;
   scent: boolean;
   filter: number;
+  quarry: number;
   mark: number;
   thermal: number;
   shell: number;
@@ -204,6 +217,7 @@ const keys = new Set([
   'm',
   'b',
   'j',
+  't',
   'p',
   'escape',
   'x',
@@ -226,6 +240,7 @@ export class Hunt {
   private mode = 0;
   private sniff = true;
   private filter = -1;
+  private quarry = -1;
   private track = -1;
   private mark = -1;
   private thermal = -1;
@@ -318,6 +333,7 @@ export class Hunt {
         ...(this.s.pack ? { pack: { ...this.s.pack, kin: this.s.pack.kin.slice() } } : {}),
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
+        cycle: { offset: this.s.cycle.offset, marks: this.s.cycle.marks.slice() },
         kills: this.s.kills.slice(),
         found: this.s.found.slice(),
         talents: this.s.talents.slice(),
@@ -329,6 +345,7 @@ export class Hunt {
           : null,
       scent: this.sniff,
       filter: this.filter,
+      quarry: this.quarry,
       mark: this.mark,
       thermal: this.thermal,
       shell: this.shell,
@@ -441,6 +458,7 @@ export class Hunt {
   scent() {
     if (this.blocked()) return;
     this.sniff = !this.sniff;
+    if (!this.sniff) this.quarry = -1;
     if (this.sniff) this.lock();
     else this.hint(this.s.water ? '已收起触须感知' : this.s.air ? '已收起鹰眼' : '已收起气味线索', 1.5);
     this.publish();
@@ -448,7 +466,7 @@ export class Hunt {
   private lock() {
     this.thermal = this.mark = this.shell = -1;
     this.route = [];
-    this.track = closest(this.v, this.s, this.filter);
+    this.track = this.quarry >= 0 ? this.quarry : closest(this.v, this.s, this.filter);
     const signal = track(this.v, this.s, this.track);
     if (signal) {
       this.yaw = signal.heading;
@@ -457,7 +475,13 @@ export class Hunt {
     } else this.hint('这片领地的猎物还没回来');
     this.emit('sniff');
   }
-  select(filter: number) {
+  pursue() {
+    const id = marked(this.v, this.s);
+    if (this.state.busy || id < 0 || this.s.beasts[id].down) return;
+    this.select(-1, id);
+  }
+  select(filter: number, quarry = -1) {
+    this.quarry = quarry;
     this.filter = filter;
     this.sniff = true;
     this.lock();
@@ -481,6 +505,7 @@ export class Hunt {
       });
     if (chosen < 0 || !list[chosen]) return;
     this.mark = -1;
+    this.quarry = -1;
     this.sniff = false;
     this.thermal = chosen;
     const [x, z] = list[chosen];
@@ -511,6 +536,7 @@ export class Hunt {
     if (best < 0) return;
     this.mark = -1;
     this.shell = best;
+    this.quarry = -1;
     this.sniff = false;
     this.mode = 0;
     this.shellDelay = 0;
@@ -531,6 +557,7 @@ export class Hunt {
     this.thermal = -1;
     this.mark = index;
     this.shell = -1;
+    this.quarry = -1;
     this.sniff = false;
     const d = this.v.data.places[index];
     if (this.s.water) {
@@ -622,6 +649,9 @@ export class Hunt {
       case 'b':
         this.open('learn');
         break;
+      case 't':
+        this.open('cycle');
+        break;
       case 'j':
         this.open('story');
         break;
@@ -654,7 +684,9 @@ export class Hunt {
         ? p.pack.target
         : p.leap && diving && diving.target >= 0
           ? diving.target
-          : closest(w, p, this.filter, this.track);
+          : this.quarry >= 0
+            ? this.quarry
+            : closest(w, p, this.filter, this.track);
     const signal = track(w, p, this.track);
     const air = p.air;
     const diver = p.water;
@@ -808,7 +840,11 @@ export class Hunt {
     const count = p.kills.reduce((a, b) => a + b, 0),
       hit = p.hit;
     const alert = signal ? p.beasts[signal.index].flight > p.tick : false;
+    const priorPhase = Math.floor(timeOfDay(w, p));
+    const trophies = p.cycle.marks.length;
     step(w, p, ax, az, flags);
+    const phase = Math.floor(timeOfDay(w, p));
+    if (phase !== priorPhase || trophies !== p.cycle.marks.length) this.quarry = -1;
     if (pack && family) {
       if (howl) {
         this.emit(pack.kin.length !== kin ? 'reunion' : 'howl');
@@ -883,7 +919,7 @@ export class Hunt {
       );
       this.emit('catch');
       this.mode = 0;
-      this.track = closest(w, p, this.filter);
+      this.track = this.quarry >= 0 ? this.quarry : closest(w, p, this.filter);
       if (diver && p.chapter !== chapter && h.story[p.chapter]?.field === 'shells') this.toShell();
       if (air && p.chapter !== chapter && h.story[p.chapter]?.field === 'soar') this.findThermal();
     } else if (!hit && p.hit) {
@@ -896,6 +932,19 @@ export class Hunt {
         diver ? '突进落空 · 留意深度差' : air ? '俯冲落空 · 亮起时再试' : '扑空了 · 靠近后再试',
         1.55,
       );
+    if (p.cycle.marks.length > trophies) {
+      const c = w.data.cycle;
+      this.hint(
+        c.phases[phase].title +
+          ' · 晨昏追迹 ' +
+          p.cycle.marks.length +
+          '/' +
+          c.phases.length +
+          (p.cycle.marks.length === c.phases.length ? ' · 猎获加成已解锁' : ' · 经验 +' + c.xp),
+        3.8,
+      );
+      this.emit('reunion');
+    } else if (phase !== priorPhase) this.hint(w.data.cycle.phases[phase].name + ' · 晨昏猎物已轮换', 2.5);
     if (air && air.used.length !== prevLift) {
       this.hint('乘风上升 · 已发现 ' + air.used.length + ' 处气流', 3.2);
       this.emit('talent');
@@ -1016,6 +1065,8 @@ export class Hunt {
             };
     return {
       wolf: p,
+      marked: marked(this.v, p),
+      light: daylight(timeOfDay(this.v, p), this.art.sun),
       trip: { x: p.x, y: p.y, z: p.z, meters: p.meters, yaw: p.yaw, tick: p.tick, vy: 0 },
       lens: { yaw, pitch, zoom: 1, aspect },
       photo: eyes,
@@ -1054,9 +1105,9 @@ export class Hunt {
       this.frames = 0;
     }
   }
-  travel(site: number) {
+  travel(site: number, rest?: number) {
     if (!this.state.busy && this.s.found.includes(site)) {
-      this.pending = { travel: site };
+      this.pending = rest == null ? { travel: site } : { travel: site, rest };
       this.flush();
     }
   }
@@ -1102,6 +1153,7 @@ export class Hunt {
           if (this.s.air || this.s.water) this.sniff = true;
           this.mode = 0;
           this.launched = this.s.meters;
+          this.quarry = -1;
           this.track = closest(this.v, this.s, this.filter);
           this.back = this.panel = null;
           this.sound();
@@ -1112,6 +1164,17 @@ export class Hunt {
               ? '点长嗥 · 呼唤族群'
               : '回到' + this.v.data.places[cmd.travel].name + ' · 储粮 ' + this.s.stock,
           );
+          if (cmd.rest != null) {
+            const id = marked(this.v, this.s);
+            const phase = this.v.data.cycle.phases[cmd.rest];
+            if (id >= 0 && !this.s.beasts[id].down) {
+              this.quarry = id;
+              this.filter = -1;
+              this.sniff = true;
+              this.lock();
+              this.hint(phase.name + ' · 追踪' + phase.title, 2.4);
+            } else this.hint(phase.name + ' · 回到' + this.v.data.places[cmd.travel].name);
+          }
           this.emit('howl');
         } else if (cmd.learn != null) this.emit('talent');
         if (this.flushNext || this.pending || this.count >= 76) this.flush();

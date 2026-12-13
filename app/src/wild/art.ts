@@ -9,7 +9,14 @@ import { hareModel, preyRig } from './fauna';
 import { type Wolf, type Habitat, wind } from './sim';
 import { wolfModel, wolfRig } from './wolf';
 
-export type WildFrame = Frame & { wolf: Wolf; shell?: number; gaze: number; track: number; scent: boolean };
+export type WildFrame = Frame & {
+  wolf: Wolf;
+  marked?: number;
+  shell?: number;
+  gaze: number;
+  track: number;
+  scent: boolean;
+};
 function nest(w: Habitat, x: number, z: number) {
   const m = new Sculpt();
   const r = seeded(201);
@@ -75,6 +82,7 @@ export const wildArt: LandscapeArt = {
   label: '野境追踪三维河谷',
   textures: { trees: require('../../assets/wild/birches.png'), coat: require('../../assets/wild/pelt.png') },
   autumn: true,
+  diurnal: true,
   sun: norm([-0.74, 0.42, -0.66]),
   cast(device, valley, high) {
     const w = valley as Habitat;
@@ -162,6 +170,7 @@ export const wildArt: LandscapeArt = {
           z: a.z,
           radius: 2.4,
           shape: (dist < (high ? 31 : 18) ? near : far)[k],
+          marked: f.marked === i,
           pose: preyRig(w, a, k, s.tick, i, f.clock),
           reflect: dist < 55,
         });

@@ -326,3 +326,34 @@ print(json.dumps(dict(world=w.data,cases=cases)))
   assert.deepEqual(sample.cases[0].current.water.shells, [0]);
   assert.equal(sample.cases[4].current.water.oxygen, 100);
 });
+
+test('星夜指定目标只领一次，时段奖励不写回已确认的存档', () => {
+  const { timeOfDay, marked } = load('wild/cycle');
+  const s = clone(initial);
+  s.cycle.offset = world.cycle.duration * 2;
+  assert.equal(timeOfDay(w, s), 2);
+  assert.equal(marked(w, s), 0);
+  const r = replay(w, s, cases[0].cmd);
+  assert.deepEqual([...r.cycle.marks], [2]);
+  assert.equal(s.cycle.marks.length, 0);
+  assert.equal(marked(w, r), -1);
+  assert.equal(r.xp - cases[0].current.xp, world.cycle.xp);
+  assert.equal(r.carry - cases[0].current.carry, world.cycle.supply);
+  const again = clone(s);
+  again.cycle.marks = [2];
+  assert.equal(replay(w, again, cases[0].cmd).xp, cases[0].current.xp);
+  again.cycle.marks = [2, 3, 1, 0];
+  assert.equal(replay(w, again, cases[0].cmd).carry, cases[0].current.carry + world.cycle.extra);
+});
+
+test('四个时段的光源与雾色在换相时连续，午夜过后可以循环', () => {
+  const { daylight } = load('wild/daylight');
+  for (let t = 0; t < 4; t += 0.005) {
+    const { sun, tint } = daylight(t);
+    assert.ok(Math.abs(Math.hypot(...sun) - 1) < 1e-6 && sun[1] > 0);
+    assert.ok(tint.every((n) => n >= 0 && n <= 1));
+  }
+  for (let i = 1; i <= 4; i++) {
+    compare(daylight(i - 1e-7), daylight(i % 4));
+  }
+});

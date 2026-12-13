@@ -14,6 +14,7 @@ export interface Frame {
   heading: number;
   clock: number;
   title?: boolean;
+  light?: { sun: V3; tint: V3 };
 }
 
 export function camera(v: Valley, frame: Frame, aspect: number) {

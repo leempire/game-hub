@@ -30,7 +30,7 @@ function run(factories) {
     factories[key](mod, require);
     return mod;
   }
-  window.landscape = async ({ game, world, state, quality, count, step = 0, compare = false }) => {
+  window.landscape = async ({ game, world, state, quality, count, step = 0, compare = false, phase = 0 }) => {
     const { createScene, ids } = require('ridge/scene');
     const { Device } = require('cape/gl');
     const eagle = game === 'eagle';
@@ -149,6 +149,10 @@ function run(factories) {
           mount: { distance: 11.6, lift: 1.55, shoulder: 0, anchor: 1.55, eyes: 2.45 },
         });
       }
+      if (wild) {
+        frame.light = require('wild/daylight').daylight(phase + (i * 0.04) / 180, art.sun);
+        frame.marked = world.cycle.phases[phase].target;
+      }
       draw(frame, level);
       // 读一像素让 CPU 等待 GPU 提交完成。结果用于同设备前后对比。
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -192,6 +196,7 @@ for (const id of [
   'harvest/art',
   'harvest/farm',
   'wild/art',
+  'wild/daylight',
   'wild/highlands',
   'wild/lake',
   'wild/sim',

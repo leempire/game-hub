@@ -11,6 +11,9 @@ app/dist/
 .expo/
 *.log
 
+# Expo 本地模块的 Android 构建产物
+app/modules/*/android/build/
+
 # 测试临时文件
 test/tmp/
 .DS_Store

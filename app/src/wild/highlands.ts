@@ -226,6 +226,7 @@ export const skyArt: LandscapeArt = {
   label: '野境追踪三维风蚀台地',
   plateau: true,
   textures: { coat: require('../../assets/wild/pelt.png') },
+  diurnal: true,
   sun: norm([0.615, 0.59, -0.426]),
   cast(device, valley, high) {
     const w = valley as Habitat;
@@ -296,6 +297,7 @@ export const skyArt: LandscapeArt = {
           z: a.z,
           radius: 1.6,
           shape: (d < (high ? 29 : 15) ? near : far)[k],
+          marked: f.marked === i,
           pose: groundPose(w, a, k, s.tick, i, f.clock),
           reflect: d < 42,
         });

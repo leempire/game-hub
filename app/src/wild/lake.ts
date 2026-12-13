@@ -92,6 +92,7 @@ export const lakeArt: LandscapeArt = {
   label: '野境追踪三维碧流湖',
   lake: true,
   textures: { coat: require('../../assets/wild/pelt.png') },
+  diurnal: true,
   sun: norm([0.38, 0.89, -0.42]),
   field: kelp,
   cast(device, valley, high) {
@@ -154,6 +155,7 @@ export const lakeArt: LandscapeArt = {
           radius: 1.46,
           shape: (d < (high ? 11 : 7.5) ** 2 ? close : far)[k],
           shadow: d < (high ? 17 : 12) ** 2 ? far[k] : false,
+          marked: f.marked === i,
           pose: fishRig(a, i, w.data.species[k].span, f.clock),
           reflect: false,
         });

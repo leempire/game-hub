@@ -33,6 +33,7 @@ export interface Actor {
   pose: Mat;
   // 近处角色可省去倒影，在主要镜头和光照中保持相同位置。
   reflect?: boolean;
+  marked?: boolean;
   // 远处薄片、发光微粒等可以省略投影，近处高面数角色可复用低精模型。
   shadow?: BufferSet | false;
 }
@@ -42,6 +43,7 @@ export interface LandscapeArt {
   sun?: V3;
   autumn?: boolean;
   plateau?: boolean;
+  diurnal?: boolean;
   lake?: boolean;
   meadow?: (x: number, z: number) => boolean;
   cast: (device: Device, v: Valley, high: boolean) => (frame: Frame, eye: V3, hide: boolean) => Actor[];
@@ -93,7 +95,7 @@ export async function createScene(
 ) {
   const gl = device.gl,
     high = quality === 'high';
-  const sun = art?.sun ?? sunlight;
+  const midday = art?.sun ?? sunlight;
   const size = art?.lake ? (high ? 768 : 384) : high ? 1280 : 640;
   const shadowMap = device.target(size, size, true);
   const mirror = device.target(high ? 640 : 320, high ? 360 : 180);
@@ -112,7 +114,8 @@ export async function createScene(
   const entries = Object.entries(maps);
   const units = Object.fromEntries(entries.map(([k], i) => [k, i]));
   const program = (a: string, b: string) => {
-    const p = device.program(a, art?.lake ? b.replace(shader.head, shader.head + '#define LAKE\n') : b);
+    const flags = (art?.lake ? '#define LAKE\n' : '') + (art?.diurnal ? '#define TWILIGHT\n' : '');
+    const p = device.program(a, flags ? b.replace(shader.head, shader.head + flags) : b);
     p.samplers(units);
     p.pair('region', v.side * v.step, v.step * v.half);
     p.set('pixel', 1 / size);
@@ -133,7 +136,6 @@ export async function createScene(
   const water = program(shader.waterV, shader.waterF);
   const quad = device.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), [2]);
   const scale = resolution(device, quad);
-  const depth = [gl.DEPTH_ATTACHMENT];
   await progress(54);
   const hills = mountains(device, v);
   const lake = waterways(device, v);
@@ -148,13 +150,14 @@ export async function createScene(
   await progress(92);
   const bind = () => entries.forEach(([, map], i) => device.useTex(i, map));
   let previous:
-    | { eye: V3; dir: V3; vp: Mat; aspect: number; cone: number; time: number; shot?: number }
+    | { sun: V3; eye: V3; dir: V3; vp: Mat; aspect: number; cone: number; time: number; shot?: number }
     | undefined;
   return (frame: Frame, step = 0) => {
     const output = scale.select(frame.shot || (frame.photo && !art) ? 0 : step);
     const width = gl.drawingBufferWidth,
       height = gl.drawingBufferHeight;
     const { trip: p, shot } = frame;
+    const sun = frame.light?.sun ?? midday;
     const aspect = shot?.aspect ?? width / height;
     const { main, mirror: reflection, hide } = camera(v, frame, aspect);
     const time = frame.clock;
@@ -188,6 +191,7 @@ export async function createScene(
       program.matrix('lightVP', light.vp);
       program.vec('eye', eye);
       program.vec('sun', sun);
+      if (frame.light) program.vec('tint', frame.light.tint);
       program.set('time', time);
       program.set('mirror', reflected ? 1 : 0);
     }
@@ -215,7 +219,9 @@ export async function createScene(
           visible(a.x, a.y, a.z, a.radius)
         ) {
           program.matrix('bones[0]', a.pose);
+          if (a.marked && !shadow) program.set('marked', 1);
           device.draw(shadow && a.shadow ? a.shadow : a.shape);
+          if (a.marked && !shadow) program.set('marked', 0);
         }
     };
     if (!submerged) trees.update(main.eye);
@@ -236,7 +242,7 @@ export async function createScene(
       if (!submerged) plants(true);
     }
     figures(true, shadowVisible);
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, depth);
+    scale.discard();
     device.useTex(units.shadowMap, maps.shadowMap);
     const waterInFrame = !submerged && lake.visible(mainVisible);
     const aspectWidth = Math.min(width, Math.round(height * aspect)),
@@ -307,6 +313,7 @@ export async function createScene(
         !previous ||
         !delta ||
         time < previous.time ||
+        dot(sun, previous.sun) < 0.99995 ||
         time - previous.time >
           (art?.lake ? (high ? 0.138 : 0.218) : Math.min(altitude, 2) * (high ? 0.09 : 0.16)) ||
         previous.aspect !== aspect ||
@@ -317,9 +324,10 @@ export async function createScene(
       ) {
         device.useTex(units.image, null);
         draw(reflection, reflectVisible, true);
-        gl.invalidateFramebuffer(gl.FRAMEBUFFER, depth);
+        scale.discard();
         device.useTex(units.image, maps.image);
         previous = {
+          sun,
           eye: main.eye,
           dir: main.dir,
           vp: reflection.vp,

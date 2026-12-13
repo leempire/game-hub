@@ -1,3 +1,4 @@
+import { claim, type Calendar, type Cycle } from './cycle';
 import { credit, companion, type Family, type Pack } from './pack';
 import { swim as diveStep, type DiveRules, type Diver } from './swim';
 import { fly, type Flight, type Sky } from './air';
@@ -43,6 +44,7 @@ export interface HuntRules {
   story: { title: string; text: string; task: string; field: string; goal: number; site: number }[];
 }
 export interface WildRegion extends Region {
+  cycle: Calendar;
   air?: Sky;
   family?: Family;
   water?: DiveRules;
@@ -64,6 +66,7 @@ export interface Beast {
   speed: number;
 }
 export interface Wolf {
+  cycle: Cycle;
   air?: Flight;
   pack?: Pack;
   water?: Diver;
@@ -100,11 +103,13 @@ export interface Command {
   revision: number;
   orders: Order[];
   travel?: number;
+  rest?: number;
   learn?: number;
 }
-export type Intent = Pick<Command, 'travel' | 'learn'>;
+export type Intent = Pick<Command, 'travel' | 'learn' | 'rest'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
+  cycle: { offset: s.cycle.offset, marks: s.cycle.marks.slice() },
   ...(s.pack ? { pack: { ...s.pack, kin: s.pack.kin.slice() } } : {}),
   ...(s.water ? { water: { ...s.water, shells: s.water.shells.slice() } } : {}),
   ...(s.air ? { air: { ...s.air, used: s.air.used.slice() } } : {}),
@@ -181,6 +186,7 @@ function capture(w: Habitat, s: Wolf, a: Beast, kind: number, surprise: boolean)
   s.kills[kind]++;
   s.hidden += Number(surprise);
   s.carry += prey.rations;
+  claim(w, s, a);
   s.xp += prey.xp + (surprise ? w.data.hunt.hiddenBonus : 0);
   s.food = Math.min(100, s.food + prey.restore);
   s.energy = Math.min(100, s.energy + w.data.hunt.recoverHunt);

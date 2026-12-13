@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
-from app.game import wild, wild_sky, wild_lake, wild_pack
+from app.game import wild, wild_sky, wild_lake, wild_pack, wild_cycle
 from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
 from app.game.wild_world import DENS, HUNT, Range
@@ -46,9 +46,12 @@ class Command(BaseModel):
     orders: list[tuple[Frames, Axis, Axis, Flags]] = Field(default_factory=list, max_length=200)
     travel: StrictInt | None = Field(None, ge=0, lt=len(DENS))
     learn: StrictInt | None = Field(None, ge=0, lt=len(HUNT['talents']))
+    rest: StrictInt | None = Field(None, ge=0, lt=len(wild_cycle.PHASES))
 
     @model_validator(mode='after')
     def validate_batch(self):
+        if self.rest is not None and self.travel is None:
+            raise ValueError('选时需要回到已发现的巢穴')
         if self.travel is not None and self.learn is not None:
             raise ValueError('请分开执行')
         if not self.orders and self.travel is None and self.learn is None:
@@ -67,6 +70,8 @@ def _load(conn, uid, animal):
         engine, world = ENGINES[animal]
         return dict(revision=0, state=engine.start(world())), ''
     state = json.loads(row['state_json'])
+    if 'cycle' not in state:
+        state['cycle'] = wild_cycle.start(state['tick'])
     if animal is None and 'pack' not in state:
         state['pack'] = wild_pack.start()
     return dict(revision=row['revision'], state=state), row['receipt']
@@ -104,7 +109,9 @@ def _apply(action, uid, animal):
     engine, world = ENGINES[animal]
     if animal is not None and any(flags & 8 for _, _, _, flags in action.orders):
         raise HTTPException(422, '仅灰狼可以长嗥')
-    digest = hashlib.sha256(action.model_dump_json().encode()).hexdigest()
+    # 没有选时的旧请求沿用原来的摘要，升级前丢失的回执仍能重试。
+    payload = action.model_dump_json(exclude={'rest'} if action.rest is None else None)
+    digest = hashlib.sha256(payload.encode()).hexdigest()
     conn = get_conn()
     try:
         data, last = _load(conn, uid, animal)
@@ -119,6 +126,8 @@ def _apply(action, uid, animal):
                 engine.learn(state, action.learn)
             if action.travel is not None:
                 engine.travel(world(), state, action.travel)
+                if action.rest is not None:
+                    wild_cycle.rest(world(), state, action.rest)
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
 
