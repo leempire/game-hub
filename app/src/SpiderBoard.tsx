@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { colors, spiderTable } from './theme';
+import { colors, lastMoveMark, spiderTable } from './theme';
 import { SpiderState, spiderRank } from './spider';
 
 export function Spade({ size = 18, color = colors.text }: { size?: number; color?: string }) {
@@ -13,27 +13,32 @@ export function Spade({ size = 18, color = colors.text }: { size?: number; color
 interface Props {
   game: SpiderState;
   selected?: { source: number; index: number } | null;
+  recommendedTarget?: number;
   onPick?: (source: number, index: number) => void;
 }
 
 /** 明牌露出 44px，暗牌压缩；手机滚动看十列，避免缩成无法点击的小牌。 */
-export default function SpiderBoard({ game, selected, onPick }: Props) {
+export default function SpiderBoard({ game, selected, recommendedTarget, onPick }: Props) {
   const targets = selected ? game.legal_moves.filter(m =>
     m.source === selected.source && m.index === selected.index).map(m => m.target) : [];
   return <ScrollView horizontal nestedScrollEnabled style={styles.scroller}
     contentContainerStyle={styles.table} testID="spider-board">
     {game.columns.map((column, source) => {
+      const eligible = targets.includes(source);
+      const recommended = eligible && source === recommendedTarget;
       let top = 0;
       const positions = column.map(rank => { const at = top; top += rank === null ? 12 : 44; return at; });
       const height = column.length ? positions[positions.length - 1] + 78 : 110;
       return <View key={source} style={[styles.column, { height: height + 44 }]}>
         <TouchableOpacity accessibilityRole={onPick ? 'button' : undefined}
-          accessibilityLabel={`第${source + 1}列${targets.includes(source) ? '，可放置' : ''}`}
+          accessibilityLabel={`第${source + 1}列${recommended ? '，推荐目标' : eligible ? '，可放置' : ''}`}
           onPress={() => onPick?.(source, column.length - 1)} style={styles.columnLabel}
           testID={`spider-column-${source}`}>
-          <Text style={styles.columnText}>{source + 1}{targets.includes(source) ? ' 可放' : ''}</Text>
+          <Text style={[styles.columnText, recommended && styles.recommendationText]}>
+            {source + 1}{recommended ? ' 推荐' : eligible ? ' 可放' : ''}
+          </Text>
         </TouchableOpacity>
-        <View style={[styles.slot, targets.includes(source) && styles.target, { height }]}>
+        <View style={[styles.slot, eligible && styles.target, recommended && styles.recommendation, { height }]}>
           {!column.length && <TouchableOpacity style={styles.empty} onPress={() => onPick?.(source, 0)}
             accessibilityRole={onPick ? 'button' : undefined} accessibilityLabel={`第${source + 1}列空位`}
             testID={`spider-empty-${source}`}><Spade color={colors.white} /></TouchableOpacity>}
@@ -60,8 +65,10 @@ const styles = StyleSheet.create({
   column: { width: 54 },
   columnLabel: { height: 44, justifyContent: 'center', alignItems: 'center' },
   columnText: { color: colors.white, fontSize: 12, fontWeight: '700' },
+  recommendationText: { color: lastMoveMark },
   slot: { width: 54, borderRadius: 7, borderWidth: 1, borderColor: colors.borderStrong },
   target: { borderWidth: 3, borderColor: colors.white },
+  recommendation: { borderColor: lastMoveMark },
   empty: { width: 50, minHeight: 96, justifyContent: 'center', alignItems: 'center' },
   card: { position: 'absolute', left: -1, width: 54, height: 78, borderRadius: 6,
     borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.white },
