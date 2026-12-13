@@ -8,6 +8,7 @@ import { animalModel, animalRig } from './animals';
 import { ranger, stride } from './ranger';
 import { forest } from './forest';
 import * as shader from './shaders';
+import { resolution } from './resolve';
 
 export const ids = {
   crag: require('../../assets/ridge/rock_face_04_diff_1k.jpg'),
@@ -131,6 +132,8 @@ export async function createScene(
     figureShadow = program(shader.figureV, shader.shadowF);
   const water = program(shader.waterV, shader.waterF);
   const quad = device.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), [2]);
+  const scale = resolution(device, quad);
+  const depth = [gl.DEPTH_ATTACHMENT];
   await progress(54);
   const hills = mountains(device, v);
   const lake = waterways(device, v);
@@ -147,7 +150,8 @@ export async function createScene(
   let previous:
     | { eye: V3; dir: V3; vp: Mat; aspect: number; cone: number; time: number; shot?: number }
     | undefined;
-  return (frame: Frame) => {
+  return (frame: Frame, step = 0) => {
+    const output = scale.select(frame.shot || (frame.photo && !art) ? 0 : step);
     const width = gl.drawingBufferWidth,
       height = gl.drawingBufferHeight;
     const { trip: p, shot } = frame;
@@ -232,6 +236,7 @@ export async function createScene(
       if (!submerged) plants(true);
     }
     figures(true, shadowVisible);
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, depth);
     device.useTex(units.shadowMap, maps.shadowMap);
     const waterInFrame = !submerged && lake.visible(mainVisible);
     const aspectWidth = Math.min(width, Math.round(height * aspect)),
@@ -240,7 +245,8 @@ export async function createScene(
       vp = cam.vp;
       eye = cam.eye;
       reflected = reflect;
-      device.targetView(reflect ? mirror : undefined);
+      if (reflect) device.targetView(mirror);
+      else scale.begin(output);
       clear();
       if (!reflect && shot)
         gl.viewport(
@@ -311,6 +317,7 @@ export async function createScene(
       ) {
         device.useTex(units.image, null);
         draw(reflection, reflectVisible, true);
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, depth);
         device.useTex(units.image, maps.image);
         previous = {
           eye: main.eye,
@@ -324,6 +331,7 @@ export async function createScene(
       }
     }
     draw(main, mainVisible, false);
+    scale.finish(output);
     gl.bindVertexArray(null);
     return main;
   };

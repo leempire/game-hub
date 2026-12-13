@@ -95,6 +95,9 @@ export class Drive {
     this.publish();
   }
   get = () => this.state;
+  get adaptive() {
+    return this.options.adaptive;
+  }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => {

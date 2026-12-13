@@ -132,7 +132,7 @@ export type Match = Season & {
 export type Position = { x: number; z: number; yaw: number; speed: number; meters: number };
 export type Truck = Position & { driver: Driver };
 export type FarmFrame = Frame & { trucks: Truck[]; uid: number; mills: number; millAngle: number[] };
-export type Options = { quality: Quality; sound: boolean; counter: boolean };
+export type Options = { adaptive: boolean; quality: Quality; sound: boolean; counter: boolean };
 export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | null;
 export type Action =
   | 'sync'

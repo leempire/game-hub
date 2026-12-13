@@ -28,3 +28,24 @@ export function harvestFlow(ack: (seed: number, frame: number) => boolean) {
     reset,
   };
 }
+
+// 网络正常但 JS 线程忙时，超时定时器可能比已排队的 WS 消息先得到执行机会。
+// 如果这次检查本身也明显迟到，留一个事件循环处理积压。没有收到新包时下一次仍会重连。
+export function harvestWatchdog(start: number) {
+  let previous = start;
+  let deferred: number | undefined;
+  return (now: number, lastMessage: number) => {
+    const stalled = now - previous > 3000;
+    previous = now;
+    if (now - lastMessage <= 6500) {
+      deferred = undefined;
+      return false;
+    }
+    if (stalled && deferred !== lastMessage) {
+      deferred = lastMessage;
+      return false;
+    }
+    deferred = undefined;
+    return true;
+  };
+}

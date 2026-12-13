@@ -51,6 +51,8 @@ def main():
     parser.add_argument("--frames", type=int, default=30)
     parser.add_argument("--game", choices=["ridge", "wild", "eagle", "otter", "dive", "harvest"])
     parser.add_argument("--quality", choices=["low", "high"])
+    parser.add_argument("--step", type=int, choices=range(4), default=0, help="固定内部渲染档位，0 为原始分辨率")
+    parser.add_argument("--compare", action="store_true", help="原始分辨率和指定档位按 ABBA 顺序各测试两轮")
     opts = parser.parse_args()
     if not 5 <= opts.frames <= 300:
         parser.error("帧数应为 5 到 300")
@@ -67,9 +69,10 @@ def main():
                 page.goto("https://scene.invalid/")
                 page.add_script_tag(content=script)
                 result = page.evaluate(
-                    "args=>window.landscape(args)", dict(scene, quality=quality, count=opts.frames)
+                    "args=>window.landscape(args)", dict(scene, quality=quality, count=opts.frames, step=opts.step, compare=opts.compare)
                 )
-                print(json.dumps(result), flush=True)
+                for row in result if opts.compare else [result]:
+                    print(json.dumps(row), flush=True)
                 page.close()
         browser.close()
 

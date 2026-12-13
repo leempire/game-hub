@@ -252,6 +252,8 @@ def main():
             if el(a, "resume").is_visible():
                 el(a, "resume").click()
             el(a, "menu").click()
+            el(a, "menu-adaptive").click()
+            expect(el(a, "menu-adaptive")).to_contain_text("动态分辨率 · 关")
             el(a, "menu-home").click()
             game(
                 host,

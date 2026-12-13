@@ -194,3 +194,31 @@ test('仰俯与横竖屏切换后，回看仍使用保存的镜头与画幅', ()
   assert.ok(Math.abs(Math.hypot(...main.across) / Math.hypot(...main.up) - shot.aspect) < 1e-6);
   game.dispose();
 });
+
+test('自适应渲染以持续提交为准，暂停、短暂掉帧和 30 帧节奏保持画质', () => {
+  const { FrameBudget, pictureScale } = load('budget');
+  const control = new FrameBudget();
+  let now = 0;
+  function play(count, dt) {
+    let level = -1;
+    for (let i = 0; i < count; i++) level = control.submit((now += dt));
+    return level;
+  }
+  assert.equal(play(80, 33.33), 0);
+  assert.equal(play(1, 2300), 0);
+  assert.equal(play(80, 33.33), 0);
+  assert.equal(play(6, 90), 0);
+  control.pause();
+  assert.equal(play(1, 300000), 0);
+  assert.equal(play(9, 90), 1);
+  assert.equal(play(70, 16), 1);
+  assert.equal(play(220, 16), 0);
+  assert.equal(play(40, 132), 3);
+  control.pause();
+  assert.equal(play(90, 33), 3);
+  assert.equal(play(1000, 16.6), 0);
+  assert.equal(pictureScale(3, 1920, 1080), 0.6);
+  assert.equal(pictureScale(3, 480, 222), 1);
+  assert.equal(pictureScale(3, 272, 593), 236 / 272);
+  assert.equal(pictureScale(3, 593, 272), 236 / 272);
+});

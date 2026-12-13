@@ -1,4 +1,4 @@
-import { harvestFlow } from '../harvest/flow';
+import { harvestFlow, harvestWatchdog } from '../harvest/flow';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -25,11 +25,17 @@ import type { Action, Farm, Match, Options } from '../harvest/types';
 
 const prefs = 'harvest.options.v1';
 function settings(raw: string | null): Options {
-  const start: Options = { quality: Platform.OS === 'web' ? 'high' : 'low', sound: true, counter: false };
+  const start: Options = {
+    adaptive: true,
+    quality: Platform.OS === 'web' ? 'high' : 'low',
+    sound: true,
+    counter: false,
+  };
   try {
     const p = JSON.parse(raw ?? '{}');
     return {
       quality: ['high', 'low'].includes(p.quality) ? p.quality : start.quality,
+      adaptive: p.adaptive !== false,
       sound: p.sound !== false,
       counter: p.counter === true,
     };
@@ -197,10 +203,11 @@ export default function HarvestScreen({ code }: { code: string }) {
       (seed, frame) => !!link && !stopped && !done && link.send({ type: 'harvest_ack', seed, frame }),
     );
     let last = Date.now();
+    const timedOut = harvestWatchdog(last);
     const timer = setInterval(() => {
       if (done || stopped || leaving.current) return;
       if (!link && Date.now() - last > 20000) scope.abort();
-      else if (link && Date.now() - last > 6500 && AppState.currentState === 'active') {
+      else if (link && AppState.currentState === 'active' && timedOut(Date.now(), last)) {
         last = Date.now();
         active?.offline();
         link.reconnect();

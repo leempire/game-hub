@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { Asset } from 'expo-asset';
+import { requireOptionalNativeModule } from 'expo';
 import { createAudioPlayer } from 'expo-audio';
 
 interface Channel {
@@ -59,7 +60,42 @@ function web(ctx: AudioContext, source: number, loop: boolean): Channel {
   };
 }
 
+type SoundBank = {
+  load(name: string): number;
+  play(id: number, loop: boolean): void;
+  change(id: number, gain: number, rate: number): void;
+  stop(id: number): void;
+  free(id: number): void;
+};
+const bank = Platform.OS === 'android' ? requireOptionalNativeModule<SoundBank>('GameHubSceneSound') : null;
+
+function clip(bank: SoundBank, id: number, loop: boolean): Channel {
+  let volume = -1,
+    speed = 1;
+  return {
+    start: () => bank.play(id, loop),
+    pause: () => bank.stop(id),
+    free: () => bank.free(id),
+    set(gain, rate) {
+      if (Math.abs(volume - gain) > 0.004 || Math.abs(speed - rate) > 0.024) {
+        volume = gain;
+        speed = rate;
+        bank.change(id, gain, rate);
+      }
+    },
+  };
+}
+
 function android(source: number, loop: boolean): Channel {
+  if (bank) {
+    try {
+      const resource = Asset.fromModule(source).uri;
+      const id = bank.load(resource);
+      if (id > 0) return clip(bank, id, loop);
+    } catch {
+      // 无声音池或未内嵌的资源仍走 Expo Audio。
+    }
+  }
   const p = createAudioPlayer(source);
   p.loop = loop;
   p.shouldCorrectPitch = false;

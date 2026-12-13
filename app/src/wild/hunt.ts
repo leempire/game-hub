@@ -22,6 +22,7 @@ import {
 } from './sim';
 
 export interface Options {
+  adaptive: boolean;
   quality: Quality;
   sound: boolean;
   first: boolean;
@@ -30,6 +31,7 @@ export interface Options {
   fps: boolean;
 }
 export const defaults: Options = {
+  adaptive: true,
   quality: 'high',
   sound: true,
   first: false,
@@ -271,6 +273,9 @@ export class Hunt {
     this.publish();
   }
   get = () => this.state;
+  get adaptive() {
+    return this.options.adaptive;
+  }
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
     return () => {

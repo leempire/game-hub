@@ -19,6 +19,7 @@ function parse(raw: string | null): Options {
   try {
     const o = JSON.parse(raw ?? '{}') ?? {};
     return {
+      adaptive: o.adaptive !== false,
       sound: o.sound !== false,
       guides: o.guides !== false,
       quality: o.quality === 'low' ? 'low' : 'high',

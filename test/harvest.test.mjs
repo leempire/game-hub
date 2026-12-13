@@ -323,3 +323,20 @@ test('只有刷新界面才确认接收，多帧合并且断开后不会再确�
     [99, 0],
   ]);
 });
+
+test('渲染长帧后先处理队列内的状态消息，真正断网时仍会重连', () => {
+  const source = readFileSync(new URL('../app/src/harvest/flow.ts', import.meta.url), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  runInNewContext(js, { exports });
+  const expired = exports.harvestWatchdog(0);
+  assert.equal(expired(1500, 700), false);
+  assert.equal(expired(9300, 700), false);
+  assert.equal(expired(10800, 9400), false);
+  assert.equal(expired(18400, 9400), false);
+  assert.equal(expired(26100, 9400), true);
+  for (const at of [27600, 29100, 30600, 32100]) assert.equal(expired(at, 26100), false);
+  assert.equal(expired(33600, 26100), true);
+});
