@@ -8,7 +8,7 @@ export type Supply = {
 };
 export type Offer = {
   key: string; label: string; confirm: string; effect: string; enabled: boolean;
-  costs: { label: string; need: string; have: string; short: boolean }[];
+  costs: { label: string; need: string; have: string; short: boolean; missing?: string }[];
 };
 export type Unit = { art: string; title: string; value: string; status: string; intro: string; offers: Offer[] };
 export type Rank = { place: number; me: boolean; tier: number; title: string; count: string; name: string };

@@ -1,5 +1,6 @@
 """Run with python test/run_e2e_isolated.py e2e_revolution. Only the throwaway account is advanced."""
 import json
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -14,7 +15,7 @@ DB = None
 
 def advance_fixture(uid, *, late=False):
     assert DB and Path(DB).parent.name.startswith("gamehub-release-e2e-")
-    with sqlite3.connect(DB) as db:
+    with closing(sqlite3.connect(DB)) as db, db:
         save, = db.execute("SELECT state FROM revolution_saves WHERE user_id=?", (uid,)).fetchone()
         state = json.loads(save)
         if late:
@@ -45,7 +46,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     errors = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        browser = pw.chromium.launch(headless=True, executable_path=os.environ.get("GAMEHUB_TEST_CHROMIUM"))
         user = Player(browser, errors, 390, 844, touch=True, nickname="星河")
         page = user.page
         page.add_init_script("""
@@ -96,6 +97,7 @@ def main():
             page.get_by_test_id("game-card-revolution").tap()
             expect(item("balance-items")).to_have_text("10")
             expect(item("action-compile:0")).to_be_enabled()
+            expect(item("action-run:0")).to_contain_text("还差")
             screenshot(page, 390, 844, "start")
             for width, height in ((568, 320), (667, 375)):
                 screenshot(page, width, height, "short-"+str(width))
@@ -109,6 +111,7 @@ def main():
             assert page.evaluate("tracks.size === 0")
             tap("info-item0")
             expect(item("dialog")).to_contain_text("每秒产出")
+            expect(item("dialog")).to_contain_text("还差")
             expect(item("next")).to_be_disabled()
             expect(item("dialog")).to_contain_text("指示灯")
             screenshot(page, 390, 844, "bit")

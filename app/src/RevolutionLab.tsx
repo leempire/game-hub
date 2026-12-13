@@ -123,17 +123,20 @@ export function UnitCard({ unit, busy, posting, act, inspect, panel, highlighted
       {unit.offers.map((offer, i) => {
         const enabled = offer.enabled && !busy;
         const costs = offer.costs.map(cost => cost.need + ' ' + cost.label).join('、');
+        const missing = offer.costs.filter(cost => cost.short && cost.missing)
+          .map(cost => cost.missing + ' ' + cost.label).join('、');
         const primary = i === 0 && offer.enabled;
         return <Pressable testID={'evo-action-'+offer.key} accessibilityRole="button"
           key={offer.key} accessibilityState={{ disabled: !enabled }} disabled={!enabled}
-          accessibilityLabel={unit.title + ' ' + offer.label + '，' + offer.effect + (costs ? '，消耗' + costs : '')}
+          accessibilityLabel={unit.title + ' ' + offer.label + '，' + offer.effect +
+            (costs ? '，消耗 ' + costs : '') + (missing ? '，还差 ' + missing : '')}
           onPress={() => act(offer, unit)} style={({ pressed }) => [s.buy, !offer.enabled && s.unavailable,
             primary && { borderColor: accent, backgroundColor: accent }, pressed && s.pressed]}>
           <Text style={[s.buyTitle, !offer.enabled && s.muted, primary && s.dark]}>
             {posting === offer.key ? '正在提交…' : offer.label}
           </Text>
           {offer.costs.map(cost => <Text key={cost.label} style={[s.cost, cost.short && s.short, primary && s.dark]}>
-            {cost.need} {cost.label}
+            {cost.need} {cost.label}{cost.short && cost.missing ? ` · 还差 ${cost.missing}` : ''}
           </Text>)}
         </Pressable>;
       })}

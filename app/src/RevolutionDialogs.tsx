@@ -103,7 +103,7 @@ function Collection({ data, selected, select, close }: {
         <Text style={s.bold}>{offer.label}</Text>
         <Text style={s.body}>{offer.effect}</Text>
         {offer.costs.map(cost => <Text key={cost.label} style={[s.body, cost.short && s.red]}>
-          {cost.label} · 持有 {cost.have} / 需要 {cost.need}
+          {cost.label} · 持有 {cost.have} / 需要 {cost.need}{cost.short && cost.missing ? ` · 还差 ${cost.missing}` : ''}
         </Text>)}
       </View>)}
     </>}

@@ -25,7 +25,8 @@ def _label(k):
 def _offer(gs, r, recipe, batch):
     q = game.quote(gs, recipe, batch)
     a = gs["amounts"]
-    costs = [dict(label=_label(k), need=fmt(v), have=fmt(a[k]), short=a[k] < v)
+    costs = [dict(label=_label(k), need=fmt(v), have=fmt(a[k]), short=a[k] < v,
+                  missing=fmt(max(D(0), v - a[k])))
              for k, v in q.costs.items()]
     action, _, index = recipe.key.partition(":")
     label = "制造" if action == "build" else recipe.label
