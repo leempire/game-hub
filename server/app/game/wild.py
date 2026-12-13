@@ -2,7 +2,7 @@
 import math
 
 from .landscape import clamp
-from . import wild_pack
+from . import wild_pack, wild_cycle
 from .wild_world import HUNT as H, RULES as R, Range
 
 
@@ -19,6 +19,7 @@ def start(world: Range):
                 found=[0], kills=[0 for _ in world.data['species']], hidden=0, chapter=0, leaps=0,
                 leap=0, ready=0, hit=False, stealth=False, sprint=False, speed=0,
                 beasts=[_animal(i, spawns) for i in range(len(spawns))])
+    state['cycle'] = wild_cycle.start()
     if 'family' in world.data:
         state['pack'] = wild_pack.start()
     return state
@@ -102,6 +103,7 @@ def _capture(w, s, a, k, surprise):
     s['kills'][k] += 1
     s['hidden'] += int(surprise)
     s['carry'] += prey['rations']
+    wild_cycle.credit(w, s, a)
     s['xp'] += prey['xp'] + (w.data['hunt']['hiddenBonus'] if surprise else 0)
     s['food'] = min(100, s['food'] + prey['restore'])
     s['energy'] = min(100, s['energy'] + w.data['hunt']['recoverHunt'])

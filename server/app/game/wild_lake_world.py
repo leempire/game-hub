@@ -4,6 +4,7 @@ import math
 import random
 
 from .landscape import Landscape
+from .wild_cycle import calendar
 from .wild_world import HUNT, RULES
 
 HOLTS = [
@@ -255,7 +256,7 @@ class Lake(Landscape):
                         2,
                     )
                 )
-        self.data.update(hunt=FISHING, spawns=starts, water=WATER, levels=levels)
+        self.data.update(hunt=FISHING, spawns=starts, water=WATER, levels=levels, cycle=calendar("otter", self.rules["rate"]))
         # 远岸与水下石脊。鱼群附近留出鱼尾摆动与追逐所需的空间。
         clear = [(d["x"], d["z"]) for d in HOLTS] + SHELLS + [(x, z) for _, x, z in starts]
         for _ in range(10100):

@@ -2,6 +2,7 @@
 
 import random
 from .landscape import Landscape
+from .wild_cycle import calendar
 from .wild_world import HUNT, RULES
 
 NESTS = [
@@ -238,7 +239,7 @@ class Plateau(Landscape):
             starts.append([k, x, z])
             if len(starts) >= 85:
                 break
-        self.data.update(hunt=CHASE, spawns=starts, air=FLIGHT)
+        self.data.update(hunt=CHASE, spawns=starts, air=FLIGHT, cycle=calendar("eagle", self.rules["rate"]))
         clear = [(d["x"], d["z"], 11) for d in NESTS] + [(x, z, 7) for _, x, z in starts]
         self._forest(rng, clear)
 

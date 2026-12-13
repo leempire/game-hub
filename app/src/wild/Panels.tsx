@@ -8,10 +8,13 @@ import { GAME_HELP } from '../help';
 import { s, Key, SwitchAnimal, Meter, type Layout, type Glyph } from './ui';
 import { rank, progress, points } from './sim';
 import type { Panel } from './hunt';
+import { WatchKey, Watches } from './Watches';
+import { marked } from './cycle';
 const airTitles = { learn: '金雕的天赋', story: '飞越峡江', map: '台地与风线', controls: '飞行指南' };
 const titles: Record<Exclude<Panel, null>, string> = {
   map: '领地与追踪',
   story: '迁徙故事',
+  cycle: '晨昏追迹',
   learn: '狼的天赋',
   settings: '画面与操作',
   pause: '野境追踪',
@@ -101,6 +104,7 @@ function Story({ game, state }: Layout) {
   const goal = task ? Math.min(progress(p)[task.field], task.goal) : 0;
   return (
     <>
+      <WatchKey game={game} state={state} />
       <View style={s.surface}>
         <Text style={[s.desc, s.num, { color: c.honey }]}>
           {task
@@ -238,6 +242,7 @@ function MapPanel({ game, state, width, height }: Layout) {
   const w = game.v,
     p = state.wolf,
     dens = w.data.places;
+  const quarry = p.beasts[marked(w, p)];
   const nearest = dens.reduce((best, d, i) => (meters(p, d) < meters(p, dens[best]) ? i : best), 0);
   const [index, pick] = useState(state.mark >= 0 ? state.mark : nearest);
   const d = dens[index],
@@ -334,6 +339,15 @@ function MapPanel({ game, state, width, height }: Layout) {
               </Pressable>
             );
           })}
+          {quarry && !quarry.down && (
+            <View
+              pointerEvents="none"
+              testID="wild-watch-pin"
+              style={{ position: 'absolute', left: at(quarry.x) - 10, top: at(quarry.z) - 10 }}
+            >
+              <Ionicons name="star" size={20} color={c.honey} style={s.shadow} />
+            </View>
+          )}
           <View
             pointerEvents="none"
             style={{
@@ -495,6 +509,7 @@ function Pause({ game, state, width, change }: Layout) {
   const nav: [Exclude<Panel, null>, string, Glyph][] = [
     ['map', '领地地图', 'map-outline'],
     ['story', '迁徙故事', 'book-outline'],
+    ['cycle', '晨昏追迹', 'time-outline'],
     ['learn', '狼的天赋', 'sparkles-outline'],
     ['settings', '画面设置', 'options-outline'],
     ['controls', '追踪指南', 'help-circle-outline'],
@@ -571,6 +586,8 @@ export function Panels(props: Layout) {
         <ScrollView key={panel} style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10, padding: 14 }}>
           {panel === 'pause' ? (
             <Pause {...props} />
+          ) : panel === 'cycle' ? (
+            <Watches {...props} />
           ) : panel === 'story' ? (
             <Story {...props} />
           ) : panel === 'map' ? (

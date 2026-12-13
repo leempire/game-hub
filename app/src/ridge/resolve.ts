@@ -1,6 +1,14 @@
-import type { BufferSet, Device, Target } from '../cape/gl';
+import type { BufferSet, Device, Target, GL } from '../cape/gl';
 import { firstReduction, pictureScale } from './budget';
 import { head } from './shaders';
+
+// expo-gl 的 invalidateFramebuffer 在移动参数数组后又访问原数组，原生端跳过此可选提示。
+// 深度仍由下一次 draw 前的 clear 重置。WebGL2 上可让分块 GPU 避免回写临时深度。
+export function depthDiscard(gl: GL) {
+  if ('endFrameEXP' in gl || typeof gl.invalidateFramebuffer !== 'function') return () => {};
+  const attachments = [gl.DEPTH_ATTACHMENT];
+  return () => gl.invalidateFramebuffer(gl.FRAMEBUFFER, attachments);
+}
 
 // 仅缩放场景。分辨率档位共用一张图，切档时改 viewport，避免重建纹理和 FBO。
 // WebGL2 不能直接 blit 到开启 MSAA 的默认缓冲，故用独立的线性采样通道。
@@ -32,7 +40,7 @@ void main(){
   let width = 0,
     height = 0;
   let disabled = false;
-  const depth = [gl.DEPTH_ATTACHMENT];
+  const discard = depthDiscard(gl);
 
   function select(level: number) {
     const w = gl.drawingBufferWidth,
@@ -66,7 +74,7 @@ void main(){
 
   function finish(dest?: Target) {
     if (!dest) return;
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, depth);
+    discard();
     device.targetView();
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -77,5 +85,5 @@ void main(){
     device.draw(quad);
   }
 
-  return { select, begin, finish };
+  return { select, begin, finish, discard };
 }

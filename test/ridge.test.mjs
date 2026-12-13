@@ -222,3 +222,24 @@ test('自适应渲染以持续提交为准，暂停、短暂掉帧和 30 帧节�
   assert.equal(pictureScale(3, 272, 593), 236 / 272);
   assert.equal(pictureScale(3, 593, 272), 236 / 272);
 });
+
+test('临时深度回收只对浏览器 WebGL2 提示，Expo GL 不调用可选接口', () => {
+  const { depthDiscard } = load('resolve');
+  let calls = 0;
+  const gl = {
+    FRAMEBUFFER: 10,
+    DEPTH_ATTACHMENT: 5,
+    invalidateFramebuffer(k, attachments) {
+      assert.equal(k, this.FRAMEBUFFER);
+      assert.deepEqual([...attachments], [this.DEPTH_ATTACHMENT]);
+      calls++;
+    },
+  };
+  depthDiscard({ ...gl, endFrameEXP() {} })();
+  depthDiscard({})();
+  assert.equal(calls, 0);
+  const discard = depthDiscard(gl);
+  discard();
+  discard();
+  assert.equal(calls, 2);
+});

@@ -6,6 +6,8 @@ import { WorldPads } from '../WorldPads';
 import { wildColors as c } from '../theme';
 import { angle, meters, clamp } from '../ridge/world';
 import { echo } from './pack';
+import { faces } from './Watches';
+import { timeOfDay } from './cycle';
 import { rank, points, progress } from './sim';
 import { s, Meter, type Glyph, type Layout } from './ui';
 
@@ -15,6 +17,8 @@ function Status({ game, state, width, height }: Layout) {
   const small = width < 440 || height < 305;
   const gained = points(w, p);
   const task = w.data.hunt.story[p.chapter];
+  const i = Math.floor(timeOfDay(w, p));
+  const stage = w.data.cycle.phases[i];
   const n = task ? Math.min(progress(p)[task.field], task.goal) : 0;
   return (
     <View style={{ position: 'absolute', left: 9, top: 8, width: small ? 146 : 178 }}>
@@ -90,19 +94,21 @@ function Status({ game, state, width, height }: Layout) {
         onPress={() => game.open('story')}
         style={[s.row, { height: 44, gap: 5, paddingHorizontal: 4 }]}
       >
-        <Ionicons name="book-outline" size={16} color={c.honey} style={s.shadow} />
+        <Ionicons name={faces[i]} size={16} color={c.honey} style={s.shadow} />
         <Text
           numberOfLines={1}
           maxFontSizeMultiplier={1.1}
           style={[s.num, s.shadow, { flex: 1, color: c.bone, fontSize: small ? 12 : 13 }]}
         >
-          {task
-            ? task.task + ' ' + n + '/' + task.goal
-            : p.water
-              ? '家族团聚　自由潜游'
-              : p.air
-                ? '幼雕归巢　自由飞行'
-                : '族群重聚　自由探索'}
+          {state.quarry >= 0
+            ? stage.name + ' · ' + stage.title
+            : task
+              ? task.task + ' ' + n + '/' + task.goal
+              : p.water
+                ? '家族团聚　自由潜游'
+                : p.air
+                  ? '幼雕归巢　自由飞行'
+                  : '族群重聚　自由探索'}
         </Text>
         <Ionicons name="chevron-forward" size={13} color={c.bone} style={s.shadow} />
       </Pressable>

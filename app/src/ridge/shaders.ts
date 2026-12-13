@@ -9,13 +9,28 @@ uniform vec3 eye, sun;
 uniform float time, mirror;
 uniform vec2 region;
 uniform float autumn, plateau;
+#ifdef TWILIGHT
+// 黄昏、星夜和黎明的混合权重。空间直射光、散射光与水面共用这一组参数。
+uniform vec3 tint;
+vec3 dayTone(vec3 daylight,vec3 sunset,vec3 midnight,vec3 dawn){
+  return daylight*(1.-dot(tint,vec3(1.)))+sunset*tint.x+midnight*tint.y+dawn*tint.z;
+}
+#endif
 uniform sampler2D map, noiseTex, clouds;
 float sat(float x){return clamp(x,0.,1.);}
 vec2 mapUV(vec2 x){return x/region.x+.5;}
 float noise(vec2 p){return texture(noiseTex,p).b;}
 vec3 horizon(vec3 d){
   float glow=pow(max(0.,dot(d,sun)),6.);
-  return mix(vec3(.712,.817,.889),vec3(1.,.866,.696),glow*.82);
+  vec3 clearSky=mix(vec3(.712,.817,.889),vec3(1.,.866,.696),glow*.82);
+#ifdef TWILIGHT
+  return dayTone(clearSky,
+    mix(vec3(.805,.485,.508),vec3(1.17,.76,.37),glow),
+    mix(vec3(.105,.166,.278),vec3(.31,.434,.549),glow*.76),
+    mix(vec3(.775,.647,.769),vec3(1.12,.848,.619),glow));
+#else
+  return clearSky;
+#endif
 }
 #ifdef LAKE
 // 光束的方向跟着太阳，水下的衰减取决于真实光程和所在深度。
@@ -28,6 +43,9 @@ vec3 lakeFog(vec3 d){
   float run=noise(rip+time*vec2(.006,.003));
   float shafts=smoothstep(.3,.82,bands)*(.076+.179*t)+
     smoothstep(.29,.81,run)*smoothstep(-.4,.48,d.y)*(.097+.23*t);
+#ifdef TWILIGHT
+  level*=1.-.50*tint.y-.22*(tint.x+tint.z);
+#endif
   return level*(mix(vec3(.018,.118,.176),vec3(.14,.69,.72),smoothstep(-.76,1.,d.y))
     + vec3(.58,.95,.97)*(shafts+.261*t));
 }
@@ -41,6 +59,9 @@ vec3 ceiling(vec3 d){
   float radius=smoothstep(.61,.688,bounced.y);
   float sparkle=pow(sat(dot(bounced,sun)),82.);
   vec3 skyColor=mix(vec3(.104,.528,.506),vec3(.807,.978,1.),radius);
+#ifdef TWILIGHT
+  skyColor*=dayTone(vec3(1.),vec3(1.,.66,.48),vec3(.19,.29,.57),vec3(1.,.79,.73));
+#endif
   float wave=smoothstep(.17,.49,d.y)*(.17*ripples.y+.123*ripples.x);
   return mix(mist,skyColor+wave+sparkle*.49,smoothstep(.026,.54,d.y)*exp(.018*eye.y/d.y));
 }
@@ -70,8 +91,13 @@ vec3 atmosphere(vec3 col,vec3 p){
 #endif
   float fog=.00104*mix(1.19,.69,smoothstep(5.,264.,max(0.,p.y)*.63+max(0.,eye.y)*.37));
   if(plateau>.5)fog=mix(.00143,.00182,smoothstep(44.,232.,eye.y));
+  vec3 air=vec3(.52,.691,.818);
+#ifdef TWILIGHT
+  fog*=1.+tint.x*.14+tint.y*.21+tint.z*.37;
+  air=dayTone(air,vec3(.467,.392,.535),vec3(.032,.066,.142),vec3(.563,.546,.704));
+#endif
   float t=1.-exp(-pow(dist*fog,1.17));
-  vec3 haze=mix(horizon(d),vec3(.52,.691,.818),smoothstep(.04,.6,d.y)*.56);
+  vec3 haze=mix(horizon(d),air,smoothstep(.04,.6,d.y)*.56);
   return mix(col,haze,t);
 }
 vec3 sky(vec3 d){
@@ -89,8 +115,37 @@ vec3 sky(vec3 d){
   vec3 blue=mix(vec3(.403,.699,.87),vec3(.063,.305,.568),smoothstep(.05,.91,y));
   vec3 c=mix(mix(blue,photo,.57),photo,white);
   c=mix(c,vec3(.064,.266,.537),smoothstep(.8,1.,y));
+  vec3 disk=vec3(1.,.762,.489);
+#ifdef TWILIGHT
+  float altitude=smoothstep(.05,.79,y);
+  vec3 evening=mix(vec3(.633,.281,.302),vec3(.074,.101,.241),altitude);
+  vec3 morning=mix(vec3(.873,.631,.674),vec3(.186,.341,.616),altitude);
+  vec3 duskCloud=mix(vec3(.686,.364,.379),vec3(1.13,.737,.337),pow(s,7.));
+  evening=mix(evening,duskCloud,(.08+.76*white)*(1.-altitude*.82));
+  morning=mix(morning,vec3(.991,.841,.797),white*(.89-.62*altitude));
+  vec3 dark=mix(vec3(.058,.124,.227),vec3(.009,.02,.077),altitude);
+  dark+=vec3(.063,.097,.143)*white*white;
+  if(tint.y>.001 && y>.05){
+    // 星点锚定观察方向，绕轴转身和水中反射时不会跟着相机平移。
+    vec3 cell=d*147.;
+    vec3 a=fract(floor(cell)*vec3(.1031,.11369,.13787));
+    a+=dot(a,a.yzx+19.19);
+    float key=fract((a.x+a.y)*a.z);
+    float star=(1.-smoothstep(.045,.267,length(fract(cell)-.5)))*smoothstep(.911,.992,key);
+    dark+=star*vec3(.823,.912,1.)*(1.-white*.86)*smoothstep(.05,.31,y);
+    float rim=smoothstep(.999371,.99949,s);
+    float fleck=noise(d.xz*7.8)+noise(d.yz*5.31);
+    dark+=vec3(.762,.862,.971)*(rim*(.69+fleck*.192)+.123*pow(s,48.));
+  }
+  c=dayTone(c,evening,dark,morning);
+  disk=dayTone(disk,vec3(1.43,.632,.192),vec3(.22,.397,.646),vec3(1.18,.819,.619));
+#endif
   c=mix(horizon(d),c,smoothstep(.015,.39,d.y));
-  c+=vec3(1.,.762,.489)*(pow(s,7.)*.213+pow(s,104.)*.25+pow(s,1400.)*.498+smoothstep(.99981,.99995,s)*1.4);
+  float shine=pow(s,7.)*.213+pow(s,104.)*.25+pow(s,1400.)*.498+smoothstep(.99981,.99995,s)*1.4;
+#ifdef TWILIGHT
+  shine*=1.-.42*tint.y;
+#endif
+  c+=disk*shine;
   return c;
 }
 `;
@@ -119,6 +174,10 @@ vec3 illuminate(vec3 albedo,vec3 n,vec3 p,float ao,float shade,float back){
   float diffuse=max(0.,dot(n,sun));
   vec3 indirect=mix(vec3(.152,.14,.119),vec3(.382,.478,.656),skyLight)*ao;
   vec3 direct=vec3(1.47,1.256,.941)*shade*(diffuse+back);
+#ifdef TWILIGHT
+  direct*=dayTone(vec3(1.),vec3(1.16,.527,.246),vec3(.217,.334,.668),vec3(1.14,.734,.567));
+  indirect*=dayTone(vec3(1.),vec3(.699,.537,.667),vec3(.14,.214,.312),vec3(.773,.688,.937));
+#endif
   vec3 color=albedo*albedo*(indirect+direct);
   vec3 value=sqrt(color/(.888+.238*color));
   value=max(vec3(.0),(value-.24)*1.067+.24);
@@ -350,6 +409,9 @@ void main(){
   vec3 lake=mix(vec3(.262,.563,.481),vec3(.038,.292,.32),clarity);
   lake*=.68+.38*visibility(p,vec3(0.,1.,0.))+.096*noise(p.xz*.061);
   lake=mix(lake,vec3(.072,.239,.30),smoothstep(28.,177.,dist));
+#ifdef TWILIGHT
+  lake*=dayTone(vec3(1.),vec3(.773,.594,.562),vec3(.176,.29,.396),vec3(.964,.764,.829));
+#endif
   vec3 color=mix(atmosphere(lake,p),reflected,fresnel);
   color+=vec3(1.,.88,.68)*glint*1.58;
   float foam=1.-smoothstep(.0,.14,depth+.037*sin(2.7*time+noise(p.xz*.042)*19.));
@@ -511,6 +573,9 @@ in vec3 p,n,base,coord;
 flat in float material;
 uniform sampler2D bark,coat;
 uniform float useCoat;
+#ifdef TWILIGHT
+uniform float marked;
+#endif
 out vec4 frag;
 void main(){
   if(mirror>.5&&p.y<-.01)discard;
@@ -599,6 +664,16 @@ void main(){
     lit=mix(vec3(.276,.656,.711),vec3(.957,.992,1.),k==12?.96:sat(m*.78+h*.56));
     lit=atmosphere(lit,p);
   }
+#ifdef TWILIGHT
+  // 夜间在羽缘和毛尖保留天光，深色背影离开岩壁时也能辨识。
+  if(k!=0)lit+=tint.y*vec3(.096,.154,.239)*(.13+.72*rim+.19*max(normal.y,0.));
+  if(marked>.5){
+    float pattern=noise(coord.xz*2.76+coord.y*.62);
+    float blaze=smoothstep(.49,.63,pattern);
+    lit=mix(lit,vec3(.978,.715,.329),blaze*.58);
+    lit+=vec3(1.,.763,.483)*(.094+.43*rim);
+  }
+#endif
   frag=vec4(lit,1.);
 }
 `;
