@@ -38,10 +38,11 @@ function harness() {
       { key: 'coop', name: '合作', blurb: '' },
     ],
   };
+  games.GAMES.forEach(g => Object.assign(g, { desc: '', badge: '', players: [2, 4] }));
   const modules = {
     react: React,
     'react-native': {
-      View: 'View', Text: 'Text', TouchableOpacity: 'Button', ScrollView: 'Scroll',
+      View: 'View', Text: 'Text', TextInput: 'TextInput', TouchableOpacity: 'Button', ScrollView: 'Scroll',
       StyleSheet: { create: value => value },
     },
     '@expo/vector-icons': { Ionicons: 'Icon' },
@@ -49,6 +50,7 @@ function harness() {
     '../theme': theme,
     './ui': { AppModal: 'Modal', FormInput: 'Input' },
     './games': games,
+    './gameFinder': require('../app/src/gameFinder.ts'),
   };
   function load(file) {
     const exports = {};
@@ -66,7 +68,7 @@ function harness() {
   const walk = node => {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== 'object' || (node.type === 'Modal' && !node.props.visible)) return;
-    // 函数组件在本 harness 里没有 React 渲染器，手动展开（它们都不用 hooks）。
+    // 在当前调用顺序中展开子组件。
     if (typeof node.type === 'function') return walk(node.type(node.props));
     if (node.props?.testID) nodes.set(node.props.testID, node.props);
     walk(node.props?.children);
@@ -82,7 +84,7 @@ function harness() {
   };
 }
 
-test('create-room game picker keeps 15 games collapsed behind one field', () => {
+test('create-room game picker keeps the directory collapsed behind one field', () => {
   const h = harness();
   const picks = [];
   const base = {
@@ -92,7 +94,7 @@ test('create-room game picker keeps 15 games collapsed behind one field', () => 
   };
   const CreateRoomModal = h.exports.CreateRoomModal;
   h.render(CreateRoomModal, { ...base, game: 'gomoku' });
-  // 默认只显示当前游戏的一行，不铺 15 个芯片。
+  // 默认只显示当前游戏的一行。
   assert.ok(h.has('create-game-picker'));
   assert.equal(h.has('create-game-uno'), false);
   assert.equal(h.has('create-game-gomoku'), false);
@@ -100,6 +102,9 @@ test('create-room game picker keeps 15 games collapsed behind one field', () => 
   h.render(CreateRoomModal, { ...base, game: 'gomoku' });
   assert.ok(h.has('create-game-uno'));
   assert.ok(h.has('create-game-stasis'));
+  h.get('create-search').onChangeText('ｕＮＯ');
+  h.render(CreateRoomModal, { ...base, game: 'gomoku' });
+  assert.ok(!h.has('create-game-stasis'));
   h.get('create-game-uno').onPress();
   h.render(CreateRoomModal, { ...base, game: 'uno' });
   assert.deepEqual(picks, ['uno']);
@@ -123,4 +128,19 @@ test('filter sheet highlights every group’s current value at once', () => {
   assert.ok(h.has('choice-beginner'));
   assert.match(h.text(), /✓ .*今日/);
   assert.match(h.text(), /✓ .*初级/);
+});
+test('a search never reintroduces a game excluded from the leaderboard', () => {
+  const h = harness();
+  const props = {visible:true, value:'uno', exclude:['stasis'], onPick(){}, onClose(){}};
+  const render = () => h.render(h.exports.GameChoiceModal, props);
+  render();
+  assert.ok(h.has('choose-game-uno'));
+  h.get('choose-search').onChangeText('skxm');
+  render();
+  assert.equal(h.has('choose-game-stasis'),false);
+  assert.equal(h.has('choose-game-uno'),false);
+  h.get('choose-clear').onPress();
+  render();
+  assert.ok(h.has('choose-game-uno'));
+  assert.equal(h.has('choose-game-stasis'),false);
 });

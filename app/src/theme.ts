@@ -604,3 +604,13 @@ export const revolutionColors = {
     dark: { accent: '#FFA2E8', tint: '#401D46' },
   },
 };
+
+/** 游戏目录中的分类图标和底色。文字仍使用通用前景色。 */
+export const libraryColors = {
+  board: ['#4A46BD', '#EEEDFF'],
+  table: ['#AB3927', '#FFF0E9'],
+  solo: ['#006866', '#E1F7F5'],
+  arena: ['#875007', '#FFF3D7'],
+  coop: ['#235799', '#E5F2FF'],
+  single: ['#883F84', '#FBECFA'],
+} as const;
