@@ -365,7 +365,14 @@ export function wolfModel(detail = true) {
 }
 
 // 两节腿分别解算肩／髋与腕跗角度。落脚时对坡面采样，腾空时转成伸展姿态。
-export function wolfRig(w: Habitat, s: Wolf, clock: number, heading: number, focus: number, scale = 1) {
+export function wolfRig(
+  w: Habitat,
+  s: Pick<Wolf, 'x' | 'y' | 'z' | 'speed' | 'stealth' | 'leap' | 'meters'>,
+  clock: number,
+  heading: number,
+  focus: number,
+  scale = 1,
+) {
   const rig = skeleton(),
     put = rig.put;
   const { x, z } = s;

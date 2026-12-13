@@ -32,8 +32,23 @@ def events():
         write(name, out*np.minimum(1,t[::-1]*11))
 
 
+def chorus():
+    """两声不同音高的应答，短回声留出听见扑击提示的空间。"""
+    t = time(3.21)
+    out = np.zeros_like(t)
+    for delay, pitch, gain in [(0, 242, 1), (.56, 291, .75), (1.03, 204, .38)]:
+        u = t-delay
+        note = pitch*np.interp(u, [0,.12,.29,.62,1.1,1.61], [.84,1.1,1.51,1.59,1.39,.89])
+        phase = TAU*np.cumsum(note*(1+.013*np.sin(u*28+delay*19)))/RATE
+        voice = np.sin(phase)+.21*np.sin(phase*2.002)+.1*np.sin(phase*3+.23)
+        out += gain*voice*np.interp(u,[0,.075,.31,.67,1.27,1.69],[0,.19,.87,1,.6,0])
+    out += .18*np.roll(out,int(.248*RATE))+.08*np.roll(out,int(.467*RATE))
+    write('reunion', out*np.minimum(1,t*20)*np.minimum(1,t[::-1]*9))
+
+
 if __name__ == '__main__':
     base.DEST = Path(__file__).resolve().parents[1]/'app'/'assets'/'wild'
     base.DEST.mkdir(exist_ok=True, parents=True)
     call()
     events()
+    chorus()

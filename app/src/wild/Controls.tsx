@@ -5,6 +5,7 @@ import { BattlePad } from '../StarfallTouch';
 import { WorldPads } from '../WorldPads';
 import { wildColors as c } from '../theme';
 import { angle, meters, clamp } from '../ridge/world';
+import { echo } from './pack';
 import { rank, points, progress } from './sim';
 import { s, Meter, type Glyph, type Layout } from './ui';
 
@@ -331,6 +332,11 @@ export function Controls(props: Layout) {
   const sky = !!state.wolf.air;
   const water = !!state.wolf.water;
   const jump = water ? '突进' : sky ? '俯冲' : '扑跃';
+  const p = state.wolf,
+    pack = p.pack,
+    family = game.v.data.family;
+  const callHere = !!family && p.stock >= family.need && echo(game.v, p) >= 0;
+  const wait = pack ? Math.ceil((pack.ready - p.tick) / game.v.rules.rate) : 0;
   const bright = state.canLeap && !!state.signal?.leap;
   const tip =
     state.notice ||
@@ -339,7 +345,7 @@ export function Controls(props: Layout) {
         ? 'WASD 游动　C 下潜　R 上浮　空格突进'
         : sky
           ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
-          : 'WASD 移动　C 潜行　空格扑跃'
+          : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
       : '');
   const compact = width < 605;
   return (
@@ -433,6 +439,29 @@ export function Controls(props: Layout) {
         selected={state.mode === 2}
         onPress={() => game.stance(2)}
       />
+      {!!pack && !!family && (
+        <Action
+          id="howl"
+          name="megaphone-outline"
+          right={r}
+          bottom={large + size + 32}
+          size={size}
+          label={
+            callHere
+              ? '回应'
+              : pack.caught > p.tick
+                ? '已拦'
+                : pack.target >= 0
+                  ? '追击'
+                  : wait > 0
+                    ? wait + ' s'
+                    : '长嗥'
+          }
+          selected={callHere || pack.target >= 0 || (!pack.joined && p.stock >= family.need)}
+          dim={!callHere && (p.stock < family.need || (wait > 0 && pack.target < 0))}
+          onPress={() => game.callPack()}
+        />
+      )}
       {!!tip && (
         <View
           pointerEvents="none"

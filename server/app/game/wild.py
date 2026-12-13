@@ -2,6 +2,7 @@
 import math
 
 from .landscape import clamp
+from . import wild_pack
 from .wild_world import HUNT as H, RULES as R, Range
 
 
@@ -13,11 +14,14 @@ def _animal(i, spawns):
 def start(world: Range):
     p = world.data['places'][0]
     spawns = world.data['spawns']
-    return dict(tick=0, meters=0, x=p['x'], z=p['z'], y=world.ground(p['x'], p['z']), yaw=p['yaw'],
+    state = dict(tick=0, meters=0, x=p['x'], z=p['z'], y=world.ground(p['x'], p['z']), yaw=p['yaw'],
                 energy=100, food=90, carry=0, stock=0, xp=0, talents=[0 for _ in world.data['hunt']['talents']],
                 found=[0], kills=[0 for _ in world.data['species']], hidden=0, chapter=0, leaps=0,
                 leap=0, ready=0, hit=False, stealth=False, sprint=False, speed=0,
                 beasts=[_animal(i, spawns) for i in range(len(spawns))])
+    if 'family' in world.data:
+        state['pack'] = wild_pack.start()
+    return state
 
 
 def rank(s):
@@ -72,6 +76,7 @@ def travel(w, s, i):
     _stash(s)
     s.update(x=d['x'], z=d['z'], y=w.ground(d['x'], d['z']), yaw=d['yaw'], leap=0,
              energy=100, speed=0, stealth=False, sprint=False, food=max(55, s['food']))
+    wild_pack.regroup(w, s)
     _story(s, w.data['hunt'])
 
 
@@ -138,6 +143,7 @@ def _pack(w, s):
                 surprise = a['flight'] <= tick or tick - a['alarm'] <= book['ambush']
                 s['hit'] = True
                 if prey['vigor'] == 1 or surprise or a['daze'] > tick:
+                    wild_pack.credit(s, i)
                     _capture(w, s, a, k, surprise)
                     continue
                 a['daze'] = tick + H['daze']
@@ -221,6 +227,7 @@ def _step(w, s, ax, az, flags):
             v = z
         s['meters'] += math.hypot(u-x, v-z)
         s.update(x=u, z=v, y=w.ground(u, v))
+    wild_pack.advance(w, s, flags & 8)
     _pack(w, s)
     if speed:
         _sites(w, s)
@@ -229,7 +236,7 @@ def _step(w, s, ax, az, flags):
 
 
 def advance(w, s, orders):
-    # 跳跃位只在一批的首帧生效，长按不会重复触发。
+    # 扑跃和长嗥位只在一批的首帧生效，长按不会重复触发。
     for n, ax, az, flags in orders:
         for frame in range(n):
             _step(w, s, ax, az, flags if not frame else flags & 3)

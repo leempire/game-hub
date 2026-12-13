@@ -54,6 +54,12 @@ for i in range(60):
  s.update(tick=rng.randrange(20000),talents=[rng.randrange(4) for _ in range(4)])
  orders=[[8,0,-100,5]]+[[rng.randint(1,20),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(8)] for _ in range(13)]
  add(s,orders)
+for i in range(32):
+ s=g.start(w)
+ s["stock"]=2
+ s["found"]=list(range(len(DENS)))
+ g.travel(w,s,i%6)
+ add(s,[[15,0,0,8],[35,0,-100,10],[7,0,-100,6]]+[[rng.randint(4,24),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(16)] for _ in range(10)])
 print(json.dumps(dict(initial=g.start(w),world=w.data,cases=cases)))
 `,
     ],
@@ -92,6 +98,20 @@ test('合并输入保留扑跃触发，未确认的进度不写回旧存档', ()
   assert.equal(queue.length, 3);
   assert.equal(initial.kills[0], 0);
   assert.equal(s.kills[0], 1);
+});
+
+test('长嗥只在首帧触发，重演后不会更改先前的族群状态', () => {
+  const first = clone(initial);
+  first.stock = 2;
+  const queue = [];
+  for (let i = 0; i < 80; i++) record(queue, 0, 0, i === 0 || i === 20 ? 8 : 0);
+  assert.equal(queue.length, 2);
+  const s = replay(w, first, queue);
+  assert.equal(s.pack.calls, 1);
+  assert.equal(s.pack.target, 0);
+  assert.ok(s.pack.caught > s.tick);
+  assert.equal(first.pack.joined, false);
+  assert.ok(cases.some((c) => c.current.pack.kin.length));
 });
 
 const { Hunt, defaults } = load('wild/hunt');

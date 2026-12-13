@@ -79,6 +79,22 @@ export const wildArt: LandscapeArt = {
   cast(device, valley, high) {
     const w = valley as Habitat;
     const wolf = wolfModel(high).upload(device);
+    // 浅色外毛和冷色耳尖，保留深色眼鼻。使用简化骨架网格，只有同伴出场时才上传。
+    let companion: BufferSet | undefined;
+    function frost() {
+      if (!companion) {
+        const mesh = wolfModel(false).vertices;
+        for (let j = 0; j < mesh.length; j += 11) {
+          if (mesh[j + 9] !== M.Fur || mesh[j + 6] < 0.15) continue;
+          const grey = mesh[j + 6] * 0.32 + mesh[j + 7] * 0.55 + mesh[j + 8] * 0.13;
+          mesh[j + 6] = Math.min(1, 0.38 + 0.66 * grey);
+          mesh[j + 7] = Math.min(1, 0.43 + 0.599 * grey);
+          mesh[j + 8] = Math.min(1, 0.47 + 0.52 * grey);
+        }
+        companion = device.buffer(mesh, [3, 3, 3, 2]);
+      }
+      return companion;
+    }
     const models = (detail: boolean) =>
       [hareModel(detail), animalModel(0, false, detail), animalModel(2, false, detail)].map((m) =>
         m.upload(device),
@@ -112,6 +128,27 @@ export const wildArt: LandscapeArt = {
           shape: wolf,
           pose: wolfRig(w, s, f.clock, f.heading, f.gaze),
         });
+      const pack = s.pack;
+      if (pack?.joined) {
+        const y = w.ground(pack.x, pack.z);
+        const motion = {
+          x: pack.x,
+          z: pack.z,
+          y,
+          speed: pack.speed,
+          meters: pack.meters,
+          stealth: s.stealth && pack.target < 0,
+          leap: 0,
+        };
+        actors.push({
+          x: pack.x,
+          y: y + 0.48,
+          z: pack.z,
+          radius: 2.4,
+          shape: frost(),
+          pose: wolfRig(w, motion, f.clock, pack.yaw, pack.yaw, 0.9),
+        });
+      }
       for (const home of homes) if (Math.hypot(home.x - eye[0], home.z - eye[2]) <= 53) actors.push(home);
       for (let i = 0; i < s.beasts.length; i++) {
         const a = s.beasts[i];

@@ -3,6 +3,7 @@ import math
 import random
 
 from .landscape import Landscape
+from .wild_pack import FAMILY
 
 DENS = [
     dict(name='落叶坡', x=-72, z=185, yaw=0, note='第一场霜还没落下。坡下的雪兔已经披上了白毛。'),
@@ -64,7 +65,7 @@ SPAWNS = [
 class Range(Landscape):
     def __init__(self, land):
         super().__init__(land, 385, 3, 504, RULES, places=DENS, species=PREY)
-        self.data.update(hunt=HUNT, spawns=SPAWNS)
+        self.data.update(hunt=HUNT, spawns=SPAWNS, family=FAMILY)
         self._forest()
 
     def _forest(self):

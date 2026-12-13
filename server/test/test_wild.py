@@ -131,7 +131,7 @@ def test_route_private_retry_conflict_and_invalid_actions(client):
     assert initial['world']['hunt']['quest'] == HUNT['quest'] and initial['revision'] == 0
     for bad in [{}, dict(travel=1), dict(learn=0), dict(xp=999, travel=0), dict(orders=[[201, 0, 0, 0]]),
                 dict(orders=[[100, 0, 0, 0], [101, 0, 0, 0]]), dict(orders=[[1, 0, 101, 1]]),
-                dict(orders=[[1, 1, 1, 8]]), dict(orders=[[True, 0, 0, 0]]), dict(learn=0, travel=0),
+                dict(orders=[[1, 1, 1, 16]]), dict(orders=[[True, 0, 0, 0]]), dict(learn=0, travel=0),
                 dict(learn=-1), dict(travel=True), dict(orders=[[15, 0, 100, 0]], learn=0)]:
         assert client.post(PATH, headers=auth, json=dict(revision=0, **bad)).status_code == 422
     body = dict(revision=0, orders=[[36, 0, -100, 1], [8, 0, -100, 5]])
