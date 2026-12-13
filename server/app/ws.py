@@ -492,6 +492,9 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
     elif msg_type == "fish_move":
         if room["game"] == "fish" and rm.user_in_game(room, user_id):
             fish.move(room["game_state"], user_id, data.get("dx"), data.get("dy"))
+    elif msg_type == "fish_dash":
+        if room["game"] == "fish" and rm.user_in_game(room, user_id):
+            fish.dash(room["game_state"], user_id, data.get("dx"), data.get("dy"))
     elif msg_type == "abyss_stream":
         if room["game"] == "abyss" and data.get("version") == 1:
             connection = _connections.get(code, {}).get(user_id)

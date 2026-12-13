@@ -7,6 +7,7 @@ import random
 HZ = 30
 STEP = 1 / HZ
 DURATION = 600
+DASH_FRAMES, DASH_COOLDOWN = 9, 3 * HZ
 MAP_SIZES = {"small": (840, 600), "medium": (1200, 850), "large": (1600, 1100)}
 EVENTS = ((55, "school"), (125, "current"), (200, "school"), (275, "current"),
           (350, "school"), (425, "current"), (505, "school"), (560, "current"))
@@ -39,9 +40,8 @@ def duration(gs):
     return gs.get("duration", 120)
 
 
-def swim_speed(r, boosted):
-    return (174 - .40 * (r - 14)) * (1.40 if boosted else 1)
-
+def swim_speed(r, boosted, dashing=False):
+    return (174 - .40 * (r - 14)) * (1.8 if dashing else 1.4 if boosted else 1)
 
 
 def radius(score):
@@ -107,6 +107,18 @@ def move(gs, uid, dx, dy):
     if p and p["lives"] and not p["departed"] and not gs["finished"]:
         length = max(1, math.hypot(dx, dy))
         p.update(dx=dx / length, dy=dy / length, input_until=gs["frame"] + 18)
+
+
+def dash(gs, uid, dx, dy):
+    if not all(type(value) in (int, float) and -1 <= value <= 1 for value in (dx, dy)):
+        return
+    p = gs["players"].get(uid)
+    frame = gs["frame"]
+    if not p or not p["lives"] or p["departed"] or gs["finished"] or frame < p.get("dash_ready", 0):
+        return
+    length = math.hypot(dx, dy)
+    direction = (dx / length, dy / length) if length > .05 else (p["facing"], 0)
+    p.update(dash_direction=direction, dash_until=frame + DASH_FRAMES, dash_ready=frame + DASH_COOLDOWN)
 
 
 def stop(gs, uid):
@@ -198,11 +210,13 @@ def advance(gs, online):
         if frame > p["input_until"]:
             stop(gs, p["id"])
         r = radius(p["score"])
-        speed = swim_speed(r, p["boost"] > frame)
-        p["x"] = max(r, min(gs["width"] - r, p["x"] + p["dx"] * speed * STEP))
-        p["y"] = max(r, min(gs["height"] - r, p["y"] + p["dy"] * speed * STEP))
-        if abs(p["dx"]) > .05:
-            p["facing"] = 1 if p["dx"] > 0 else -1
+        dashing = frame <= p.get("dash_until", 0)
+        dx, dy = p["dash_direction"] if dashing else (p["dx"], p["dy"])
+        speed = swim_speed(r, p["boost"] > frame, dashing)
+        p["x"] = max(r, min(gs["width"] - r, p["x"] + dx * speed * STEP))
+        p["y"] = max(r, min(gs["height"] - r, p["y"] + dy * speed * STEP))
+        if abs(dx) > .05:
+            p["facing"] = 1 if dx > 0 else -1
         for item in gs["items"][:]:
             if _touches(p, item, r + 11):
                 gs["items"].remove(item)
@@ -218,6 +232,7 @@ def advance(gs, online):
                 p.update(shield=False, immune=frame + 30)
             else:
                 p["lives"] -= 1
+                p["dash_until"] = 0
                 if p["lives"]:
                     p["boost"] = 0
                     _spawn(gs, p)
@@ -244,6 +259,11 @@ def ranking(gs):
     return rows
 
 
+def _dash_snapshot(p, frame):
+    remaining = p.get("dash_until", 0) - frame
+    return [*p["dash_direction"], remaining, swim_speed(radius(p["score"]), False, True)] if remaining > 0 else None
+
+
 def snapshot(gs):
     frame = gs["frame"]
     upcoming = None
@@ -261,7 +281,8 @@ def snapshot(gs):
                       growth_to=SIZE_THRESHOLDS[growth(p["score"]) + 1] if growth(p["score"]) + 1 < len(SIZE_THRESHOLDS) else None,
                       speed=swim_speed(radius(p["score"]), p["boost"] > frame),
                       facing=p["facing"], immune=max(0, p["immune"] - frame),
-                      boost=p["boost"] > frame, shield=p["shield"])
+                      boost=p["boost"] > frame, shield=p["shield"],
+                      dash=_dash_snapshot(p, frame), dash_cooldown=max(0, p.get("dash_ready", 0) - frame))
                  for p in gs["players"].values() if not p["departed"]],
         fish=[[f["id"], round(f["x"]), round(f["y"]), f["r"], 1 if f["vx"] > 0 else -1]
               for f in gs["fish"]],

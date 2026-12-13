@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
-import type { FishDirection, FishState } from './fish';
+import type { FishDirection, FishPlayer, FishState } from './fish';
 import { fishColors as c } from './theme';
 import { fishSpecies, fishSprites, type FishSpecies } from './fishArt';
 
@@ -11,9 +11,9 @@ const nativeDriver = Platform.OS !== 'web';
 const cameraOffset = (position: number, view: number, world: number) =>
   Math.min(0, world - view) / 2 + clamp(position - view / 2, 0, world - view);
 
-const Swimmer = memo(function Swimmer({ x, y, r, facing, kind, species, phase, name, shield, immune, position, live }: {
+const Swimmer = memo(function Swimmer({ x, y, r, facing, kind, species, phase, name, shield, immune, dash, position, live }: {
   x: number; y: number; r: number; facing: number; kind: Kind; species: FishSpecies; phase: number;
-  name?: string; shield?: boolean; immune?: boolean; live: boolean;
+  name?: string; shield?: boolean; immune?: boolean; dash?: FishPlayer['dash']; live: boolean;
   position?: { x: Animated.Value; y: Animated.Value; facing: Animated.Value };
 }) {
   const [motion] = useState(() => ({ x: new Animated.Value(x), y: new Animated.Value(y) }));
@@ -29,6 +29,10 @@ const Swimmer = memo(function Swimmer({ x, y, r, facing, kind, species, phase, n
   const xy = position ?? motion;
   const isPlayer = kind === 'self' || kind === 'peer';
   return <Animated.View testID={kind === 'self' ? 'fish-player-self' : undefined} style={[styles.entity, { transform: [{ translateX: xy.x }, { translateY: xy.y }] }]}>
+    {dash && [1, 2, 3].map(i => <View key={i} style={[styles.bubble, {
+      left: -dash[0] * (r + i * 7) - 2, top: -dash[1] * (r + i * 7) - 2,
+      width: 5 - i, height: 5 - i, backgroundColor: c.cyan,
+    }]} />)}
     {(kind === 'prey' || kind === 'predator' || kind === 'apex') && <View style={[styles.halo, { left: -r, top: -r, width: 2 * r, height: 2 * r, borderColor: kind === 'prey' ? c.green : c.coral, borderStyle: kind === 'prey' ? 'dotted' : kind === 'apex' ? 'dashed' : 'solid' }]} />}
     {(immune || shield || kind === 'self') && <View style={[styles.halo, { left: -r - 4, top: -r - 4, width: 2 * r + 8, height: 2 * r + 8, borderColor: shield && !immune ? c.amber : c.cyan, opacity: immune || shield ? 1 : .5 }]} />}
     <Animated.Image source={fishSprites[species]} resizeMode="contain" fadeDuration={0} testID={`fish-species-${species}`}
@@ -78,8 +82,10 @@ const FishSea = memo(function FishSea({ game, uid, width, height, input, live, w
         p.frame = frame;
         p.seen = now;
       }
-      const speed = target.speed ?? (184 - target.r) * (target.boost ? 1.5 : 1);
-      const [dx, dy] = state.me && live && now - p.seen < 300 ? input.current : [0, 0];
+      const elapsed = now - p.seen;
+      const dash = target.dash && elapsed < target.dash[2] * 1000 / 30 ? target.dash : null;
+      const speed = dash?.[3] ?? target.speed ?? (184 - target.r) * (target.boost ? 1.5 : 1);
+      const [dx, dy] = state.me && live && elapsed < 300 ? dash ?? input.current : [0, 0];
       const facing = Math.abs(dx) > .05 ? Math.sign(dx) : target.facing;
       if (p.facing !== facing) {
         p.facing = facing;
@@ -147,7 +153,7 @@ const FishSea = memo(function FishSea({ game, uid, width, height, input, live, w
       {game.players.filter(p => p.lives > 0 && visible(p.x, p.y)).map(p =>
         <Swimmer key={`${p.id}:${p.lives}`} x={p.x * scale} y={p.y * scale} r={p.r * scale} facing={p.facing}
           species={fishSpecies(p.r, p.id)} name={p.id === uid ? '你' : p.name} kind={p.id === uid ? 'self' : 'peer'}
-          shield={p.shield} immune={p.immune > 0} phase={phase} live={live}
+          shield={p.shield} immune={p.immune > 0} dash={p.dash} phase={phase} live={live}
           position={p.id === uid ? motion.local : undefined} />)}
     </Animated.View>}
   </View>;
