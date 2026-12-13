@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon, RidgeIcon, WildIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon, RidgeIcon, WildIcon, HarvestIcon,
 } from './icons';
 
 /**
@@ -25,7 +25,7 @@ import {
 export type GameKey =
   | 'gomoku' | 'minesweeper' | 'reversi' | 'battleship' | 'dots' | 'ludo'
   | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'stasis' | 'luzhanqi' | 'spider' | 'uttt' | 'abyss'
-  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel' | 'isle_pack';
+  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'harvest' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel' | 'isle_pack';
 
 export type GameCategoryKey = 'board' | 'table' | 'solo' | 'coop' | 'single' | 'arena';
 
@@ -115,6 +115,8 @@ export const GAMES: GameEntry[] = [
     ...playerBadge(1, 3, '同井抢矿'), category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
   { key: 'starfall', title: '星陨峡谷', short: '星陨峡谷', desc: '七位英雄，两档天赋，推塔或争夺灵脉',
     ...playerBadge(1, null, '自由组队'), category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
+  { key: 'harvest', title: '风穗原野', short: '风穗原野', desc: '开收获车穿过麦浪，和伙伴一起修复五座磨坊',
+    ...playerBadge(1, 6, '增量经营'), category: 'coop', ionicon: 'leaf', Icon: HarvestIcon },
   { key: 'abyss', title: '深渊回声', short: '深渊回声', desc: '潜入沉没回收站，合力打退深海怪潮',
     ...playerBadge(1, 4, '合作'), category: 'coop', ionicon: 'water-outline', Icon: AbyssIcon },
   { key: 'stasis', title: '深空休眠', short: '深空休眠', desc: '实时合作守舱，打死静默体',

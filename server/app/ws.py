@@ -43,7 +43,7 @@ from app.game.connect4 import (
     COLS as C4_COLS, ROWS as C4_ROWS,
     BLACK as C4_BLACK, WHITE as C4_WHITE,
 )
-from app.game import abyss, concentration, doudizhu, doudizhu_ai, fish, guandan, guandan_ai, starfall, undercover
+from app.game import harvest, abyss, concentration, doudizhu, doudizhu_ai, fish, guandan, guandan_ai, starfall, undercover
 from app.game import stasis as stasis_engine
 from app.game import (battleship_ai, gomoku_ai, reversi_ai, dots_ai, ludo_ai, xiangqi_ai,
                  connect4_ai, uno_ai, luzhanqi_ai)
@@ -165,7 +165,7 @@ async def ws_room(websocket: WebSocket, code: str):
         return
     # Check user is a player in the room
     player_ids = {p["id"] for p in room["players"]}
-    if user_id not in player_ids or (room["game"] in ("abyss", "fish", "starfall") and room["status"] == "playing"
+    if user_id not in player_ids or (room["game"] in ("abyss", "fish", "starfall", "harvest") and room["status"] == "playing"
                                      and not rm.user_in_game(room, user_id)):
         await websocket.close(code=4003, reason="你不在房间中")
         return
@@ -173,13 +173,13 @@ async def ws_room(websocket: WebSocket, code: str):
     is_undercover = room["game"] == "undercover"
     is_fruit_bell = room["game"] == "fruit_bell"
     is_gold_miner = room["game"] == "gold_miner"
-    if room["game"] in (*_PRIVATE_DUELS, "fruit_bell", "gold_miner", "undercover", "starfall"):
+    if room["game"] in (*_PRIVATE_DUELS, "fruit_bell", "gold_miner", "undercover", "starfall", "harvest"):
         from app.routers.rooms import game_update_required
         if message := game_update_required(room["game"], websocket.query_params.get("game_capability", "")):
             await _send_ws(websocket, {"type": "error", "message": message})
             await websocket.close(code=4003, reason=message)
             return
-    private_round = is_undercover or room["game"] in (*_PRIVATE_DUELS, "starfall", "turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
+    private_round = is_undercover or room["game"] in (*_PRIVATE_DUELS, "starfall", "harvest", "turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
     if private_round and (rm.get_room(code) is not room
                           or not any(p["id"] == user_id for p in room["players"])):
         await websocket.close(code=4003, reason="你不在房间中")
@@ -203,7 +203,7 @@ async def ws_room(websocket: WebSocket, code: str):
             _stasis_enqueue(websocket, _build_sync(room, user_id))
             if was_paused and (rm.room_timing.undercover_online(room) or room["status"] == "waiting"):
                 _send_undercover_update(room, exclude={user_id})
-        elif room["game"] in (*_PRIVATE_DUELS, "starfall", "turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
+        elif room["game"] in (*_PRIVATE_DUELS, "starfall", "harvest", "turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
             if not reconnected:
                 await websocket.close(code=4003, reason="你不在房间中")
                 return
@@ -234,7 +234,7 @@ async def ws_room(websocket: WebSocket, code: str):
             conns = _connections.setdefault(code, {})
             if private_round and (rm.get_room(code) is not room or conns.get(user_id) is not websocket):
                 break
-            if room["game"] in ("abyss", "fish", "starfall") and conns.get(user_id) is not websocket:
+            if room["game"] in ("abyss", "fish", "starfall", "harvest") and conns.get(user_id) is not websocket:
                 break
             if user_id not in conns:
                 conns[user_id] = websocket
@@ -319,6 +319,18 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
     if room["game"] in _PRIVATE_DUELS:
         if msg_type == room["game"] + "_action":
             _duel_action(room, user_id, data)
+            return
+        if msg_type not in ("ping", "ready", "unready", "start", "add_bot", "remove_bot", "room_setting",
+                            "swap_request", "swap_respond", "surrender", "leave"):
+            return
+    if room["game"] == "harvest":
+        if msg_type in ("harvest_drive", "harvest_action"):
+            if not rm.user_in_game(room, user_id):
+                return
+            try:
+                _harvest_action(room, user_id, data)
+            except ValueError as exc:
+                await _send_error(code, user_id, str(exc))
             return
         if msg_type not in ("ping", "ready", "unready", "start", "add_bot", "remove_bot", "room_setting",
                             "swap_request", "swap_respond", "surrender", "leave"):
@@ -655,6 +667,9 @@ async def _handle_start(code: str, user_id: int):
         for uid, connection in list(_connections.get(code, {}).items()):
             if rm.user_in_game(room, uid):
                 _stasis_enqueue(connection, {"type": "game_start", "game": starfall.snapshot(gs, uid)})
+        return
+    if room["game"] == "harvest":
+        _stasis_send_all(code, {"type": "game_start", "game": harvest.snapshot(gs)})
         return
     if room["game"] == "fish":
         view = fish.snapshot(gs)
@@ -1114,7 +1129,7 @@ async def _handle_surrender(code: str, user_id: int):
         if rm.user_in_game(room, user_id) and rm.forfeit_gold_miner(room, user_id, "surrender"):
             send_gold_miner_update(room, forfeiter=user_id)
         return
-    if room["game"] in ("abyss", "fish", "starfall"):
+    if room["game"] in ("abyss", "fish", "starfall", "harvest"):
         await _handle_leave(code, user_id)
         return
     if room["game"] == "stasis":
@@ -1245,7 +1260,7 @@ async def _handle_leave(code: str, user_id: int):
     if ws is not None and conns.get(user_id) is ws:
         conns.pop(user_id)
         try:
-            if room["game"] in (*_PRIVATE_DUELS, "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
+            if room["game"] in (*_PRIVATE_DUELS, "harvest", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
                 await tail
             await ws.close()
         except Exception:
@@ -1325,7 +1340,7 @@ async def _broadcast_leave(code: str, user_id: int, action: str,
             await _uno_event(code, "leave", seat)
             await _send_uno_state(code, updated_room)
             await _broadcast_uno_game_over(code, updated_room)
-        elif updated_room["game"] in ("fish", "starfall"):
+        elif updated_room["game"] in ("fish", "starfall", "harvest"):
             send_arena_end(updated_room)
         elif updated_room["game"] == "abyss":
             send_abyss_end(updated_room)
@@ -1340,7 +1355,7 @@ async def _broadcast_leave(code: str, user_id: int, action: str,
                 "type": "game_over", "winner": winner, "reason": reason,
             })
         # Also broadcast updated lobby (host may have transferred)
-        if updated_room["game"] not in ("abyss", "fish", "starfall"):
+        if updated_room["game"] not in ("abyss", "fish", "starfall", "harvest"):
             await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(updated_room)})
     elif action == "removed" and updated_room:
         if updated_room["game"] in ("minesweeper", "ludo", "uno", "stasis"):
@@ -1465,6 +1480,8 @@ def _build_sync(room: dict, user_id: int) -> dict:
                 game_info = gold_miner_timing.view(room, user_id)
         elif room["game"] == "starfall":
             game_info = starfall.snapshot(room["game_state"], user_id)
+        elif room["game"] == "harvest":
+            game_info = harvest.snapshot(room["game_state"])
         elif room["game"] == "fish":
             game_info = fish.snapshot(room["game_state"])
         elif room["game"] == "abyss":
@@ -1493,6 +1510,9 @@ def _build_sync(room: dict, user_id: int) -> dict:
            and user_id in room["game_state"]["player_colors"] else {}),
         **({"starfall_result": starfall.snapshot(room["game_state"], user_id)}
            if room["game"] == "starfall" and room["status"] == "waiting"
+           and (room.get("game_state") or {}).get("finished") and user_id in room["game_state"]["players"] else {}),
+        **({"harvest_result": harvest.snapshot(room["game_state"])}
+           if room["game"] == "harvest" and room["status"] == "waiting"
            and (room.get("game_state") or {}).get("finished") and user_id in room["game_state"]["players"] else {}),
         **({"fish_result": fish.snapshot(room["game_state"])}
            if room["game"] == "fish" and room["status"] == "waiting"
@@ -3495,7 +3515,53 @@ def _stasis_send_all(code: str, message: dict, droppable: bool = False):
         _stasis_enqueue(ws, message, droppable)
 
 
+def _harvest_action(room: dict, uid: int, data: dict):
+    """移动只更新瞬时输入，设备、回仓和蓄风立即确认。旧一季的操作永不跨局。"""
+    gs = room["game_state"]
+    if type(data.get("seed")) is not int or data["seed"] != gs["seed"]:
+        raise ValueError("收获季已变化，请重新载入")
+    if data["type"] == "harvest_drive":
+        harvest.drive(gs, uid, data.get("dx"), data.get("dz"), data.get("seq"))
+        return
+    op = data.get("op")
+    if op == "wind":
+        harvest.activate(gs, uid)
+    elif op == "buy":
+        harvest.buy(gs, uid, data.get("index"), data.get("level"))
+    elif op == "home":
+        harvest.home(gs, uid)
+    elif op != "sync":
+        raise ValueError("未找到这项农场操作")
+    if op != "sync":
+        rm._touch_activity(room)
+    connection = _connections.get(room["code"], {}).get(uid)
+    if connection:
+        _harvest_send(gs, connection, {}, op)
+
+
+def _harvest_send(gs: dict, connection, cache: dict, op=None):
+    # 每条连接的游标只在成功入队后移动。慢连接恢复时取缺失区间，超出窗口自动补全。
+    if op is None and _pending_send(connection) is not None:
+        return
+    season, cursor = getattr(connection, "_harvest_at", (None, None))
+    if season != gs["seed"] or op == "sync":
+        cursor = None
+    if cursor not in cache:
+        message = {"type": "harvest_state", "game": harvest.snapshot(gs, cursor)}
+        if op:
+            message["action"] = op
+        cache[cursor] = json.dumps(message, separators=(",", ":"), ensure_ascii=False)
+    if _stasis_enqueue(connection, cache[cursor], droppable=op is None):
+        connection._harvest_at = (gs["seed"], gs["frame"])
+
+
 def send_arena_tick(room: dict):
+    if room["game"] == "harvest":
+        cache = {}
+        for uid, connection in list(_connections.get(room["code"], {}).items()):
+            if rm.user_in_game(room, uid):
+                _harvest_send(room["game_state"], connection, cache)
+        return
     if room["game"] == "starfall":
         gs, frames = room["game_state"], {}
         for uid, ws in list(_connections.get(room["code"], {}).items()):
@@ -3725,7 +3791,7 @@ async def reschedule_after_restore():
                 # 恢复只需要重起任务。因为用的是**游戏内时钟**而不是墙钟，
                 # 恢复后时间从最后一次关键帧继续，不会跳变（最多丢 5 秒游戏时间）。
                 rm._ensure_stasis_tick(room["code"])
-            elif room["game"] in ("fish", "starfall"):
+            elif room["game"] in ("fish", "starfall", "harvest"):
                 for p in room["players"]:
                     rm.arena_engine(room).stop(gs, p["id"])
                     if p.get("is_bot"):

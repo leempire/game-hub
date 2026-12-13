@@ -34,9 +34,15 @@ function run(factories) {
     const { createScene, ids } = require('ridge/scene');
     const { Device } = require('cape/gl');
     const wild = game === 'wild';
-    const art = wild ? require('wild/art').wildArt : undefined;
-    const Terrain = wild ? require('wild/sim').Habitat : require('ridge/world').Valley;
+    const farm = game === 'harvest';
+    const Terrain = farm
+      ? require('harvest/farm').Farmland
+      : wild
+        ? require('wild/sim').Habitat
+        : require('ridge/world').Valley;
     const v = new Terrain(world);
+    const art = farm ? require('harvest/art').landscape(v) : wild ? require('wild/art').wildArt : undefined;
+    if (farm) v.receive(state);
     const canvas = document.querySelector('canvas');
     const gl = canvas.getContext('webgl2', {
       alpha: false,
@@ -58,16 +64,19 @@ function run(factories) {
     const pixel = new Uint8Array(4);
     let triangles = 0,
       calls = 0;
-    for (const method of ['drawElements', 'drawArrays']) {
+    for (const method of ['drawElements', 'drawArrays', 'drawArraysInstanced']) {
       const invoke = gl[method].bind(gl);
       gl[method] = (...args) => {
         calls++;
-        triangles += (method === 'drawElements' ? args[1] : args[2]) / 3;
+        triangles +=
+          ((method === 'drawElements' ? args[1] : args[2]) / 3) *
+          (method === 'drawArraysInstanced' ? args[3] : 1);
         return invoke(...args);
       };
     }
     function render(i) {
-      const p = { ...state, z: state.z - i * 0.18, yaw: i * 0.012, speed: 4.5 };
+      const start = farm ? state.players[1] : state;
+      const p = { ...start, z: start.z - i * 0.18, yaw: i * 0.012, speed: 4.5 };
       p.y = v.ground(p.x, p.z);
       const lens = {
         yaw: p.yaw,
@@ -84,6 +93,17 @@ function run(factories) {
           scent: true,
           mount: { distance: 3.86, lift: 0.66, shoulder: 0.34, anchor: 0.75, eyes: 0.95 },
         });
+      if (farm) {
+        lens.pitch = -0.263;
+        p.tick = i;
+        Object.assign(frame, {
+          trucks: state.players.map((driver) => ({ ...driver, z: p.z, driver, meters: i * 0.18 })),
+          uid: p.id,
+          mills: 0,
+          millAngle: world.places.map(() => 0),
+          mount: { distance: 11.6, lift: 1.55, shoulder: 0, anchor: 1.55, eyes: 2.45 },
+        });
+      }
       draw(frame);
       // 读一像素让 CPU 等待 GPU 提交完成。结果用于同设备前后对比。
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
@@ -110,5 +130,14 @@ function run(factories) {
     };
   };
 }
-for (const id of ['wild/art', 'wild/sim', 'ridge/scene', 'ridge/world', 'cape/gl']) collect(id);
+for (const id of [
+  'harvest/art',
+  'harvest/farm',
+  'wild/art',
+  'wild/sim',
+  'ridge/scene',
+  'ridge/world',
+  'cape/gl',
+])
+  collect(id);
 process.stdout.write('(' + run + ')({' + [...modules.values()].join(',') + '});');

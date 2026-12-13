@@ -501,6 +501,14 @@ _GAMES: dict[str, list[Setting]] = {
                          blurb="可选择落子或弹出自己最底下一枚；全盘重判四连，双方同时四连时行动方胜，相同局面及行动方第三次出现和棋。")],
     "ludo": _ludo_settings(),
     "abyss": _abyss_settings(),
+    "harvest": [
+        Setting(key="season", label="收获季目标", kind=KIND_CHOICE, store="harvest_mode",
+                default="standard", in_summary=True, choices=(
+                    {"value": "short", "label": "短季", "blurb": "产量目标较低，适合快速体验五座磨坊。"},
+                    {"value": "standard", "label": "标准季", "blurb": "一起规划路线和分工，充分利用设备改良和助手。"},
+                    {"value": "long", "label": "丰收长季", "blurb": "更高的累计产量目标，适合长期经营和探索远处麦田。"},
+                )),
+    ],
     "fish": [
         Setting(key="map_size", label="海域大小", kind=KIND_CHOICE, store="fish_map_size",
                 default="medium", in_summary=True,

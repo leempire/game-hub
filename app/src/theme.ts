@@ -663,3 +663,12 @@ export const ridgeColors = {
   veil: 'rgba(6,21,20,.74)', thin: 'rgba(9,28,23,.36)', shadow: 'rgba(0,13,10,.8)',
   line: 'rgba(255,253,227,.8)', clear: 'transparent',
 };
+
+// 风穗原野。麦田上用深松绿仪表，顺风与升级使用谷金。
+export const harvestColors = {
+  ink: '#102E30', panel: '#153939', glass: 'rgba(10,36,37,.9)', shade: 'rgba(6,22,23,.56)',
+  border: 'rgba(223,242,212,.32)', light: 'rgba(194,230,216,.1)', paper: '#FFF9EB',
+  gold: '#FFCF68', ochre: '#C07526', rust: '#C34927', leaf: '#499560', sky: '#83D4DA',
+  mint: '#9FE7B6', dim: '#BDD6D2', coral: '#FFA084', shadow: '#081E1F', black: '#031213',
+  crops: ['#EDC35D', '#DC7F39', '#BA94E5', '#E2F5F9'],
+};

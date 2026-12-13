@@ -9,10 +9,10 @@ from app import room_settings
 ROOM_GAMES = (
     "isle_pack", "color_duel", "gomoku", "reversi", "xiangqi", "luzhanqi", "connect4", "uttt", "dots",
     "battleship", "ludo", "uno", "minesweeper", "2048", "tetris", "stasis", "spider",
-    "starfall", "abyss", "concentration", "doudizhu", "fish", "fruit_bell", "gold_miner", "guandan", "turtle_soup", "undercover",
+    "starfall", "harvest", "abyss", "concentration", "doudizhu", "fish", "fruit_bell", "gold_miner", "guandan", "turtle_soup", "undercover",
 )
 _DEFAULT_PLAYER_COUNTS = {
-    "starfall": 10,
+    "starfall": 10, "harvest": 1,
     "2048": 1, "tetris": 1, "minesweeper": 1, "spider": 1, "abyss": 1, "fish": 1, "gold_miner": 1,
     "turtle_soup": 1, "doudizhu": 3, "guandan": 4, "undercover": 4,
 }

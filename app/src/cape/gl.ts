@@ -125,6 +125,16 @@ export class Device {
     gl.bindVertexArray(null);
     return { id, count: data.length / stride, array };
   }
+  byteAttribute(buffer: BufferSet, slot: number, data: Uint8Array) {
+    const gl = this.gl, id = handle(gl.createBuffer());
+    this.releaseItems.push(() => gl.deleteBuffer(id));
+    gl.bindVertexArray(buffer.array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, id);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(slot);
+    gl.vertexAttribPointer(slot, 1, gl.UNSIGNED_BYTE, false, 1, 0);
+    gl.bindVertexArray(null);
+  }
   indices(buffer: BufferSet, indices: Uint32Array) {
     const gl = this.gl, elements = handle(gl.createBuffer());
     this.releaseItems.push(() => gl.deleteBuffer(elements));

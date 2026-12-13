@@ -7,6 +7,11 @@ import { AppModal } from './ui';
 import { colors, fontSize, radius, spacing } from './theme';
 
 const GUIDES: Record<string, { title: string; body: string }[]> = {
+  harvest: [
+    { title: '向前开就有收成', body: '从谷仓向前开进麦田。左手拖摇杆，右手拖动画面转向。在电脑上用 WASD 移动。点「巡航」会沿镜头方向前进。' },
+    { title: '花谷币把收获车改得更强', body: '收割赚到的谷币在「工坊」里使用。先加宽收割台，再升级脱粒。发动顺风可以短时提速并让收成翻倍。' },
+    { title: '分头行动，合力开动风车', body: '分开走能收获更多。银穗和紫穗麦的价值更高。全队每修复一座磨坊，之后每次收获都能得到加成。' },
+  ],
   fish: [
     { title: '跟着自己的鱼走', body: '拖动水域控制游动。桌面也可以用 WASD 或方向键。绿圈野生鱼可以吃，红圈鱼会吃掉你。' },
     { title: '抢小鱼或躲大鱼', body: '点「冲刺」或按 Shift，可以沿当前方向短暂提速。按钮会显示下一次冲刺还要等多久。' },
@@ -85,7 +90,7 @@ export default function GameIntro({ game, userId, practice, onPractice }: {
       <Text style={styles.body}>{steps[step].body}</Text>
       <TouchableOpacity style={styles.primary} testID="guide-next" onPress={() => {
         if (step + 1 < steps.length) setStep(value => value + 1); else close();
-      }}><Text style={styles.onPrimary}>{step + 1 < steps.length ? '下一步' : ['abyss', 'fish'].includes(game) ? '返回房间' : '开始游戏'}</Text></TouchableOpacity>
+      }}><Text style={styles.onPrimary}>{step + 1 < steps.length ? '下一步' : ['abyss', 'fish', 'harvest'].includes(game) ? '返回房间' : '开始游戏'}</Text></TouchableOpacity>
       <TouchableOpacity style={styles.secondary} testID="guide-skip" disabled={busy} onPress={close}><Text style={styles.secondaryText}>跳过</Text></TouchableOpacity>
       {canPractice && <TouchableOpacity style={styles.secondary} disabled={busy} onPress={() => void start()}>
         <Text style={styles.secondaryText}>{busy ? '正在进入…' : '打一局人机练习（不计战绩）'}</Text>

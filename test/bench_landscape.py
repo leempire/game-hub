@@ -10,13 +10,18 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server'))
-from app.game import ridge, wild
+from app.game import harvest, ridge, wild
+from app.game.harvest_world import Prairie
 from app.game.wild_world import Range
 from app.game.ridge_world import World
 
 
 def data(name):
     raw = (ROOT / 'server' / 'app' / 'game' / f'{name}_land.bin').read_bytes()
+    if name == 'harvest':
+        world = Prairie(raw)
+        gs = harvest.create([dict(id=i+1, nickname=str(i)) for i in range(3)], 650)
+        return dict(game=name, world={**world.data, **harvest.catalog()}, state=harvest.snapshot(gs))
     region, game = (Range(raw), wild) if name == 'wild' else (World(raw), ridge)
     return dict(game=name, world=region.data, state=game.start(region))
 
@@ -34,15 +39,15 @@ def serve(route):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--frames', type=int, default=30)
-    parser.add_argument('--game', choices=['ridge', 'wild'])
+    parser.add_argument('--game', choices=['ridge', 'wild', 'harvest'])
     parser.add_argument('--quality', choices=['low', 'high'])
     opts = parser.parse_args()
     if not 5 <= opts.frames <= 300:
         parser.error('帧数应为 5 到 300')
     script = subprocess.check_output(['node', Path(__file__).with_suffix('.cjs')], text=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader'])
-        for name in ([opts.game] if opts.game else ['ridge', 'wild']):
+        browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle'])
+        for name in ([opts.game] if opts.game else ['ridge', 'wild', 'harvest']):
             scene = data(name)
             for quality in ([opts.quality] if opts.quality else ['low', 'high']):
                 page = browser.new_page(viewport=dict(width=844, height=390))

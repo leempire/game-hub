@@ -82,7 +82,7 @@ export type Order = [number, number, number, number];
 export type Command = { revision: number; orders: Order[]; lens?: Lens; travel?: number };
 export const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 export const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-export const bearing = (x: number, z: number, site: Site) => Math.atan2(site.x - x, z - site.z);
+export const bearing = (x: number, z: number, site: Pick<Site, 'x' | 'z'>) => Math.atan2(site.x - x, z - site.z);
 export const meters = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
 

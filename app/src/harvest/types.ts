@@ -1,0 +1,105 @@
+import type { Region } from '../ridge/world';
+import type { Frame, Quality } from '../ridge/view';
+
+export type Upgrade = {
+  name: string;
+  unit: string;
+  note: string;
+  icon: string;
+  levels: number[];
+  prices: number[];
+};
+export type Field = {
+  name: string;
+  x: number;
+  z: number;
+  rows: number;
+  cols: number;
+  crop: number;
+  start: number;
+};
+export type Farm = Region & {
+  fields: Field[];
+  cell: number;
+  size: number;
+  barns: number[][];
+  crops: { name: string; value: number; seconds: number; color: string }[];
+  upgrades: Upgrade[];
+  power: { cooldown: number; value: number; speed: number; width: number };
+  multipliers: number[];
+  rare: number;
+  colors: string[];
+};
+export type Totals = {
+  id: number;
+  name: string;
+  seat: number;
+  area: number;
+  stock: number;
+  assisted: number;
+  rare: number;
+  levels: number[];
+  departed: boolean;
+};
+export type Driver = Totals & {
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  online: boolean;
+  coins: number;
+  power: number;
+  ready: number;
+  seq: number;
+  width: number;
+  max_speed: number;
+  rate: number;
+  helper: number;
+};
+export type Season = { mode: string; stock: number; mills: number; reason: string };
+export type Summary = Season & { game: 'harvest'; goal: number; seconds: number; players: Totals[] };
+export type Match = Season & {
+  frame: number;
+  seed: number;
+  bonus: number;
+  targets: number[];
+  finished: boolean;
+  players: Driver[];
+  full: boolean;
+  cuts: [number, number][];
+  rare?: number[];
+  base?: number;
+};
+export type Position = { x: number; z: number; yaw: number; speed: number; meters: number };
+export type Truck = Position & { driver: Driver };
+export type FarmFrame = Frame & { trucks: Truck[]; uid: number; mills: number; millAngle: number[] };
+export type Options = { quality: Quality; sound: boolean; counter: boolean };
+export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | null;
+export type Action = 'sync' | 'buy' | 'home' | 'wind';
+export type Request =
+  | { type: 'harvest_drive'; seed: number; dx: number; dz: number; seq: number }
+  | { type: 'harvest_action'; seed: number; op: Action; index?: number; level?: number };
+export type Status = 'connecting' | 'connected' | 'disconnected';
+export type UI = {
+  ready: boolean;
+  active: boolean;
+  panel: Panel;
+  percent: number;
+  revision: number;
+  connected: boolean;
+  me: Driver;
+  match: Match;
+  stick: [number, number];
+  fps: number;
+  view: number;
+  cruise: boolean;
+  heading: number;
+  options: Options;
+  mark: number;
+  notice: string;
+  gain: number;
+  rate: number;
+  field: number;
+  pending: number;
+  windReady: boolean;
+};

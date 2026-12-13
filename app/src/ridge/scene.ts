@@ -22,7 +22,7 @@ export const ids = {
   flora: require('../../assets/ridge/flora.png'),
   clouds: require('../../assets/cape/clouds.jpg'),
 };
-export type Textures = Record<keyof typeof ids, MapSource> & { coat?: MapSource };
+export type Textures = Record<keyof typeof ids, MapSource> & { coat?: MapSource; grain?: MapSource };
 export interface Actor {
   x: number;
   y: number;
@@ -35,7 +35,7 @@ export interface Actor {
 }
 export interface LandscapeArt {
   label: string;
-  textures?: Partial<Record<keyof typeof ids | 'coat', number>>;
+  textures?: Partial<Record<keyof typeof ids | 'coat' | 'grain', number>>;
   sun?: V3;
   autumn?: boolean;
   meadow?: (x: number, z: number) => boolean;
@@ -45,7 +45,8 @@ export interface LandscapeArt {
     device: Device,
     v: Valley,
     high: boolean,
-  ) => (vp: Mat, eye: V3, frame: Frame, visible: Visible, sun: V3) => void;
+    units: Record<string, number>,
+  ) => (vp: Mat, eye: V3, frame: Frame, visible: Visible, sun: V3, light: Mat) => void;
 }
 
 function hikers(device: Device, v: Valley): ReturnType<LandscapeArt['cast']> {
@@ -95,7 +96,7 @@ export async function createScene(
     ...Object.fromEntries(
       Object.entries(images).map(([key, source]) => [
         key,
-        device.texture(source, 0, 0, !['trees', 'flora', 'needle', 'needleAlpha'].includes(key)),
+        device.texture(source, 0, 0, !['trees', 'flora', 'needle', 'needleAlpha', 'grain'].includes(key)),
       ]),
     ),
     map: device.texture(landMap(v), v.side, v.side, false),
@@ -135,7 +136,7 @@ export async function createScene(
   await progress(85);
   const rocks = boulders(device, v);
   const cast = (art?.cast ?? hikers)(device, v, high);
-  const field = art?.field?.(device, v, high);
+  const field = art?.field?.(device, v, high, units);
   await progress(92);
   const bind = () => entries.forEach(([, map], i) => device.useTex(i, map));
   let previous:
@@ -233,7 +234,7 @@ export async function createScene(
       ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
       hills.draw(visible, main.eye, reflect ? 0.47 : high ? Math.min(3, frame.lens.zoom) * 1.36 : 1);
       figures(false, visible);
-      if (!reflect && field) field(vp, eye, frame, visible, sun);
+      if (!reflect && field) field(vp, eye, frame, visible, sun, light.vp);
       plants(false);
       if (!reflect && waterInFrame) {
         activate(water);
