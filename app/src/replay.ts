@@ -5,19 +5,31 @@
  * 象棋与军棋本来就有）。这里用「空盘 + 前 N 手」重建第 N 手的局面，
  * 渲染仍复用 HistoryScreen 里现成的棋盘组件。
  *
- * 象棋在终局盘面上按记录逆序还原起点、落点和被吃的棋子。
+ * 象棋和军棋在终局盘面上按记录逆序还原起点、落点和被吃的棋子。
  */
 
-import type { UtttSnapshot, XiangqiSnapshot } from './api';
+import type { LuzhanqiSnapshot, UtttSnapshot, XiangqiSnapshot } from './api';
 
-export const REPLAYABLE_GAMES = new Set(['gomoku', 'reversi', 'dots', 'connect4', 'xiangqi', 'uttt']);
+export const REPLAYABLE_GAMES = new Set(['gomoku', 'reversi', 'dots', 'connect4', 'xiangqi', 'uttt', 'luzhanqi']);
+
+function validSquare<T>(board: T[][], square: number[]) {
+  return Array.isArray(square) && square.length === 2 && board?.[square[0]]?.[square[1]] !== undefined;
+}
 
 function xiangqiMoves(snap: XiangqiSnapshot) {
-  const isSquare = (square: number[]) => Array.isArray(square) && square.length === 2 &&
-    snap.board?.[square[0]]?.[square[1]] !== undefined;
   const moves = snap.moves;
   return Array.isArray(moves) && moves.every(move => move && typeof move.piece === 'string' &&
-    isSquare(move.from) && isSquare(move.to)) ? moves : [];
+    validSquare(snap.board, move.from) && validSquare(snap.board, move.to)) ? moves : [];
+}
+
+function luzhanqiMoves(snap: LuzhanqiSnapshot) {
+  const moves = snap.moves;
+  if (!Array.isArray(moves)) return [];
+  return moves.every(move => move && typeof move.piece === 'string' &&
+    validSquare(snap.board, move.from) && validSquare(snap.board, move.to) &&
+    (move.captured == null ? move.outcome == null : typeof move.captured === 'string' &&
+      (move.outcome === 'attacker_dies' || move.outcome === 'defender_dies' || move.outcome === 'both_die')))
+    ? moves : [];
 }
 
 function utttMoves(snap: UtttSnapshot) {
@@ -41,6 +53,7 @@ function utttMoves(snap: UtttSnapshot) {
 export function replayStepCount(snap: any): number {
   if (!snap || !REPLAYABLE_GAMES.has(snap.game)) return 0;
   if (snap.game === 'xiangqi') return xiangqiMoves(snap).length;
+  if (snap.game === 'luzhanqi') return luzhanqiMoves(snap).length;
   if (snap.game === 'uttt') return utttMoves(snap).length;
   return Array.isArray(snap.moves) ? snap.moves.length : 0;
 }
@@ -68,6 +81,20 @@ export function snapshotAtStep(snap: any, step: number): any {
       const { from: [fr, fc], to: [tr, tc], piece, captured } = history[index];
       board[fr][fc] = piece;
       board[tr][tc] = captured ?? null;
+    }
+    return finish({ ...snap, board, moves: history.slice(0, n) });
+  }
+
+  if (snap?.game === 'luzhanqi') {
+    const history = luzhanqiMoves(snap);
+    if (atEnd || !history.length) return snap;
+    const board = (snap as LuzhanqiSnapshot).board.map(row => [...row]);
+    // 军棋由红方先手，双方严格轮流。碰子胜负直接读战绩中的权威记录。
+    for (let index = history.length - 1; index >= n; index--) {
+      const { from: [fr, fc], to: [tr, tc], piece, captured } = history[index];
+      const red = index % 2 === 0;
+      board[fr][fc] = { c: red ? 'red' : 'black', p: piece };
+      board[tr][tc] = captured == null ? null : { c: red ? 'black' : 'red', p: captured };
     }
     return finish({ ...snap, board, moves: history.slice(0, n) });
   }

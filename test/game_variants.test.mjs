@@ -98,6 +98,42 @@ test('象棋回放逆向还原吃子、缺少旧记谱时仍可逐手查看', ()
   assert.equal(snapshotAtStep(legacy, 0), legacy);
 });
 
+test('军棋战绩逐手还原攻击方阵亡、吃子、同归于尽和走空格', () => {
+  const red = p => ({ c: 'red', p });
+  const black = p => ({ c: 'black', p });
+  const board = Array.from({ length: 4 }, () => Array(5).fill(null));
+  board[1][0] = red('junzhang'); board[1][4] = black('gongbing');
+  const snapshot = { game: 'luzhanqi', mode: 'hidden', board, winner: 'red', reason: 'surrender', moves: [
+    { from: [2, 0], to: [1, 0], piece: 'junzhang', captured: 'lianzhang', outcome: 'defender_dies' },
+    { from: [0, 1], to: [1, 0], piece: 'paizhang', captured: 'junzhang', outcome: 'attacker_dies' },
+    { from: [3, 2], to: [1, 2], piece: 'zhadan', captured: 'yingzhang', outcome: 'both_die' },
+    { from: [0, 4], to: [1, 4], piece: 'gongbing', captured: null, outcome: null },
+  ] };
+  assert.equal(replayStepCount(snapshot), 4);
+  const start = snapshotAtStep(snapshot, 0);
+  assert.deepEqual(start.board[1][0], black('lianzhang'));
+  assert.deepEqual(start.board[2][0], red('junzhang'));
+  const first = snapshotAtStep(snapshot, 1);
+  assert.deepEqual(first.board[0][1], black('paizhang'));
+  assert.deepEqual(first.board[1][0], red('junzhang'));
+  const second = snapshotAtStep(snapshot, 2);
+  assert.equal(second.board[0][1], null);
+  assert.deepEqual(second.board[3][2], red('zhadan'));
+  assert.deepEqual(second.board[1][2], black('yingzhang'));
+  const third = snapshotAtStep(snapshot, 3);
+  assert.equal(third.board[3][2], null);
+  assert.equal(third.board[1][2], null);
+  assert.deepEqual(third.board[0][4], black('gongbing'));
+  assert.equal(third.board[1][4], null);
+  assert.equal(third.winner, null);
+  assert.equal(third.moves.length, 3);
+  assert.equal(snapshotAtStep(snapshot, 4), snapshot);
+  assert.equal(snapshot.board[0][1], null);
+  const legacy = { ...snapshot, moves: [{ ...snapshot.moves[0], outcome: undefined }] };
+  assert.equal(replayStepCount(legacy), 0);
+  assert.equal(snapshotAtStep(legacy, 0), legacy);
+});
+
 test('终极井字棋回放还原指定盘、同手封盘和自由选盘，并保留权威终局', () => {
   const boards = blank(9);
   boards[0] = [1, 1, 1, 0, 0, 0, 0, 0, 0];

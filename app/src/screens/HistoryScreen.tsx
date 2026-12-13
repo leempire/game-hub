@@ -26,7 +26,7 @@ import { replayStepCount, snapshotAtStep } from '../replay';
 import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
 import LuzhanqiBoardView from './LuzhanqiBoardView';
-import { LzqView } from '../luzhanqi';
+import { LzqView, pieceName as luzhanqiPieceName, sideName as luzhanqiSideName } from '../luzhanqi';
 import { makeLayout } from '../luzhanqiBoard';
 import {
   abyssColors, colors, spacing, radius, fontSize, g2048Tile, ludoColors, gameSurfaces, shadow,
@@ -423,7 +423,10 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     );
   }
   if (view.game === 'luzhanqi') {
-    return <LuzhanqiBoardSnap snap={view as LuzhanqiSnapshot} />;
+    return <View testID="luzhanqi-history">
+      {controls}
+      <LuzhanqiBoardSnap snap={view as LuzhanqiSnapshot} showStep={totalSteps > 0} />
+    </View>;
   }
   if (view.game === 'spider') {
     return <View style={{ gap: 12 }}><Text style={{ color: colors.textSecondary }}>
@@ -978,10 +981,21 @@ function XiangqiBoard({ snap }: { snap: XiangqiSnapshot }) {
  * 所以只需要把快照拼成一个只读的 `LzqView`。地形随快照一起存下来了，
  * 不必在客户端再写一份拓扑（同「几何只有一份实现」）。
  */
-function LuzhanqiBoardSnap({ snap }: { snap: LuzhanqiSnapshot }) {
+function LuzhanqiBoardSnap({ snap, showStep }: { snap: LuzhanqiSnapshot; showStep: boolean }) {
   const cellW = 26;
   const cellH = 17;
   const layout = makeLayout(snap.topology, cellW, cellH, cellH * 0.5);
+  const move = showStep ? snap.moves?.at(-1) : undefined;
+  const side = (snap.moves?.length ?? 0) % 2 === 1 ? 'red' : 'black';
+  const stepLabel = (() => {
+    if (!move) return '开局阵型';
+    const attacker = `${luzhanqiSideName(side)}${luzhanqiPieceName(move.piece)}`;
+    if (!move.captured) return `${attacker}移动`;
+    const defender = `${luzhanqiSideName(side === 'red' ? 'black' : 'red')}${luzhanqiPieceName(move.captured)}`;
+    if (move.outcome === 'attacker_dies') return `${attacker}进攻${defender}时阵亡`;
+    if (move.outcome === 'both_die') return `${attacker}与${defender}同归于尽`;
+    return `${attacker}吃掉${defender}`;
+  })();
   const view: LzqView = {
     rows: snap.rows,
     cols: snap.cols,
@@ -995,7 +1009,7 @@ function LuzhanqiBoardSnap({ snap }: { snap: LuzhanqiSnapshot }) {
     winner: snap.winner,
     reason: snap.reason,
     finished: true,
-    last_move: null,
+    last_move: move ? { from: move.from, to: move.to, by: side } : null,
     flag_revealed: {},
     ready: {},
     alive: {},
@@ -1003,9 +1017,14 @@ function LuzhanqiBoardSnap({ snap }: { snap: LuzhanqiSnapshot }) {
     legal: [],
   };
   return (
-    <ScrollView horizontal style={styles.boardScroll}>
-      <LuzhanqiBoardView view={view} layout={layout} flipped={false} interactive={false} />
-    </ScrollView>
+    <View>
+      <ScrollView horizontal style={styles.boardScroll}>
+        <LuzhanqiBoardView view={view} layout={layout} flipped={false} interactive={false} />
+      </ScrollView>
+      {showStep && <Text style={styles.replayDestination} testID="luzhanqi-replay-step" aria-live="polite">
+        {snap.mode === 'hidden' ? '赛后亮牌 · ' : ''}{stepLabel}
+      </Text>}
+    </View>
   );
 }
 

@@ -12,11 +12,12 @@ Web 端浏览器级 E2E：军棋冒烟。
 
 用法：先启动后端(50541)和前端web(50540)，然后 python test/e2e_luzhanqi_smoke.py
 """
+import os
 import re
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from e2e_room_helpers import remember_guides
 
@@ -146,6 +147,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
@@ -342,9 +344,21 @@ def main():
             pa.wait_for_timeout(1200)
         goto_tab(pa, '我的')
         pa.get_by_text('历史战绩', exact=True).first.click()
-        pa.wait_for_timeout(1200)
-        assert '军棋' in pa.locator('body').inner_text(), '战绩列表没有军棋记录'
-        ok('历史战绩里能看到军棋记录（快照分支已接）')
+        record = pa.get_by_test_id(re.compile(r'^history-record-')).filter(has_text='军棋').first
+        record.click()
+        replay = pa.get_by_test_id('luzhanqi-history')
+        expect(replay.get_by_test_id('luzhanqi-replay-step')).to_contain_text('赛后亮牌')
+        expect(replay.get_by_test_id(f'lz-piece-{htr}-{htc}')).to_have_count(1)
+        replay.get_by_label('回到开局').click()
+        expect(replay.get_by_test_id('luzhanqi-replay-step')).to_contain_text('开局阵型')
+        expect(replay.get_by_test_id(f'lz-piece-{hfr}-{hfc}')).to_have_count(1)
+        expect(replay.get_by_test_id(f'lz-piece-{htr}-{htc}')).to_have_count(0)
+        expect(replay.get_by_test_id(re.compile(r'^lz-piece-'))).to_have_count(50)
+        replay.get_by_label('下一步').click()
+        expect(replay.get_by_test_id('luzhanqi-replay-step')).to_contain_text('红方')
+        expect(replay.get_by_test_id(f'lz-last-{htr}-{htc}')).to_have_count(1)
+        expect(replay.get_by_test_id(f'lz-piece-{htr}-{htc}')).to_have_count(1)
+        ok('暗棋战绩可亮牌逐手复盘，开局与最后一步的棋子位置正确')
 
         # ---- 人机：bot 自动确认布阵 + 轮到它时自己走一步 ----
         code2 = create_room(pa)

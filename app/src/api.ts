@@ -432,7 +432,7 @@ export interface LuzhanqiSnapshot {
   /** 棋盘地形（与服务端 `TOPOLOGY` 同一份），战绩页复用对局屏的画法。 */
   topology: import('./luzhanqi').LzqTopology;
   board: ({ c: string; p: string } | null)[][];
-  moves: Array<{ from: number[]; to: number[]; piece: string; captured: string | null }>;
+  moves?: import('./luzhanqi').LzqRecordedMove[];
   winner: string | null;
   reason: string | null;
 }
