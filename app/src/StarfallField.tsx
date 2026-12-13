@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, Mask, Path, Polyline, Rect } from 'react-native-svg';
-import { guardian, sprites, terrain, type Aim, type Battle, type Point, type Unit } from './starfall';
+import { ConduitRing, ZoneMap } from './StarfallConduit';
+import { guardian, portraits, sprites, terrain, type Aim, type Battle, type Point, type Unit } from './starfall';
 import { CombatEffect, Telegraph } from './StarfallEffects';
 import { starfallColors as c } from './theme';
 
@@ -91,7 +92,7 @@ function Actor({ unit, scale, own, name, motion, strike, targeted, enhanced, rec
   const bar = creep ? 24 : Math.max(52,size*.97);
   const { lift, swing, hit, face } = useAction(unit, strike, motion);
   const hpPct = hp/max;
-  const title = stunned ? '眩晕' : locked ? (kind==='core' ? '核心保护' : '内塔保护') :
+  const title = stunned ? '眩晕' : unit[12] ? '减速' : locked ? (kind==='core' ? '核心保护' : '内塔保护') :
     boss ? '河道星兽' : kind === 'tower' ? (rank ? '内塔' : '外塔') : name;
   return <Animated.View style={{ position:'absolute',transform,left:-size/2,top:-size*.81,width:size,height:size }}>
     <View style={[s.shadow,{ borderColor:enhanced ? c.gold : tint,borderWidth:own ? 3 : 1.5 }]}/>
@@ -101,7 +102,7 @@ function Actor({ unit, scale, own, name, motion, strike, targeted, enhanced, rec
       </Svg>
     </View>}
     {enhanced && <View style={[s.aura,{borderColor:c.gold}]}/>}
-    <Animated.Image source={boss ? guardian : sprites[figure]} resizeMode="contain" style={{width:size,height:size,transform:[
+    <Animated.Image source={boss ? guardian : kind === 'hero' ? portraits[hero] : sprites[figure]} resizeMode="contain" style={{width:size,height:size,transform:[
       {scaleX:face}, {translateY:lift.interpolate({inputRange:[0,1],outputRange:[0,creep ? -2 : -4]})},
       {translateX:swing.interpolate({inputRange:[0,1],outputRange:[0,creep ? 3 : 7]})},
       {rotate:swing.interpolate({inputRange:[0,1],outputRange:['0deg','9deg']})},
@@ -149,6 +150,7 @@ function Radar({ game, me, size, camera, peek }: {
           {game.boss===0 && <Circle cx={world.river[game.pit!][0]*k} cy={world.river[game.pit!][1]*k}
             r={4} fill={c.violet} stroke={c.ink}/>}
         </G>}
+        {game.zone && <ZoneMap zone={game.zone} scale={k}/>}
         {game.units.filter(u => u[5] && u[2]>=0).sort((a,b) => +(a[1]==='hero')-+(b[1]==='hero')).map(u => {
           const X=u[3]*k, Y=u[4]*k;
           const tint = u===me ? c.mint : faction(u[2]);
@@ -209,6 +211,8 @@ export function StarfallField({ game, width, height, me, aim, motion, lock }: {
         {world?.bases.map(([x,y],i) => visible(x,y,world.fountain*scale) && <View key={'b'+i} style={{
           position:'absolute',left:(x-world.fountain)*scale,top:(y-world.fountain)*scale,width:2*world.fountain*scale,
           height:2*world.fountain*scale,borderRadius:world.fountain*scale,borderColor:faction(i),borderWidth:2,opacity:.59}}/>)}
+        {game.zone && visible(game.zone.x,game.zone.y,game.zone.radius*scale) &&
+          <ConduitRing zone={game.zone} scale={scale}/>}
         {tower && <View style={{position:'absolute',left:(tower[3]-towerR)*scale,top:(tower[4]-towerR)*scale,width:2*towerR*scale,
           height:2*towerR*scale,borderRadius:towerR*scale,borderWidth:2,borderColor:c.teams[1],
           backgroundColor:Math.hypot(tower[3]-me[3],tower[4]-me[4]) <= towerR ? c.warning : c.veil}}/>}
@@ -278,9 +282,15 @@ const sigils = [
   ['M1 7Q18 8 19 26Q2 24 1 7M37 7Q20 8 19 26Q36 24 37 7M19 0L25 8L19 17L13 8Z',
    'M14 1H24V11H34V21H24V31H14V21H4V11H14Z',
    'M0 15Q12 14 18 28Q2 28 0 15M38 15Q26 14 20 28Q36 28 38 15M19 1Q8 12 19 25Q30 12 19 1'],
+  ['M1 21L10 14L16 19L23 8L35 20L24 16L18 26L10 20Z M16 2H23L21 12L17 15Z',
+   'M4 8L14 3L18 8L23 3L34 8L30 23L18 30L8 23Z M11 11L14 21L18 24L24 21L27 11Z',
+   'M0 0L14 9L10 13Z M38 0L24 9L28 13Z M0 32L14 23L10 19Z M38 32L24 23L28 19Z M12 16L19 9L26 16L19 23Z'],
+  ['M5 15Q19 2 33 15Q19 10 5 15 M1 24Q19 11 37 24Q19 20 1 24 M16 9L19 1L22 9Z',
+   'M11 2L33 16L11 30L20 16Z M1 4L13 16L1 28L7 16Z',
+   'M15 5L31 1V21Q22 31 21 23Q21 18 27 18V8L18 11V25Q6 34 6 26Q6 21 15 22Z'],
 ];
 export const SkillSigil = React.memo(function SkillSigil({ hero, index }: { hero: number; index: number }) {
-  const tint = [c.teams[0], c.mint, c.violet, c.teams[1], c.gold][hero];
+  const tint = [c.teams[0], c.mint, c.violet, c.teams[1], c.gold, c.mint, c.teams[0]][hero];
   return <Svg width={32} height={25} viewBox="0 0 38 32">
     <Path d={sigils[hero][index]} fill={tint} stroke={c.pearl} strokeWidth={.85} fillRule="evenodd"/>
   </Svg>;

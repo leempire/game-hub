@@ -10,6 +10,7 @@ from uuid import uuid4
 from datetime import datetime, timezone, timedelta
 
 from app.ai_pricing import CREDIT_UNITS
+from app.game import color_duel
 from app import turtle_soup_schema, ai_credit_schema, participants, competition_records, social_schema, talent_schema
 
 
@@ -138,6 +139,34 @@ def _create_tables(conn: sqlite3.Connection):
     competition_records.create_schema(conn)
     social_schema.create_schema(conn)
     talent_schema.create_schema(conn)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS revolution_saves (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            state TEXT NOT NULL,
+            saved_at INTEGER NOT NULL,
+            revision INTEGER NOT NULL,
+            backup_state TEXT,
+            backup_at INTEGER,
+            tier INTEGER NOT NULL,
+            magnitude INTEGER NOT NULL,
+            digits TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS revolution_progress ON revolution_saves(
+            tier DESC, magnitude DESC, digits DESC, user_id ASC
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS revolution_actions (
+            user_id INTEGER NOT NULL REFERENCES revolution_saves(user_id) ON DELETE CASCADE,
+            operation_id TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            command TEXT NOT NULL,
+            PRIMARY KEY (user_id, operation_id)
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS revolution_revision ON revolution_actions(user_id, revision)")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS lighthouse_saves (
             user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -637,7 +666,8 @@ def _build_snapshot(room: dict) -> dict:
         return fruit_bell_rules(gs["mode"]).snapshot(gs)
     if game == "starfall":
         from app.game.starfall import standings
-        return dict(game=game, roster=standings(gs), winner=gs["winner"], kills=gs["kills"], reason=gs["reason"])
+        return dict(game=game, roster=standings(gs), winner=gs["winner"], kills=gs["kills"],
+                    reason=gs["reason"], mode=gs["mode"], scores=gs["scores"])
     if game == "gold_miner":
         from app.game.gold_miner import snapshot
         return snapshot(gs)
@@ -659,6 +689,8 @@ def _build_snapshot(room: dict) -> dict:
     if game == "spider":
         from app.game.spider import snapshot
         return {"game": game, "boards": {str(pid): snapshot(board) for pid, board in (gs.get("boards") or {}).items()}}
+    if game == "color_duel":
+        return color_duel.snapshot(gs)
     if game == "uttt":
         from app.game.uttt import snapshot
         return snapshot(gs)

@@ -15,7 +15,7 @@ from app import gold_miner_timing, turtle_soup_host, undercover_bots
 from app.cfg import config, server_dir
 from app.database import init_db, seed_admin, set_password
 from app.security import init_security, hash_password
-from app.routers import auth, admin, rooms, app_update, history, competition, game_social, contacts, lighthouse, talents
+from app.routers import auth, admin, rooms, app_update, history, competition, game_social, contacts, lighthouse, revolution, talents
 from app.ws import (
     router as ws_router,
     _register_dc_timeout_callback,
@@ -108,6 +108,7 @@ app.include_router(competition.router)
 app.include_router(game_social.router)
 app.include_router(contacts.router)
 app.include_router(lighthouse.router)
+app.include_router(revolution.router)
 app.include_router(talents.router)
 app.include_router(ws_router)
 

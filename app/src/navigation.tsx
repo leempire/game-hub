@@ -28,6 +28,7 @@ import TetrisScreen from './screens/TetrisScreen';
 import UnoScreen from './screens/UnoScreen';
 import DoudizhuScreen from './screens/DoudizhuScreen';
 import GuandanScreen from './screens/GuandanScreen';
+import ColorDuelScreen from './screens/ColorDuelScreen';
 import ConcentrationScreen from './screens/ConcentrationScreen';
 import FruitBellScreen from './screens/FruitBellScreen';
 import GoldMinerScreen from './screens/GoldMinerScreen';
@@ -44,6 +45,7 @@ import { getSocialSummary } from './contacts';
 import useForegroundPolling from './useForegroundPolling';
 import AdminScreen from './screens/AdminScreen';
 import HistoryScreen from './screens/HistoryScreen';
+import RevolutionScreen from './screens/RevolutionScreen';
 import LighthouseScreen from './screens/LighthouseScreen';
 import CompetitionScreen from './screens/CompetitionScreen';
 import SharedReplayScreen from './screens/SharedReplayScreen';
@@ -56,6 +58,7 @@ import { abyssColors, colors, fishColors } from './theme';
 export type RootStackParamList = {
   Auth: undefined;
   MainTabs: undefined;
+  Revolution: undefined;
   Lighthouse: undefined;
   Room: { code: string };
   Gomoku: { code: string };
@@ -74,6 +77,7 @@ export type RootStackParamList = {
   Uno: { code: string };
   Doudizhu: { code: string };
   Guandan: { code: string };
+  ColorDuel: { code: string };
   Concentration: { code: string };
   FruitBell: { code: string };
   GoldMiner: { code: string };
@@ -324,6 +328,8 @@ function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any 
           navigation.navigate('Doudizhu', { code: c });
         } else if (game === 'guandan') {
           navigation.navigate('Guandan', { code: c });
+        } else if (game === 'color_duel') {
+          navigation.navigate('ColorDuel', { code: c });
         } else if (game === 'concentration') {
           navigation.navigate('Concentration', { code: c });
         } else if (game === 'fruit_bell') {
@@ -433,6 +439,10 @@ function DoudizhuScreenWrapper({ route }: { route: { params: RootStackParamList[
 
 function GuandanScreenWrapper({ route }: { route: { params: RootStackParamList['Guandan'] } }) {
   return <GuandanScreen key={route.params.code} code={route.params.code} />;
+}
+
+function ColorDuelScreenWrapper({ route }: { route: { params: RootStackParamList['ColorDuel'] } }) {
+  return <ColorDuelScreen key={route.params.code} code={route.params.code} />;
 }
 
 function ConcentrationScreenWrapper({ route }: { route: { params: RootStackParamList['Concentration'] } }) {
@@ -578,6 +588,8 @@ export default function AppNavigation() {
       ) : (
         <>
           <Stack.Screen name="MainTabs" component={MainTabs} />
+          <Stack.Screen name="Revolution" component={RevolutionScreen}
+            options={{ headerShown: false, title: '数衍', orientation: 'default' }} />
           <Stack.Screen name="Lighthouse" component={LighthouseScreen}
             options={({ navigation }) => ({
               headerShown: true,
@@ -671,6 +683,11 @@ export default function AppNavigation() {
             name="Guandan"
             component={GuandanScreenWrapper}
             options={{ orientation: 'default', title: gameTitle('guandan') }}
+          />
+          <Stack.Screen
+            name="ColorDuel"
+            component={ColorDuelScreenWrapper}
+            options={{ headerShown: false, gestureEnabled: false, orientation: 'default', title: gameTitle('color_duel') }}
           />
           <Stack.Screen
             name="Concentration"

@@ -58,6 +58,8 @@ function Ripple({ tint, kind }: { tint: string; kind: string }) {
       {healing ? <Path d="M50 10 Q32 28 50 47 Q68 28 50 10" fill={tint} fillOpacity={.12} stroke={tint} strokeWidth={1.3}/> :
         <Path d="M49 6L45 23L53 18L50 41L60 14L51 18Z" fill={j%2 ? c.pearl : tint} opacity={.83}/>}
     </G>)}
+    {kind === 'tide' && <Path d="M8 54 Q29 28 51 52 T92 52 M12 69 Q30 46 50 65 T87 64" stroke={c.pearl} strokeWidth={4} fill="none"/>}
+    {kind === 'gravity' && [0,90,180,270].map(turn=><Path key={turn} d="M38 23L50 41L62 23L50 29Z" rotation={turn} origin="50,50" fill={c.gold}/>)}
     {kind === 'heal' && <Path d="M45 32H55V45H68V55H55V68H45V55H32V45H45Z" fill={c.pearl}/>}
   </Svg>;
 }
@@ -71,8 +73,8 @@ export const CombatEffect = React.memo(function CombatEffect({ fx, scale, motion
   const projectile = ['arrow','frost','flower','bolt','dash','hit'].includes(kind);
   const dx = (tx-x)*scale, dy = (ty-y)*scale;
   const angle = Math.atan2(dy,dx)*180/Math.PI;
-  const tint = ['heal','return','speed','flower'].includes(kind) ? c.mint
-    : ['shield','level','meteor','break','defeat'].includes(kind) ? c.gold
+  const tint = ['heal','return','speed','flower','tide'].includes(kind) ? c.mint
+    : ['shield','level','meteor','break','defeat','gravity'].includes(kind) ? c.gold
       : ['burst','frost','spell'].includes(kind) ? c.violet : c.teams[team] ?? c.gold;
   const X = tx*scale, Y = ty*scale;
   const opacity = pulse.interpolate({ inputRange: [0,.38,1], outputRange: [1,1,0] });

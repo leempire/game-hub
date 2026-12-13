@@ -580,3 +580,20 @@ export const starfallColors = {
   veil: 'rgba(7,23,40,0.12)', violet: '#d6aaff', halo: 'rgba(248,217,140,0.22)',
   warning: 'rgba(176,31,55,0.32)', shade: 'rgba(6,18,34,0.54)', lake: '#1a4560', track: '#35546b',
 };
+
+/** 藏色对决。深色棋盘配浅色字，彩色棋子同时有明暗两层和独立的几何纹样。 */
+export const duelColors = {
+  board: '#102D34', inner: '#193E45', rail: '#0A2229', rim: '#54797C',
+  ink: '#F2F7F4', dim: '#BAD4CF', gold: '#FFD887', focus: '#86E3C7',
+  faces: ['#B83145', '#225BB8', '#087254', '#91550B'],
+  edges: ['#FF8790', '#83BCFF', '#61DCAE', '#FBD47E'],
+};
+
+/** 数衍沿用原项目的青蓝色光效和深色半透明面板。 */
+export const revolutionColors = {
+  night: '#03091D', glass: 'rgba(7,20,52,0.92)', deep: '#081431', panel: '#102750',
+  shade: 'rgba(3,10,30,0.50)', shadeStrong: 'rgba(3,10,30,0.84)', halo: 'rgba(78,234,245,0.10)',
+  rail: '#273E62', line: '#385782', edge: '#6386AE', cyan: '#66F4F0', active: '#164368',
+  ink: '#EAF5FF', mist: '#B5CBE7', gold: '#FFE3A3', purple: '#C7B4FF', red: '#FFADAC',
+  blue: '#80BFFF', bar: '#5785F1',
+};

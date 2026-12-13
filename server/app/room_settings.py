@@ -33,7 +33,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
-from app.game import abyss, battleship, concentration, doudizhu, minesweeper, stasis as stasis_engine, stasis_map, undercover, uno_rules
+from app.game import abyss, battleship, color_duel, concentration, doudizhu, minesweeper, starfall_rules, stasis as stasis_engine, stasis_map, undercover, uno_rules
 
 KIND_CHOICE = "choice"
 KIND_TOGGLE = "toggle"
@@ -407,6 +407,15 @@ def _apply_concentration_cards(room, value):
 
 
 _GAMES: dict[str, list[Setting]] = {
+    "color_duel": [Setting(
+        key="stack_size", label="棋子数量", kind=KIND_CHOICE, store="stack_size",
+        default="standard", in_summary=True,
+        choices=tuple(dict(value=value, label=label) for value, (_, _, label) in color_duel.PRESETS.items()),
+        blurb="两人的棋子数量相同。棋列越长，越需要留意公开的报色记录。")],
+    "starfall": [Setting(
+        key="battle_mode", label="战场模式", kind=KIND_CHOICE, store="battle_mode",
+        default="classic", in_summary=True, choices=starfall_rules.MODES,
+        blurb="经典推塔以敌方核心为目标。灵脉争夺可通过独占河道据点获胜。")],
     "minesweeper": _mine_settings(),
     "luzhanqi": [*_luzhanqi_settings(), Setting(
         key="setup_timeout", label="布阵时限", kind=KIND_CHOICE,

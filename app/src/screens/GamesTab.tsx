@@ -164,6 +164,7 @@ export default function GamesTab({ onNavigateToRooms, onNavigateToRoom }: Props)
       style={styles.gameCard}
       onPress={() => {
         if (g.key === 'lighthouse') navigation.navigate('Lighthouse');
+        else if (g.key === 'revolution') navigation.navigate('Revolution');
         else setPicked({ ...g, key: g.key });
       }}
       activeOpacity={0.8}

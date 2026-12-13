@@ -1,28 +1,35 @@
 """星陨峡谷。时间以 100ms 模拟帧表示，输入与伤害均由服务器判定。"""
 from math import hypot
 
+from . import starfall_rules as rules
 from .starfall_map import (BASE, CAMPS, INNER, LANES, OUTER, RIVER, SIZE, WORLD, distance,
                            march, project, sight_sources, visible, walk)
 
 STEP = .1
 LIMIT = 6000
-SIEGE = 3150
+SIEGE = rules.SIEGE
 HEROES = [
     dict(name="凛锋", role="战士", hp=2010, power=110, reach=75, speed=88,
          skills=["横扫", "铁壁", "天裂"], text="近身横扫 · 护盾 · 蓄力震晕",
          build=[2, 0, 1, 5]),
-    dict(name="青翎", role="射手", hp=1290, power=115, reach=173, speed=91,
+    dict(name="青翎", role="射手", hp=1350, power=115, reach=173, speed=91,
          skills=["连珠", "疾行", "箭雨"], text="三连射 · 加速 · 范围箭雨",
          build=[0, 1, 3, 4]),
     dict(name="夜璇", role="法师", hp=1350, power=102, reach=159, speed=86,
          skills=["星爆", "冰封", "陨星"], text="范围爆发 · 单体眩晕 · 蓄力陨星",
          build=[1, 0, 5, 2]),
-    dict(name="烬影", role="刺客", hp=1460, power=128, reach=68, speed=101,
-         skills=["突袭", "影步", "焚心"], text="自由突进 · 加速 · 低血量斩杀",
+    dict(name="烬影", role="刺客", hp=1590, power=128, reach=68, speed=101,
+         skills=["突袭", "影步", "焚心"], text="突进 · 加速 · 残血斩杀，击败回血并加快突进",
          build=[1, 0, 4, 5]),
     dict(name="绯莲", role="辅助", hp=1650, power=88, reach=149, speed=89,
          skills=["花落", "回春", "莲华"], text="远程花击 · 群体回复 · 莲华群盾",
          build=[0, 2, 5, 3]),
+    dict(name="岳铠", role="坦克", hp=2240, power=91, reach=79, speed=85,
+         skills=["震地", "护阵", "引岳"], text="近身减速 · 友军护盾 · 聚拢震晕",
+         build=[0, 2, 5, 4]),
+    dict(name="澜音", role="乐师", hp=1380, power=97, reach=166, speed=90,
+         skills=["清音", "回弦", "潮歌"], text="音波减速 · 位移护身 · 三段伤敌治疗",
+         build=[1, 0, 2, 5]),
 ]
 ITEMS = [
     dict(name="逐风靴", cost=220, speed=17, text="移速 +17"),
@@ -49,15 +56,18 @@ STRUCTURES = ("tower", "core")
 SKILLS = [
     [("self", 0, 112, 0, 42, 2.2), ("shield", 0, 55, 0, 100, 0), ("self", 0, 136, 7, 170, 3.8)],
     [("unit", 205, 0, 0, 51, .92), ("speed", 0, 50, 0, 90, 0), ("point", 235, 98, 11, 165, 3.9)],
-    [("point", 210, 85, 0, 43, 2.55), ("unit", 182, 0, 0, 110, 1.4), ("point", 257, 104, 14, 180, 5.1)],
-    [("dash", 172, 80, 0, 62, 2.3), ("speed", 0, 50, 0, 85, 0), ("unit", 95, 0, 0, 155, 3.5)],
+    [("point", 210, 85, 0, 46, 2.36), ("unit", 182, 0, 0, 110, 1.4), ("point", 257, 104, 14, 180, 4.7)],
+    [("dash", 172, 80, 0, 56, 2.4), ("speed", 0, 50, 0, 85, 0), ("unit", 95, 0, 0, 155, 3.5)],
     [("unit", 189, 0, 0, 37, 2.55), ("heal", 0, 199, 0, 95, 0), ("shield", 0, 225, 0, 192, 0)],
+    [("self", 0, 125, 0, 47, 2.15), ("shield", 0, 152, 0, 125, 0), ("point", 185, 128, 9, 183, 2.7)],
+    [("point", 229, 73, 0, 49, 2.15), ("dash", 133, 60, 0, 114, 1.3), ("point", 234, 111, 7, 182, 1.48)],
 ]
+BASIC_FX = ("slash", "arrow", "frost", "slash", "flower", "slash", "frost")
 for hero, skills in zip(HEROES, SKILLS):
     hero["casts"] = [dict(mode=m, reach=d, radius=r, delay=w, cd=c) for m, d, r, w, c, _ in skills]
 
 
-def assign(players, player, team=None):
+def assign(players, player, team=None, *, rotation=0):
     counts = [sum(p.get("team") == i for p in players if p is not player) for i in range(2)]
     if team is None:
         team = int(counts[0] > counts[1])
@@ -66,7 +76,11 @@ def assign(players, player, team=None):
     player["team"] = team
     if "hero" not in player:
         used = {p["hero"] for p in players if p is not player and p["team"] == team}
-        player["hero"] = next(i for i in range(len(HEROES)) if i not in used)
+        order = range(len(HEROES))
+        if player.get("is_bot"):
+            lineups = ((5, 1, 6, 3, 4, 2, 0), (0, 6, 2, 5, 1, 3, 4), (0, 1, 2, 3, 4, 5, 6))
+            order = lineups[rotation % len(lineups)]
+        player["hero"] = next(i for i in order if i not in used)
 
 
 def _unit(key, kind, team, pos, hp, power, reach, **kwargs):
@@ -74,13 +88,16 @@ def _unit(key, kind, team, pos, hp, power, reach, **kwargs):
                 power=power, reach=reach, attack=0, stunned=0, shield=0, **kwargs)
 
 
-def create(players):
+def create(players, mode="classic", *, initiative=0):
+    if mode not in {row["value"] for row in rules.MODES}:
+        raise ValueError("战场模式无效")
     if len(players) != 10 or sum(p["team"] == 0 for p in players) != 5:
         raise ValueError("两队各需五席，可用人机补齐")
     if not all(p["connected"] for p in players):
         raise ValueError("需所有玩家在线")
     gs = dict(players={}, units=[], frame=0, kills=[0, 0], finished=False, winner=None,
               reason="", effects=[], event=0, pending=[], notice="", notice_until=0,
+              mode=mode, initiative=initiative, scores=[0, 0], progress=0, owner=None, contested=False,
               bonus=[0, 0], next_boss=750, pit=0, world=SIZE)
     for team in range(2):
         gs["units"].append(_unit(f"b{team}", "core", team, BASE[team], 4350, 200, WORLD["coreRange"], locked=True))
@@ -100,6 +117,7 @@ def create(players):
                 bot=bool(p.get("is_bot")), departed=False, auto=True, lane=(0, 2, 1, 0, 2)[seat], waypoint=1,
                 gold=240, kills=0, deaths=0, assists=0, xp=0, level=1, items=[], forged=[], haste=0, drain=0, cd=[0]*3,
                 respawn=0, boost=0, barrier=0, recall=0, dx=0, dy=0, moving_until=0, lock=None,
+                talents=[], guard=0, slowed=0, control=0, contest=seat >= 2,
                 rush=45, last_hit=-100, contributors={}, wild=0)
     for i, pos in enumerate(CAMPS):
         gs["units"].append(_unit(f"j{i}", "camp", -1, pos, 1010, 77, 185, respawn=0))
@@ -108,7 +126,13 @@ def create(players):
 
 def restore(gs):
     """Migrate old checkpoints once. A cleared outer lane remains breached."""
-    if not gs or gs.get("world") == SIZE:
+    if not gs:
+        return
+    if gs.get("world") == SIZE:
+        if "mode" not in gs:
+            gs.update(mode="classic", scores=[0, 0], progress=0, owner=None, contested=False)
+            for p in gs["players"].values():
+                p.update(talents=[], guard=0, slowed=0, control=0, contest=False)
         return
     fresh = create([dict(p, connected=True, nickname=p["name"], is_bot=p["bot"]) for p in gs["players"].values()])
     for key in ("kills", "frame", "finished", "winner", "reason"):
@@ -202,7 +226,9 @@ def action(gs, uid, data):
     if gs["finished"] or p["departed"]:
         return
     op = data.get("op")
-    if op == "buy":
+    if op == "talent":
+        rules.learn(p, data.get("tier"), data.get("index"))
+    elif op == "buy":
         _buy(p, data.get("index"))
     elif op == "forge":
         _forge(p, data.get("index"))
@@ -220,6 +246,8 @@ def action(gs, uid, data):
                                           for u in _all(gs)):
             raise ValueError("目标已离开锁定范围")
         p["lock"] = target
+    elif op == "skill" and (not p["hp"] or p["stunned"] > gs["frame"]):
+        raise ValueError("眩晕中" if p["hp"] else "等待复活")
     elif p["hp"] and p["stunned"] <= gs["frame"]:
         if op == "recall":
             stop(gs, uid)
@@ -229,8 +257,10 @@ def action(gs, uid, data):
             if type(i) is not int or i not in range(3):
                 raise ValueError("技能不存在")
             aim = _vector(data) if "dx" in data or "dy" in data else None
+            if p["cd"][i] > gs["frame"]:
+                raise ValueError("技能冷却中")
             if not _cast(gs, p, i, _all(gs), aim):
-                raise ValueError("技能冷却中或范围内没有目标")
+                raise ValueError("范围内没有目标" if SKILLS[p["hero"]][i][0] == "unit" else "拖动技能选择方向")
 
 
 def _all(gs):
@@ -292,13 +322,17 @@ def _reward(gs, p, gold, xp):
 def _death(gs, a, b):
     victim, t = b["kind"], gs["frame"]
     if victim == "hero":
-        b.update(deaths=b["deaths"]+1, respawn=t+(195 if t >= SIEGE else 110), waypoint=1, lock=None,
-                 boost=0, shield=0, wild=0)
+        b.update(deaths=b["deaths"]+1, respawn=rules.respawn(gs, b), waypoint=1, lock=None,
+                 boost=0, shield=0, wild=0, slowed=0)
         stop(gs, b["id"])
         if a["team"] >= 0:
             gs["kills"][a["team"]] += 1
         if a["kind"] == "hero":
             a["kills"] += 1
+            if a["hero"] == 3 and a["hp"]:
+                _heal(a, a["maximum"]*16//100)
+                a["cd"][0] = min(a["cd"][0], t+8)
+                _fx(gs, a, a, "heal", radius=55)
         for uid, last in b["contributors"].items():
             helper = gs["players"][uid]
             if helper is not a and helper["team"] == a["team"] and last >= t-65:
@@ -334,6 +368,12 @@ def _death(gs, a, b):
     if a["kind"] == "hero":
         gold, xp = dict(hero=(155, 125), tower=(75, 0), minion=(18, 9), camp=(122, 95),
                         boss=(80, 35), core=(0, 0))[victim]
+        if victim == "hero":
+            if gs["mode"] == "conduit":
+                gold, xp = 95, 78
+            gap = max(0, b["level"] - a["level"])
+            gold += min(100, gap*25)
+            xp += min(125, gap*30)
         _reward(gs, a, gold, xp)
 
 
@@ -343,6 +383,8 @@ def _damage(gs, a, b, amount, kind="hit"):
     if b["kind"] == "hero":
         amount *= .85
     if b["kind"] in STRUCTURES:
+        if gs["mode"] == "conduit" and gs["frame"] < SIEGE:
+            amount *= .72
         if gs["frame"] < SIEGE and a["kind"] == "hero" and not any(u["kind"] == "minion" and u["team"] == a["team"]
                                            and u["hp"] and distance(u, b) <= 250 for u in gs["units"]):
             amount *= .23
@@ -356,6 +398,10 @@ def _damage(gs, a, b, amount, kind="hit"):
     if b["kind"] == "hero":
         b["recall"] = 0
         b["last_hit"] = gs["frame"]
+        if (0 < b["hp"] < b["maximum"]*.35 and rules.resonance(b) == 1
+                and b["guard"] <= gs["frame"] and amount > absorbed):
+            b.update(shield=max(420, b["shield"]), barrier=gs["frame"]+40, guard=gs["frame"]+240)
+            _fx(gs, b, b, "shield", radius=61)
         if a["kind"] == "hero":
             b["contributors"][a["id"]] = gs["frame"]
     if not b["hp"]:
@@ -366,16 +412,25 @@ def _impact(gs, p, i, units, center, power, target=None):
     h = p["hero"]
     _, _, radius, _, _, multiplier = SKILLS[h][i]
     if radius:
-        _fx(gs, p, center, ("sweep", "rain", "meteor", "dash", "bloom")[h] if i == 2 or h == 0 else "burst",
+        _fx(gs, p, center, ("sweep", "rain", "meteor", "dash", "bloom", "gravity", "tide")[h] if i == 2 or h in (0,5,6) else "burst",
             radius=radius)
-    effect = "spell" if radius else ("slash", "arrow", "frost", "slash", "flower")[h]
+    effect = "spell" if radius else BASIC_FX[h]
+    if h == 6 and i == 2:
+        for ally in gs["players"].values():
+            if ally["team"] == p["team"] and ally["hp"] and distance(center, ally) <= radius:
+                _heal(ally, 74 + power//4)
     for u in units:
         if not u["hp"] or u["team"] == p["team"] or u["kind"] not in MOBILE:
             continue
         if (distance(center, u) > radius if radius else u is not target):
             continue
         if (h, i) in ((2, 1), (0, 2)):
-            u["stunned"] = gs["frame"] + 12
+            u["stunned"] = max(u["stunned"], gs["frame"] + 12)
+        if h in (5, 6) and i == 0 and u["kind"] in ("hero", "minion"):
+            u["slowed"] = gs["frame"] + 19
+        if h == 5 and i == 2 and u["kind"] in ("hero", "minion"):
+            u["stunned"] = max(u["stunned"], gs["frame"] + 8)
+            walk(u, (center["x"]-u["x"])*.8, (center["y"]-u["y"])*.8)
         if h == 3 and i == 2 and u["hp"] <= .4*u["maximum"]:
             multiplier = 7
         for _ in range(3 if h == 1 and i == 0 else 1):
@@ -388,6 +443,7 @@ def _cast(gs, p, i, units, aim=None):
     if p["cd"][i] > t:
         return False
     mode, reach, radius, delay, cooldown, _ = SKILLS[h][i]
+    center = target = None
     if mode in ("speed", "heal", "shield"):
         if mode == "speed":
             p["boost"] = t+32
@@ -397,32 +453,47 @@ def _cast(gs, p, i, units, aim=None):
                     continue
                 if mode == "heal":
                     _heal(u, 278+p["level"]*24)
-                elif h == 4 or u is p:
-                    u.update(shield=max(u["shield"], 395+23*p["level"]), barrier=t+45)
+                elif h in (4, 5) or u is p:
+                    shield = 265+18*p["level"] if h == 5 else 395+23*p["level"]
+                    u.update(shield=max(u["shield"], shield), barrier=t+45)
         _fx(gs, p, p, mode, radius=radius)
     else:
         point = None if not aim else (p["x"]+aim[0]*reach, p["y"]+aim[1]*reach)
-        target = None
         if mode == "self":
             center = dict(x=p["x"], y=p["y"])
         elif point and mode != "unit":
             center = dict(x=max(0, min(SIZE, point[0])), y=max(0, min(SIZE, point[1])))
         else:
             target = _target(p, units, reach, True, point)
-            if not target:
+            if target:
+                center = dict(x=target["x"], y=target["y"])
+            elif mode in ("point", "dash") and p["moving_until"] >= t and (p["dx"] or p["dy"]):
+                center = dict(x=max(0, min(SIZE, p["x"]+p["dx"]*reach)),
+                              y=max(0, min(SIZE, p["y"]+p["dy"]*reach)))
+            else:
                 return False
-            center = dict(x=target["x"], y=target["y"])
         if mode == "dash":
             center["x"], center["y"] = project(center["x"], center["y"])
             _fx(gs, p, center, "dash")
             p.update(center)
+            if h == 6:
+                p.update(shield=max(175+p["level"]*9, p["shield"]), barrier=t+28)
+                _fx(gs, p, p, "shield", radius=50)
         if delay:
             gs["event"] += 1
             gs["pending"].append(dict(id=gs["event"], start=t, end=t+delay, x=center["x"], y=center["y"],
                                       r=radius, uid=p["id"], team=p["team"], hero=h, power=p["power"]))
-        else:
-            _impact(gs, p, i, units, center, p["power"], target)
-    p["cd"][i] = t + cooldown
+    # Trigger kill rewards after charging the cast, including kills by the dash itself.
+    duration = round(.82*cooldown) if rules.resonance(p) == 0 else cooldown
+    p["cd"][i] = t + duration
+    p.setdefault("cd_max", [0]*3)[i] = duration
+    if center is not None and not delay:
+        _impact(gs, p, i, units, center, p["power"], target)
+    if i == 2 and rules.resonance(p) == 2:
+        for ally in gs["players"].values():
+            if ally["hp"] and ally["team"] == p["team"] and distance(p, ally) <= 210:
+                _heal(ally, 235)
+        _fx(gs, p, p, "heal", radius=210)
     p["recall"] = 0
     return True
 
@@ -448,6 +519,9 @@ def _wave(gs):
 def _bot(gs, p, units, speed):
     t = gs["frame"]
     if t % 10 == 0:
+        tier = rules.ready_tier(p)
+        if tier is not None:
+            rules.learn(p, tier, rules.PATHS[p["hero"]][tier])
         i = next((i for i in HEROES[p["hero"]]["build"] if i not in p["items"]), None)
         if i is not None and len(p["items"]) < SLOTS and ITEMS[i]["cost"] <= p["gold"]:
             _buy(p, i)
@@ -481,10 +555,13 @@ def _bot(gs, p, units, speed):
                 mode, reach, radius, *_ = SKILLS[p["hero"]][i]
                 if mode == "self" and distance(p, close) > radius or mode == "dash" and not enemy:
                     continue
-                if mode in ("heal", "shield") and p["hp"] > p["maximum"]*.93 and p["hero"] != 4:
+                if mode in ("heal", "shield") and p["hp"] > p["maximum"]*.93 and p["hero"] not in (4, 5):
                     continue
                 if _cast(gs, p, i, units):
                     break
+    if gs["mode"] == "conduit" and (p["contest"] or (p["lane"] == 0 and rules.behind(gs, p["team"]))):
+        rules.rotate(gs, p, speed, enemy)
+        return
     if enemy:
         return
     # A human may have left off-lane. Rejoin the closest segment before marching.
@@ -527,6 +604,8 @@ def _hero_step(gs, p, units):
     if hypot(p["x"]-x, p["y"]-y) < WORLD["fountain"]:
         _heal(p, 8 if t-p["last_hit"] < 30 else 40)
     speed = (p["speed"] + (13 if p["wild"] > t else 0)) * (.158 if max(p["boost"], p["rush"]) > t else STEP)
+    if p["slowed"] > t:
+        speed *= .62
     if p["bot"] or p["departed"]:
         _bot(gs, p, units, speed)
         return not p["recall"]
@@ -572,12 +651,12 @@ def _step(gs, a, units):
             damage *= 1.18
         fx = "bolt" if a["kind"] in STRUCTURES else "hit"
         if hero:
-            fx = ("slash", "arrow", "frost", "slash", "flower")[a["hero"]]
+            fx = BASIC_FX[a["hero"]]
         _damage(gs, a, b, damage, fx)
         if a.get("drain") and b["kind"] in MOBILE:
             _heal(a, a["power"] * a["drain"] // 100)
     elif not b and minion:
-        march(a, 9.4 if t >= SIEGE else 7.6)
+        march(a, (9.4 if t >= SIEGE else 7.6) * (.62 if a.get("slowed", 0) > t else 1))
 
 
 def advance(gs, online):
@@ -597,19 +676,31 @@ def advance(gs, online):
         gs.update(notice="决战 · 攻城兵每波出动，建筑承伤增加", notice_until=t+32)
     if t % 10 == 0:
         for p in gs["players"].values():
-            _reward(gs, p, 4, 2)
+            if gs["mode"] == "conduit":
+                _reward(gs, p, 12, 9 if rules.behind(gs, p["team"]) else 6)
+            else:
+                _reward(gs, p, 4, 2)
     units = _all(gs)
     for cue in gs["pending"][:]:
         if cue["end"] <= t:
             gs["pending"].remove(cue)
             _impact(gs, gs["players"][cue["uid"]], 2, units, cue, cue["power"])
-    for u in units if t % 2 else reversed(units):
+            if cue["hero"] == 6 and cue.get("pulse", 0) < 2:
+                gs["event"] += 1
+                gs["pending"].append(dict(cue, start=t, end=t+6, id=gs["event"], pulse=cue.get("pulse", 0)+1))
+    # A plain odd/even reversal always lets the same team cast first on 4-tick AI cycles.
+    forward = (t + t//4) % 2 != gs.get("initiative", 0)
+    for u in units if forward else reversed(units):
         _step(gs, u, units)
         if gs["finished"]:
             return
-    if t >= LIMIT:
+    if gs["mode"] == "conduit":
+        rules.occupy(gs)
+        if gs["finished"]:
+            return
+    if t >= (rules.END if gs["mode"] == "conduit" else LIMIT):
         def score(team):
-            return (sum(u["hp"] for u in units if u["team"] == team and u["kind"] in STRUCTURES),
+            return (gs["scores"][team], sum(u["hp"] for u in units if u["team"] == team and u["kind"] in STRUCTURES),
                     gs["kills"][team])
         gs.update(finished=True, reason="time", winner=None if score(0) == score(1) else max(range(2), key=score))
 
@@ -617,7 +708,7 @@ def advance(gs, online):
 def standings(gs):
     return [dict(id=p["id"], name=p["name"], team=p["team"], hero=HEROES[p["hero"]]["name"],
                  kills=p["kills"], deaths=p["deaths"], assists=p["assists"], level=p["level"],
-                 departed=p["departed"]) for p in gs["players"].values()]
+                 control=p["control"], departed=p["departed"]) for p in gs["players"].values()]
 
 
 def snapshot(gs, uid=None, *, team=None):
@@ -637,17 +728,21 @@ def snapshot(gs, uid=None, *, team=None):
             continue
         units.append([u["key"], u["kind"], u["team"], round(u["x"]), round(u["y"]), u["hp"],
                       u["maximum"], u.get("hero", -1), u["shield"], u["stunned"] > t, bool(u.get("locked")),
-                      u.get("level", u.get("style", u.get("tier", 0)))])
+                      u.get("level", u.get("style", u.get("tier", 0))), u.get("slowed", 0) > t])
     players = []
     for p in gs["players"].values():
         row = dict(id=p["id"], kills=p["kills"], deaths=p["deaths"], assists=p["assists"], level=p["level"],
-                   respawn=max(0, p["respawn"]-t), departed=p["departed"])
+                   respawn=max(0, p["respawn"]-t), control=p["control"], departed=p["departed"])
         if public or p["team"] == team:
             row.update(gold=p["gold"], items=p["items"], forged=p["forged"], auto=p["auto"], cd=[max(0, n-t) for n in p["cd"]],
+                       cd_max=p.get("cd_max"), talents=p["talents"], available=rules.ready_tier(p),
+                       guard=max(0, p["guard"]-t),
                        recall=max(0, p["recall"]-t), boost=p["boost"] > t, rush=p["rush"] > t,
                        wild=max(0, p["wild"]-t), xp=p["xp"], lock=p["lock"], power=p["power"])
         players.append(row)
-    view = dict(game="starfall", frame=t, seconds=(LIMIT-t+9)//10, kills=gs["kills"],
+    limit = rules.END if gs["mode"] == "conduit" else LIMIT
+    view = dict(game="starfall", frame=t, seconds=(limit-t+9)//10, kills=gs["kills"],
+                zone=rules.zone_view(gs), mode=gs["mode"],
                 finished=gs["finished"], winner=gs["winner"], reason=gs["reason"],
                 notice=gs["notice"] if gs["notice_until"] > t else "",
                 effects=[e for e in gs["effects"] if seen(e[3], e[4]) and seen(e[5], e[6])][-52:],
@@ -657,7 +752,7 @@ def snapshot(gs, uid=None, *, team=None):
                 units=units, players=players, siege=t >= SIEGE, pit=gs["pit"], boss=max(0, gs["next_boss"]-t),
                 bonus=[max(0, n-t) for n in gs["bonus"]])
     if uid is not None:
-        view.update(you=uid, heroes=HEROES, shop=ITEMS, slots=SLOTS, roster=standings(gs), world=WORLD)
+        view.update(you=uid, heroes=HEROES, shop=ITEMS, slots=SLOTS, talents=rules.TALENTS, roster=standings(gs), world=WORLD)
     if gs["finished"]:
         view["roster"] = standings(gs)
     return view
