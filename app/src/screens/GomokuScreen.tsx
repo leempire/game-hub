@@ -13,7 +13,7 @@ import { gameSurfaces, shadow,
 } from '../theme';
 import { notify } from '../utils';
 import { useNavigation } from '@react-navigation/native';
-import { useModalBackGuard, onConfirmLeave } from '../backGuard';
+import { useModalBackGuard, onConfirmLeave, useWebKeys } from '../backGuard';
 import { useDisconnectCountdown } from '../disconnect';
 import GameShell, { GameResult } from '../GameShell';
 import { shellPlayers } from '../gamePlayers';
@@ -49,6 +49,11 @@ interface DragState {
 }
 
 const BOARD_SIZE = 15;
+const BOARD_KEYS: Partial<Record<string, Coord>> = {
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+};
+const IS_WEB = Platform.OS === 'web';
 
 const STONE_MAP: Record<number, string> = { 1: 'black', 2: 'white' };
 
@@ -298,6 +303,9 @@ export default function GomokuScreen({ code, onLeave }: Props) {
   const magnifierTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 待确认的落点（第一次点击放下预览子，第二次点击同一位置才落子）
   const [pendingMove, setPendingMove] = useState<{ x: number; y: number } | null>(null);
+  const [boardFocused, setBoardFocused] = useState(false);
+  const [keyboardActive, setKeyboardActive] = useState(false);
+  const [keyPosition, setKeyPosition] = useState<Coord | null>(null);
 
   // 轮次动画
   const turnPulse = useRef(new Animated.Value(1)).current;
@@ -315,6 +323,9 @@ export default function GomokuScreen({ code, onLeave }: Props) {
   const boardEdge = Math.max(180, Math.min(winWidth - 32, winHeight - 330 - (game?.clock ? 44 : 0), 560));
   const cellSize = Math.floor(boardEdge / boardSize);
   const boardPixelSize = cellSize * boardSize;
+  const center = Math.floor(boardSize / 2);
+  const keyX = Math.min(keyPosition?.x ?? center, boardSize - 1);
+  const keyY = Math.min(keyPosition?.y ?? center, boardSize - 1);
 
   // refs for PanResponder（避免闭包陈旧值）
   const cellSizeRef = useRef(cellSize);
@@ -621,6 +632,40 @@ export default function GomokuScreen({ code, onLeave }: Props) {
   const handleCellPressRef = useRef(handleCellPress);
   handleCellPressRef.current = handleCellPress;
 
+  useWebKeys((key, event) => {
+    if (!boardFocused || !game || confirm || showGameOver) return;
+    const direction = BOARD_KEYS[key];
+    if (direction) {
+      setKeyboardActive(true);
+      setKeyPosition({
+        x: Math.max(0, Math.min(keyX + direction.x, boardSize - 1)),
+        y: Math.max(0, Math.min(keyY + direction.y, boardSize - 1)),
+      });
+      return true;
+    }
+    if (key === 'Enter' || key === ' ') {
+      setKeyboardActive(true);
+      if (!event.repeat) handleCellPress(keyX, keyY);
+      return true;
+    }
+    if (key === 'Escape' && pendingMove) {
+      setPendingMove(null);
+      return true;
+    }
+  }, boardFocused);
+
+  // 捏合放大后改用键盘时，平移视口直到完整显示选中的交叉点。
+  useEffect(() => {
+    if (!keyboardActive || zoomRef.current <= 1) return;
+    const zoom = zoomRef.current;
+    const offset = offRef.current;
+    const keepVisible = (cell: number, axisOffset: number) => {
+      const start = cell * cellSize * zoom;
+      return Math.max(-start, Math.min(axisOffset, boardPixelSize - start - cellSize * zoom));
+    };
+    applyZoom(zoom, keepVisible(keyX, offset.x), keepVisible(keyY, offset.y));
+  }, [applyZoom, keyboardActive, boardPixelSize, cellSize, keyX, keyY]);
+
   // PanResponder：单一手势层——单指「轻点落子 / 长按放大镜」，双指「捏合缩放」
   // （放大态下单指拖动 = 平移查看，轻点仍落子）。
   // 为什么两条路径都在 start 就接管：单指的轻点必须拿到 grant 才能落子，
@@ -753,6 +798,7 @@ export default function GomokuScreen({ code, onLeave }: Props) {
         if (gs.numberActiveTouches >= 2) beginPinch(e);
       },
       onPanResponderGrant: (e) => {
+        if (IS_WEB) setKeyboardActive(false);
         if ((e.nativeEvent.touches?.length ?? 1) >= 2) { beginPinch(e); return; }
         const lx = e.nativeEvent.locationX ?? 0;
         const ly = e.nativeEvent.locationY ?? 0;
@@ -852,6 +898,15 @@ export default function GomokuScreen({ code, onLeave }: Props) {
   // 预览（非放大镜模式下也显示半透明子）
   // 预览子：拖动中跟随放大镜准星，松手后停在待确认的位置上等第二次点击。
   const previewCoord = drag ? { x: drag.aimX, y: drag.aimY } : pendingMove;
+  const keyboardPreview = keyboardActive && pendingMove?.x === keyX && pendingMove.y === keyY;
+  const keyboardStatus = keyboardActive && game ? (() => {
+    const stone = game.board[keyY]?.[keyX];
+    const position = `第 ${keyY + 1} 行，第 ${keyX + 1} 列`;
+    if (stone) return `${position}，${stone === 1 ? '黑棋' : '白棋'}。${turnText}`;
+    if (keyboardPreview) return `${position}，待确认落子`;
+    if (isMyTurn && !game.legal?.some(([x, y]) => x === keyX && y === keyY)) return `${position}，不可落子`;
+    return `${position}，空位。${turnText}`;
+  })() : '';
 
   return (
     <GameShell clock={game?.clock} game="gomoku" code={code} connected={shellConnected} players={shellPlayers(room, user?.id, game)} status={turnText} style={styles.container} actions={<View style={styles.bottomBar}>
@@ -887,6 +942,15 @@ export default function GomokuScreen({ code, onLeave }: Props) {
           <View
             {...panResponder.panHandlers}
             pointerEvents="box-only"
+            testID="gomoku-board"
+            tabIndex={IS_WEB && game ? 0 : undefined}
+            role={IS_WEB ? 'group' : undefined}
+            accessibilityLabel={IS_WEB ? '五子棋棋盘。方向键选点，回车或空格预览，再按一次确认，Escape 取消预览。' : undefined}
+            onFocus={IS_WEB ? (event) => {
+              setBoardFocused(true);
+              setKeyboardActive((event.currentTarget as unknown as HTMLElement).matches(':focus-visible'));
+            } : undefined}
+            onBlur={IS_WEB ? () => { setBoardFocused(false); setKeyboardActive(false); } : undefined}
             style={[styles.boardWrap, { width: boardPixelSize, height: boardPixelSize }]}
           >
           {/* 内容层：双指缩放/平移只改这里的 transform（渲染层）。
@@ -918,13 +982,12 @@ export default function GomokuScreen({ code, onLeave }: Props) {
                 <View key={`star-${r}-${c}`} style={[styles.starDot, { left: cellSize * (c + 0.5) - 3, top: cellSize * (r + 0.5) - 3 }]} />
               ))
             )}
-            {/* E2E 可发现性：225 个带 tabindex 的 cell（无手势处理，仅供测试定位） */}
+            {/* 非交互的交叉点锚，供测试按棋盘坐标定位。 */}
             {Array.from({ length: boardSize }).map((_, y) =>
               Array.from({ length: boardSize }).map((_, x) => (
                 <View
                   key={`cell-${x}-${y}`}
                   testID={`gomoku-cell-${x}-${y}`}
-                  tabIndex={0}
                   style={[styles.cell, { left: cellSize * x, top: cellSize * y, width: cellSize, height: cellSize }]}
                 />
               ))
@@ -1055,6 +1118,11 @@ export default function GomokuScreen({ code, onLeave }: Props) {
                 },
               ]} />
             )}
+            {keyboardActive && (
+              <View testID="gomoku-key-position" style={[styles.keyPosition, {
+                left: cellSize * keyX, top: cellSize * keyY, width: cellSize, height: cellSize,
+              }]} />
+            )}
           </Animated.View>
           {/* 放大镜画在**视口层**（`boardWrap` 之内、内容层之外）：它要浮在手指
               上方，位置是视口坐标，而且必须**不跟 scale/translate 走** —— 放进内容层
@@ -1104,10 +1172,11 @@ export default function GomokuScreen({ code, onLeave }: Props) {
 
       {/* 待确认提示：半透明预览子本身不解释「接下来要干嘛」，必须配一句文案，
           否则用户会以为已经落子了（手势/状态不可见是移动端最常见的坑） */}
+      {IS_WEB && <Text testID="gomoku-key-status" aria-live="polite" style={styles.keyAnnouncement}>{keyboardStatus}</Text>}
       {pendingMove && !game?.winner && (
         <View style={styles.pendingBar} testID="gomoku-pending-hint">
           <Ionicons name="hand-left-outline" size={14} color={colors.primary} />
-          <Text style={styles.pendingText}> 再点一次同一位置确认落子（点别处可改位置）</Text>
+          <Text style={styles.pendingText}>{keyboardPreview ? '再按回车或空格确认（Esc 取消）' : '再点一次同一位置确认落子（点别处可改位置）'}</Text>
         </View>
       )}
 
@@ -1221,6 +1290,8 @@ const styles = StyleSheet.create({
   },
   hintLegendText: { fontSize: fontSize.xs, color: colors.textSecondary },
   cell: { position: 'absolute' },
+  keyPosition: { position: 'absolute', borderWidth: 2, borderColor: colors.primary, borderRadius: 3 },
+  keyAnnouncement: { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 },
   stone: { borderRadius: 9999 },
   stoneAnchor: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   stoneBlack: {

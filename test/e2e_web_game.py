@@ -4,13 +4,16 @@ Web 端浏览器级 E2E 测试：双客户端五子棋完整对局 + 断线重�
 用法：先启动后端(50541)和前端web(50540)，然后 python test/e2e_web_game.py
 依赖：pip install playwright（浏览器已缓存）
 """
+import os
+from pathlib import Path
 import re
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://localhost:50540'
+ARTIFACTS = Path(__file__).resolve().parents[1] / 'tmp' / 'e2e-gomoku'
 PWD = 'test123456'
 TS = int(time.time())
 UA, UB = f'e2e_a_{TS}', f'e2e_b_{TS}'
@@ -87,6 +90,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         ctx_a = browser.new_context(viewport={'width': 390, 'height': 844})
         ctx_b = browser.new_context(viewport={'width': 390, 'height': 844})
@@ -142,8 +146,33 @@ def main():
             '落子后应有最近一步标记'
         ok('落子二次确认：首点出预览子、点别处改位置、再点同一处才落子')
 
-        # 5b. 对局：黑(A)五连获胜（(7,3) 已落，从第 2 手继续）
-        moves = [('b', 9, 3), ('a', 7, 4), ('b', 9, 4),
+        # 白方只用键盘走第 2 手：导航、重复按键防误触、取消、再确认。
+        board = pb.get_by_role('group', name=re.compile('五子棋棋盘'))
+        expect(board).to_have_attribute('tabindex', '0')
+        expect(board.locator('[tabindex="0"]')).to_have_count(0)
+        board.focus()
+        for key in ('ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp'):
+            pb.keyboard.press(key)
+        status = pb.get_by_test_id('gomoku-key-status')
+        expect(status).to_have_attribute('aria-live', 'polite')
+        expect(status).to_have_text('第 4 行，第 10 列，空位。轮到你落子')
+        pb.keyboard.down('Enter')
+        pb.keyboard.down('Enter')
+        pb.keyboard.up('Enter')
+        expect(pb.get_by_test_id('gomoku-pending-hint')).to_contain_text('再按回车或空格确认')
+        expect(pb.get_by_test_id('stone-9-3')).to_have_count(0)
+        pb.keyboard.press('Escape')
+        expect(pb.get_by_test_id('gomoku-pending-hint')).to_have_count(0)
+        pb.keyboard.press('Space')
+        pb.keyboard.press('Space')
+        expect(pb.get_by_test_id('stone-9-3')).to_have_count(1)
+        expect(pa.get_by_test_id('stone-9-3')).to_have_count(1)
+        pb.keyboard.press('Tab')
+        expect(board).not_to_be_focused()
+        ok('键盘落子、重复按键防误触、取消预览与跨客户端同步')
+
+        # 5b. 对局：黑(A)五连获胜（从第 3 手继续）
+        moves = [('a', 7, 4), ('b', 9, 4),
                  ('a', 7, 5), ('b', 9, 5), ('a', 7, 6), ('b', 9, 6), ('a', 7, 7)]
         for who, x, y in moves:
             page, cells = (pa, cells_a) if who == 'a' else (pb, cells_b)
@@ -238,7 +267,7 @@ def main():
         start_btn.click()
         pa.wait_for_timeout(3000)
         # 调试：截图并检查页面状态
-        pa.screenshot(path='/tmp/e2e_debug_after_start.png')
+        pa.screenshot(path=ARTIFACTS / 'after-start.png')
         body_a = pa.locator('body').inner_text()
         print(f'[DEBUG] A 点击开始游戏后页面内容 (前500字): {body_a[:500]}')
         if '对局结束' in body_a or '房间号' in body_a:
@@ -251,11 +280,11 @@ def main():
         cells_b = wait_board(pb, timeout=20000)
         ok('房主再次点击「开始游戏」，双方重新进入对局页，房间可复用')
 
-        pa.screenshot(path='/tmp/e2e_final_a.png')
-        pb.screenshot(path='/tmp/e2e_final_b.png')
+        pa.screenshot(path=ARTIFACTS / 'final-a.png')
+        pb.screenshot(path=ARTIFACTS / 'final-b.png')
         browser.close()
 
-    print(f'\n=== Web E2E 全部通过 ({STEP}/10 大步) ✓✓✓ ===')
+    print(f'\n=== Web E2E 全部通过 ({STEP} 项检查) ✓✓✓ ===')
 
 
 if __name__ == '__main__':
