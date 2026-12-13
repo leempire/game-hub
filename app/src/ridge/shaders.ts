@@ -161,7 +161,7 @@ vec3 sky(vec3 d){
 export const light = `
 uniform sampler2D shadowMap;
 uniform mat4 lightVP;
-uniform float pixel;
+uniform float pixel,shadowArea;
 float occ(vec2 uv,float d){
   vec2 rg=texture(shadowMap,uv).rg;
   return step(d,rg.x+rg.y/255.);
@@ -171,7 +171,7 @@ float visibility(vec3 p,vec3 n){
   float f=max(abs(t.x-.5),abs(t.y-.5));
   if(f>.499||t.z>.999||t.z<.001)return 1.;
   float d=t.z-.00043-(1.-max(.0,dot(n,sun)))*.00045;
-  vec2 u=t.xy/pixel-.5, a=fract(u);
+  vec2 u=t.xy*shadowArea/pixel-.5, a=fract(u);
   vec2 v=(floor(u)+.5)*pixel;
   float value=mix(mix(occ(v,d),occ(v+vec2(pixel,0.),d),a.x),
                   mix(occ(v+vec2(0.,pixel),d),occ(v+pixel,d),a.x),a.y);
@@ -251,9 +251,11 @@ uniform sampler2D grass, pathTex, snow;
 uniform vec4 contact;
 out vec4 frag;
 void main(){
+#ifndef LAND_OPAQUE
   if(mirror>.5&&p.y<-.07)discard;
 #ifdef LAKE
   if(eye.y<0. && mirror<.5 && p.y>0.)discard;
+#endif
 #endif
   vec3 normal=normalize(n);
   vec4 mask=texture(map,mapUV(p.xz));
@@ -405,6 +407,7 @@ export const waterF =
 in vec3 p;
 in vec4 screen;
 uniform sampler2D image;
+uniform float mirrorArea;
 uniform vec4 wake;
 out vec4 frag;
 void main(){
@@ -420,7 +423,9 @@ void main(){
   float fresnel=.122+.851*pow(1.-sat(dot(n,d)),3.);
   vec2 uv=(screen.xy/max(.0001,screen.w))*.5+.5;
   vec2 offset=wave*(.47+.24*sat(15./dist));
-  vec3 reflected=texture(image,clamp(uv+offset,vec2(.001),vec2(.999))).rgb;
+  vec2 edge=.5/vec2(textureSize(image,0));
+  vec2 coord=clamp(uv+offset,vec2(.001),vec2(.999))*mirrorArea;
+  vec3 reflected=texture(image,clamp(coord,edge,vec2(mirrorArea)-edge)).rgb;
   float depth=max(0.,(.502-texture(map,mapUV(p.xz)).b)*15.94);
   float clarity=(1.-exp(-depth*.7));
   float glint=pow(sat(dot(reflect(-d,n),sun)),540.);

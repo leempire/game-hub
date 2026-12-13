@@ -7,6 +7,11 @@ export function pictureScale(level: number, width: number, height: number) {
   return Math.min(1, Math.max(floor, ratios[level] ?? 1));
 }
 
+// 取景、拍照和初次降档维持原始阴影与倒影精度。压低持续低帧时的附加渲染开销。
+export function auxiliaryScale(level: number) {
+  return level >= 3 ? 0.6 : level === 2 ? 0.8 : 1;
+}
+
 export class FrameBudget {
   private last: number | null = null;
   private level = 0;

@@ -243,3 +243,112 @@ test('临时深度回收只对浏览器 WebGL2 提示，Expo GL 不调用可选�
   discard();
   assert.equal(calls, 2);
 });
+
+test('横竖屏、倒影与正交光源的六面裁剪不遗漏与视野相交的包围盒', () => {
+  const { frustum } = load('clip');
+  const { perspective, orthographic, multiply, view, seeded } = load('../cape/space');
+  const r = seeded(4806);
+  for (const proj of [
+    perspective(1.14, 2.35, 0.065, 3400),
+    perspective(0.73, 0.64, 0.065, 3400),
+    orthographic(43, 1, 223),
+  ]) {
+    for (const eye of [
+      [201, 23, -168],
+      [23, -18, 12],
+      [-1, -2, 30],
+    ]) {
+      const m = multiply(proj, view(eye, [1, 3, -2]).matrix);
+      const inside = frustum(m);
+      for (let k = 0; k < 800; k++) {
+        const x = r() * 720 - 360,
+          y = r() * 80 - 30,
+          z = r() * 720 - 360;
+        const a = r() * 102 + 1,
+          b = r() * 6 + 1,
+          c = r() * 55 + 1,
+          radius = Math.hypot(a, b, c);
+        const test = inside(x, y, z, radius, a, b, c);
+        if (test) assert.ok(inside(x, y, z, radius));
+        else {
+          const corners = [];
+          for (const u of [x - a, x + a])
+            for (const v of [y - b, y + b])
+              for (const w of [z - c, z + c]) {
+                corners.push([0, 1, 2, 3].map((i) => m[i] * u + m[i + 4] * v + m[i + 8] * w + m[i + 12]));
+              }
+          assert.ok(
+            [0, 1, 2].some((i) => [-1, 1].some((sign) => corners.every((p) => p[3] + sign * p[i] < 0))),
+          );
+        }
+      }
+    }
+  }
+  const lens = frustum(perspective(Math.PI / 2, 2, 1, 100));
+  assert.equal(lens(0, 35, -20, 21, 20, 2, 2), false);
+  assert.equal(lens(0, 35, -20, 21), true);
+  assert.equal(lens(0, 0, 1, 2), true);
+  assert.equal(lens(0, 0, 8, 1), false);
+});
+
+test('角色扫掠表面共享顶点，展开后的骨骼、三角形顺序和分色保持一致', () => {
+  const { Sculpt } = load('sculpt');
+  const mesh = new Sculpt();
+  mesh.bone = 5;
+  mesh.shape(
+    [
+      [0, 1, 1],
+      [1, 2, 2],
+      [2, 2, 1],
+    ],
+    0xaabbcc,
+    1,
+    12,
+  );
+  mesh.bone = 8;
+  mesh.shape(
+    [
+      [0, 1, 1],
+      [1, 1, 1],
+    ],
+    (i, j) => (j % 2 ? 0xff0000 : 0x00ff00),
+    6,
+    12,
+  );
+  mesh.triangle([0, 0, 0], [0, 0, 1], [1, 0, 0], 0x001122, 3);
+  let data, idx;
+  const device = {
+    buffer: (v) => {
+      data = v;
+      return { count: v.length / 11 };
+    },
+    indices: (_, i) => {
+      idx = i;
+    },
+  };
+  mesh.upload(device);
+  const expanded = mesh.vertices;
+  assert.equal(idx.BYTES_PER_ELEMENT, 2);
+  assert.equal(idx.length, (24 + 12) * 6 + 3);
+  assert.equal(data.length / 11, 12 * 3 + 12 * 4 + 3);
+  for (let i = 0; i < idx.length; i++) {
+    assert.equal(expanded[i * 11 + 10], i < 144 ? 5 : 8);
+    for (let j = 0; j < 11; j++) assert.equal(data[idx[i] * 11 + j], expanded[i * 11 + j]);
+    if (i >= 144 && i < 216) assert.equal(expanded[i * 11 + 6], Math.floor(i / 6) % 2);
+  }
+  const b = mesh.bounds();
+  assert.equal(b.y, 1);
+  assert.equal(b.dx, 2);
+  for (let j = 0; j < 22000; j++) mesh.triangle([0, 0, 0], [1, 0, 0], [1, 1, 0], 0xffffff);
+  mesh.upload(device);
+  assert.equal(idx.BYTES_PER_ELEMENT, 4);
+  assert.equal(idx[idx.length - 1], data.length / 11 - 1);
+});
+
+test('仅在持续低帧时同步调整阴影与倒影的精度', () => {
+  const { auxiliaryScale } = load('budget');
+  assert.deepEqual([0, 1, 2, 3].map(auxiliaryScale), [1, 1, 0.8, 0.6]);
+  for (const n of [320, 180, 640, 360]) {
+    for (const step of [0, 1, 2, 3]) assert.ok(Number.isInteger(n * auxiliaryScale(step)));
+  }
+});
