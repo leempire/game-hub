@@ -75,7 +75,8 @@ export type ClassicFruitBellView = Extract<FruitBellSnapshot, { mode: 'classic' 
   can_flip: boolean;
   flip_in_ms: number | null;
   last_result: { reveal_id: number; kind: 'correct' | 'wrong'; actor_id: number; cards_won: number;
-    matching_fruits: FruitBellFruit[]; penalized_to: number[]; eliminated: boolean } | null;
+    matching_fruits: FruitBellFruit[]; fruit_counts?: Partial<Record<FruitBellFruit, number>>;
+    penalized_to: number[]; eliminated: boolean } | null;
 };
 
 export type SimpleFruitBellView = Extract<FruitBellSnapshot, { mode: 'simple' }> & LiveView & {

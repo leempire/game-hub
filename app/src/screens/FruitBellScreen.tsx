@@ -14,7 +14,7 @@ import FruitBellStandings from '../FruitBellStandings';
 import { useFruitBellAudio } from '../fruitBellAudio';
 import { acceptsFruitBellView, fruitBellAction, fruitBellFinishReasons, fruitBellFruitLabels, fruitBellModeLabels,
   fruitBellPaceLabels, isFruitBellView, sameFruitBellAction } from '../fruitBell';
-import type { FruitBellAction, FruitBellActionKind, FruitBellView } from '../fruitBell';
+import type { FruitBellAction, FruitBellActionKind, FruitBellFruit, FruitBellView } from '../fruitBell';
 import GameShell, { GameResult } from '../GameShell';
 import { FRUIT_BELL_HELP } from '../help';
 import type { RootStackParamList } from '../navigation';
@@ -342,6 +342,9 @@ export default function FruitBellScreen({ code }: { code: string }) {
   const result = winners.length > 1 ? '并列第一' : winners.length === 1 ? `${shortName(winners[0].id)}获胜` : '本局结束';
   const ringLabel = game?.mode === 'simple' && (game.submitted || recorded) ? '已抢铃' : '抢铃';
   const classic = game?.mode === 'classic' ? game : null;
+  const reviewedCounts = connected && classic?.phase !== 'open' ? classic?.last_result?.fruit_counts : null;
+  const fruitReview = Object.entries(reviewedCounts ?? {}).map(([fruit, count]) =>
+    `${fruitBellFruitLabels[fruit as FruitBellFruit]} ${count}`).join(' · ');
   const previousFlip = classic?.last_flip_reason === 'offline' ? '上一张由系统代翻（离线）'
     : classic?.last_flip_reason === 'timeout' ? '上一张由系统代翻（超时）' : '';
 
@@ -372,8 +375,11 @@ export default function FruitBellScreen({ code }: { code: string }) {
             {table && connected && <FruitBellDeadline table={table} />}
           </View>
           {!!(classic || notice) && <View style={styles.statusRow}>
-            <Text accessibilityLiveRegion="polite" style={styles.note} numberOfLines={1}
-              testID="fruit-bell-notice">{notice || previousFlip || '\u00a0'}</Text>
+            {fruitReview && !notice ? (
+              <Text accessibilityLiveRegion="polite" style={[styles.note, styles.review]} numberOfLines={2}
+                testID="fruit-bell-review-count">{fruitReview}</Text>
+            ) : <Text accessibilityLiveRegion="polite" style={styles.note} numberOfLines={1}
+              testID="fruit-bell-notice">{notice || previousFlip || '\u00a0'}</Text>}
             {classic?.finale_rings_left != null && <Text style={styles.note}>还剩 {classic.finale_rings_left} 次响铃</Text>}
           </View>}
           <View style={styles.buttons}>
@@ -402,6 +408,7 @@ export default function FruitBellScreen({ code }: { code: string }) {
           // Commit Room before History so Web linking retains the room entry.
           requestAnimationFrame(() => navigation.navigate('History'));
         }}>
+        {!!fruitReview && <Text style={styles.note}>最后一次抢铃 · {fruitReview}</Text>}
         <FruitBellStandings snapshot={game} viewerId={game.your_uid} name={name} />
       </GameResult>}
     </GameShell>
@@ -422,6 +429,7 @@ const styles = StyleSheet.create({
   status: { flex: 1, minWidth: 0, color: colors.text, fontSize: fontSize.sm, fontWeight: '800' },
   deadline: { color: c.ink, fontVariant: ['tabular-nums'], fontSize: fontSize.xs },
   note: { color: colors.textSecondary, fontSize: fontSize.xs },
+  review: { flex: 1, fontVariant: ['tabular-nums'] },
   buttons: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   action: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs,
     borderRadius: radius.md, borderWidth: 1, borderColor: c.feltEdge },

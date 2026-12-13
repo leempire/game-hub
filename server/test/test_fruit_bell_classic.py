@@ -85,10 +85,13 @@ def test_first_correct_ring_takes_all_stacks_once_in_clockwise_order():
     result = classic.view(state, 2)["last_result"]
     assert result == {"reveal_id": observed["reveal_id"], "kind": "correct", "actor_id": 2,
                       "cards_won": 7, "matching_fruits": ["lemon", "pear"],
-                      "penalized_to": [], "eliminated": False}
+                      "fruit_counts": {"lemon": 5, "pear": 5}, "penalized_to": [], "eliminated": False}
     result["matching_fruits"].clear()
+    result["fruit_counts"].clear()
     observed["seats"][0]["top"]["count"] = 99
-    assert classic.view(state, 2)["last_result"]["matching_fruits"] == ["lemon", "pear"]
+    intact = classic.view(state, 2)["last_result"]
+    assert intact["matching_fruits"] == ["lemon", "pear"]
+    assert intact["fruit_counts"] == {"lemon": 5, "pear": 5}
     assert cards_in_play(state) == original
     assert expire_at(state, 700)
     assert classic.view(state, 2)["can_flip"]
@@ -102,7 +105,8 @@ def test_covering_a_top_card_can_turn_six_into_five():
     flip(state)
     early = deepcopy(state)
     assert ring(early, 1) == "applied"
-    assert classic.view(early, 1)["last_result"]["kind"] == "wrong"
+    wrong = classic.view(early, 1)["last_result"]
+    assert wrong["kind"] == "wrong" and wrong["fruit_counts"] == {"lemon": 6}
     assert expire_at(state, 2200)
     flip(state)
     assert ring(state, 2) == "applied"

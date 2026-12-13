@@ -170,6 +170,21 @@ def main():
         drawer.page.keyboard.press("Space")
         ack = drawer.message("fruit_bell_ack", lambda msg: msg["match_id"] == two_player_classic["match_id"])
         assert ack.get("turn_id") == two_player_classic["turn_id"] and ack["status"] == "applied"
+        round_id = two_player_classic["match_id"]
+        open_table = drawer.message("fruit_bell_state", lambda msg: msg["game"]["match_id"] == round_id
+                                    and msg["game"]["phase"] == "open")["game"]
+        assert open_table["last_result"] is None
+        review = drawer.page.get_by_test_id("fruit-bell-review-count")
+        expect(review).to_have_count(0)
+        visible = next(seat["top"] for seat in open_table["seats"] if seat["top"])
+        drawer.page.get_by_test_id("fruit-bell-ring").click()
+        result = drawer.message("fruit_bell_state", lambda msg: msg["game"]["match_id"] == round_id
+                                and msg["game"]["last_result"])["game"]["last_result"]
+        assert result["fruit_counts"] == {visible["fruit"]: visible["count"]}
+        for player in (host, peer):
+            tally = player.page.get_by_test_id("fruit-bell-review-count")
+            expect(tally).to_be_in_viewport(ratio=1)
+            expect(tally).to_contain_text(str(visible["count"]))
         peer.page.get_by_test_id("fruit-bell-leave").click()
         peer.page.get_by_test_id("fruit-bell-confirm-leave").click()
         host.page.get_by_test_id("fruit-bell-result-room").click()
