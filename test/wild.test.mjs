@@ -552,3 +552,67 @@ print(json.dumps(dict(world=w.data,cases=cases)))
   assert.equal(sample.cases[0].current.sail.climbs, 1);
   assert.equal(sample.cases[0].current.kills[0], 1);
 });
+
+test('六个物种的幼伴同行距离、额外口粮与恢复均逐帧对齐，离巢喂养按回执生效', async () => {
+  for (const key of ['wolf', 'eagle', 'falcon', 'leopard', 'otter', 'orca']) {
+    const sample = JSON.parse(
+      execFileSync(
+        'python',
+        [
+          '-c',
+          `
+import json,copy
+from app.routers.wild import ENGINES
+from app.game import wild_young as pup
+g,region=ENGINES.get("${key}",ENGINES[None])
+w=region()
+s=g.start(w)
+s["stock"]=6
+pup.train(w,s,-1)
+s["pup"]["meals"]=2
+cases=[]
+def add(cmd):
+ old=copy.deepcopy(s)
+ g.advance(w,s,cmd)
+ cases.append(dict(old=old,current=copy.deepcopy(s),cmd=cmd))
+first=dict(wolf=[[36,0,-100,1],[15,0,-100,5]],eagle=[[27,0,-100,4]],falcon=[[28,0,-100,4]],
+  leopard=[[4,0,-100,2],[19,0,-100,4]],otter=[[45,0,-100,4]],orca=[[60,0,0,8],[19,0,0,4]])
+add(first["${key}"])
+pup.train(w,s,2)
+s['pup']['steps']=w.data['cycle']['pup']['stages'][0]['stride']-.11
+add([[80,0,-100,2],[35,100,13,1],[40,86,52,0]])
+pup.train(w,s,0)
+add([[35,75,-48,2]])
+print(json.dumps(dict(world=w.data,cases=cases)))
+`,
+        ],
+        { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 7_000_000 },
+      ),
+    );
+    const map = new Habitat(sample.world);
+    for (const c of sample.cases) {
+      const before = JSON.stringify(c.old);
+      compare(replay(map, c.old, c.cmd), c.current, key);
+      assert.equal(JSON.stringify(c.old), before);
+    }
+    assert.ok(sample.cases[1].current.pup.restores >= 1);
+    assert.equal(sample.cases[2].old.pup.distance, sample.cases[2].current.pup.distance);
+  }
+  const { game, requests } = pendingGame();
+  game.keyDown('y');
+  assert.equal(game.get().panel, 'young');
+  game.nurture(-1);
+  game.nurture(-1);
+  assert.equal(requests.length, 1);
+  assert.equal(game.get().busy, true);
+  assert.equal(game.get().wolf.pup.stage, 0);
+  const fresh = clone(initial);
+  Object.assign(fresh.pup, { stage: 1, mode: 1, fed: 2 });
+  requests[0].resolve({ revision: 1, state: fresh });
+  await next();
+  assert.equal(game.get().busy, false);
+  assert.equal(game.get().wolf.pup.stage, 1);
+  assert.equal(game.get().wolf.pup.mode, 1);
+  game.nurture(1);
+  assert.equal(requests.length, 1);
+});

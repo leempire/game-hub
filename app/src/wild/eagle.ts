@@ -342,7 +342,7 @@ export function eagleModel(detail: boolean) {
   return m;
 }
 
-export function eagleRig(w: Habitat, s: Wolf, clock: number, heading: number, gaze: number) {
+export function eagleRig(w: Habitat, s: Wolf, clock: number, heading: number, gaze: number, scale = 1) {
   const a = s.air!;
   const { put, bones } = skeleton();
   const dive = s.leap > 0 ? clamp((s.tick - (s.ready - w.data.hunt.cooldown)) * 0.18, 0, 1) : 0;
@@ -359,6 +359,7 @@ export function eagleRig(w: Habitat, s: Wolf, clock: number, heading: number, ga
     heading,
     pitch,
     roll,
+    scale,
   );
   const neck = put(1, root, [0, 0.012, -0.186], gaze * 0.21, -pitch * 0.38, -roll * 0.33);
   put(

@@ -1,3 +1,4 @@
+import { follower } from './follower';
 import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, skeleton, tint } from '../ridge/sculpt';
 import { clamp, angle } from '../ridge/world';
@@ -128,6 +129,7 @@ export const lakeArt: LandscapeArt = {
       const y = w.height(x, z) + 0.124;
       return { x, y, z, radius: sea ? 3.3 : 1.1, pose: pose([x, y, z], i * 3.48), reflect: false };
     });
+    const child = follower(w);
     return (frame, eye, hide) => {
       const f = frame as WildFrame;
       const s = f.wolf,
@@ -145,6 +147,22 @@ export const lakeArt: LandscapeArt = {
             ? orcaRig(s, f.clock, f.heading, p.vy, s.meters * 0.58 + f.clock * 1.91, 1)
             : otterRig(s, f.clock, f.heading, f.gaze),
           reflect: false,
+        });
+      }
+      const pup = child(f);
+      if (pup && Math.hypot(pup.p.x - eye[0], pup.p.y - eye[1], pup.p.z - eye[2]) > (sea ? 1.96 : 0.59)) {
+        const { p: young, size, clock } = pup;
+        list.push({
+          x: young.x,
+          y: young.y,
+          z: young.z,
+          radius: sea ? 3.69 : 1.65,
+          shape: head,
+          shadow: silhouette,
+          reflect: false,
+          pose: sea
+            ? orcaRig(young, clock, young.yaw, p.vy, young.meters * 0.58 + clock * 1.91, size * 0.76)
+            : otterRig(young, clock, young.yaw, 0, size),
         });
       }
       if (s.pod && calf && ring) {

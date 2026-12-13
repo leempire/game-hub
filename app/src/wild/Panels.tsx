@@ -8,6 +8,7 @@ import { GAME_HELP } from '../help';
 import { s, Key, SwitchAnimal, Meter, type Layout, type Glyph } from './ui';
 import { rank, progress, points } from './sim';
 import type { Panel } from './hunt';
+import { Young } from './Young';
 import { Trails } from './Trails';
 import { WatchKey, Watches } from './Watches';
 import { marked } from './cycle';
@@ -17,6 +18,7 @@ const titles: Record<Exclude<Panel, null>, string> = {
   story: '迁徙故事',
   cycle: '晨昏追迹',
   trials: '归途试炼',
+  young: '春日幼伴',
   learn: '狼的天赋',
   settings: '画面与操作',
   pause: '野境追踪',
@@ -127,6 +129,16 @@ function Story({ game, state }: Layout) {
             秒内再命中可连击。高出猎物 {w.data.ride!.drop} 米再俯冲有额外经验。
           </Text>
         </View>
+      )}
+      {p.pup && w.data.cycle.pup && (
+        <Key
+          id="pup-entry"
+          label={
+            '幼伴 · ' + w.data.cycle.pup.name + '　' + p.pup.stage + '/' + w.data.cycle.pup.stages.length
+          }
+          icon="paw"
+          press={() => game.open('young')}
+        />
       )}
       <WatchKey game={game} state={state} />
       {p.trail && (
@@ -611,6 +623,7 @@ function Pause({ game, state, width, change }: Layout) {
     ['story', '迁徙故事', 'book-outline'],
     ['cycle', '晨昏追迹', 'time-outline'],
     ['trials', '归途试炼', 'flag-outline'],
+    ['young', '春日幼伴', 'paw'],
     ['learn', '狼的天赋', 'sparkles-outline'],
     ['settings', '画面设置', 'options-outline'],
     ['controls', '追踪指南', 'help-circle-outline'],
@@ -642,7 +655,7 @@ function Pause({ game, state, width, change }: Layout) {
       />
       <View style={[s.row, { flexWrap: 'wrap' }]}>
         {nav
-          .filter(([k]) => k !== 'trials' || state.wolf.trail)
+          .filter(([k]) => (k !== 'trials' || state.wolf.trail) && (k !== 'young' || state.wolf.pup))
           .map(([k, label, icon]) => (
             <Key
               key={k}
@@ -702,6 +715,8 @@ export function Panels(props: Layout) {
         <ScrollView key={panel} style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10, padding: 14 }}>
           {panel === 'pause' ? (
             <Pause {...props} />
+          ) : panel === 'young' ? (
+            <Young {...props} />
           ) : panel === 'trials' ? (
             <Trails {...props} />
           ) : panel === 'cycle' ? (

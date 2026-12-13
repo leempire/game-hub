@@ -200,7 +200,7 @@ export function otter(high: boolean) {
   return m;
 }
 
-export function otterRig(s: Wolf, clock: number, heading: number, look: number) {
+export function otterRig(s: Wolf, clock: number, heading: number, look: number, scale = 1) {
   const water = s.water!,
     near = s.y > -0.44,
     glide = clamp(Math.hypot(s.speed, water.vy) * 0.14, 0, 1);
@@ -216,6 +216,7 @@ export function otterRig(s: Wolf, clock: number, heading: number, look: number) 
     heading,
     incline + wave * 0.41,
     Math.sin(beat * 0.5) * glide * 0.083,
+    scale,
   );
   const hips = rig.put(1, root, [0, 0.0, 0.142], 0, wave);
   const neck = rig.put(2, root, [0, 0.055, -0.293], look * 0.28, (near ? 0.36 : 0.086) - wave * 0.76);

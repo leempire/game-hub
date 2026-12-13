@@ -2,6 +2,7 @@ import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, skeleton, tint } from '../ridge/sculpt';
 import type { Actor, LandscapeArt } from '../ridge/scene';
 import type { WildFrame } from './art';
+import { follower } from './follower';
 import { peregrine, seabird, wingbeat } from './falcon';
 import { eagleModel, eagleRig } from './eagle';
 import { hareModel, preyRig } from './fauna';
@@ -248,6 +249,7 @@ export const skyArt: LandscapeArt = {
       ).map((m) => m.upload(device));
     const near = group(true),
       far = group(false);
+    const child = follower(w);
     return (frame, eye, hide) => {
       const f = frame as WildFrame;
       const s = f.wolf;
@@ -261,6 +263,19 @@ export const skyArt: LandscapeArt = {
           shape: bird,
           pose: eagleRig(w, s, f.clock, f.heading, f.gaze),
         });
+      const pup = child(f);
+      if (pup && Math.hypot(pup.p.x - eye[0], pup.p.y - eye[1], pup.p.z - eye[2]) > 0.79) {
+        const { p, size, clock } = pup;
+        actors.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          radius: 1.36,
+          shape: bird,
+          reflect: false,
+          pose: eagleRig(w, p, clock, p.yaw, 0, size),
+        });
+      }
       for (const home of homes)
         if (Math.hypot(home.x - eye[0], home.y - eye[1], home.z - eye[2]) < 128) actors.push(home);
       for (const l of lifts) {
