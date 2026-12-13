@@ -95,15 +95,15 @@ export const wildArt: LandscapeArt = {
     let companion: BufferSet | undefined;
     function frost() {
       if (!companion) {
-        const mesh = wolfModel(false).vertices;
-        for (let j = 0; j < mesh.length; j += 11) {
-          if (mesh[j + 9] !== M.Fur || mesh[j + 6] < 0.15) continue;
-          const grey = mesh[j + 6] * 0.32 + mesh[j + 7] * 0.55 + mesh[j + 8] * 0.13;
-          mesh[j + 6] = Math.min(1, 0.38 + 0.66 * grey);
-          mesh[j + 7] = Math.min(1, 0.43 + 0.599 * grey);
-          mesh[j + 8] = Math.min(1, 0.47 + 0.52 * grey);
-        }
-        companion = device.buffer(mesh, [3, 3, 3, 2]);
+        companion = wolfModel(false).upload(device, (mesh) => {
+          for (let j = 0; j < mesh.length; j += 11) {
+            if (mesh[j + 9] !== M.Fur || mesh[j + 6] < 0.15) continue;
+            const grey = mesh[j + 6] * 0.32 + mesh[j + 7] * 0.55 + mesh[j + 8] * 0.13;
+            mesh[j + 6] = Math.min(1, 0.38 + 0.66 * grey);
+            mesh[j + 7] = Math.min(1, 0.43 + 0.599 * grey);
+            mesh[j + 8] = Math.min(1, 0.47 + 0.52 * grey);
+          }
+        });
       }
       return companion;
     }

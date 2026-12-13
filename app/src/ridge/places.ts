@@ -59,7 +59,8 @@ function cabin(m: Sculpt, w: number, d: number, h: number, green: boolean) {
       const c = tint(cedar, 0.76 + r() * 0.41);
       m.rod([-w - 0.2, y + s * 0.054, d * s], [w + 0.2, y + s * 0.054, d * s], 0.144, 0.144, c, wood, 9);
       m.rod([w * s, y, -d - 0.193], [w * s, y, d + 0.193], 0.131, 0.131, c, wood, 9);
-      for (const k of sides) m.ellipsoid([w * k, y, d * s + s * 0.196], [0.125, 0.121, 0.016], plank, wood, 8);
+      for (const k of sides)
+        m.ellipsoid([w * k, y, d * s + s * 0.196], [0.125, 0.121, 0.016], plank, wood, 8);
     }
   gable(m, w, d, e, h - e, green ? 0x40504a : paint);
   m.box([w * 0.57, e + 0.923, -1.2], [0.66, 3.21, 0.72], 0xac9583, M.Boulder);
@@ -192,7 +193,13 @@ function marker(m: Sculpt, alpine: boolean) {
   m.box([0, 1.557, 0], [1.04, 0.308, 0.089], 0x344638, wood);
   for (const s of sides) {
     m.triangle([0.661, 2.119, s * 0.046], [0.856, 1.951, s * 0.046], [0.661, 1.791, s * 0.046], cedar, wood);
-    m.triangle([-0.51, 1.407, s * 0.043], [-0.721, 1.551, s * 0.043], [-0.51, 1.71, s * 0.043], 0x344638, wood);
+    m.triangle(
+      [-0.51, 1.407, s * 0.043],
+      [-0.721, 1.551, s * 0.043],
+      [-0.51, 1.71, s * 0.043],
+      0x344638,
+      wood,
+    );
     m.triangle([-0.51, 1.861, s * 0.053], [-0.39, 2.051, s * 0.053], [-0.28, 1.861, s * 0.053], rim);
     m.box([0.14, 1.961, s * 0.053], [0.627, 0.033, 0.004], rim);
     m.box([-0.12, 1.554, s * 0.05], [0.426, 0.045, 0.004], rim);
@@ -236,7 +243,7 @@ export function boulders(device: Device, v: Valley) {
     a.push([x, z, r]);
     grid.set(key, a);
   }
-  const regions: { mesh: BufferSet; x: number; z: number }[] = [];
+  const regions: { mesh: BufferSet; x: number; z: number; box: ReturnType<Sculpt['bounds']> }[] = [];
   const rng = seeded(7291);
   for (const rocks of grid.values()) {
     const m = new Sculpt(false);
@@ -268,11 +275,16 @@ export function boulders(device: Device, v: Valley) {
         rng() * 0.474 - 0.237,
       );
     }
-    regions.push({ mesh: m.upload(device), x, z });
+    regions.push({ mesh: m.upload(device), x, z, box: m.bounds() });
   }
   return (visible: Visible, eye: V3) => {
     for (const t of regions) {
-      if (Math.hypot(eye[0] - t.x, eye[2] - t.z) < 289 && visible(t.x, v.height(t.x, t.z), t.z, 149))
+      // 149 米是原有的水下和阴影距离容差。保留它单独判断远近，视锥边界使用真实顶点。
+      const b = t.box;
+      if (
+        (eye[0] - t.x) ** 2 + (eye[2] - t.z) ** 2 < 289 ** 2 &&
+        visible(b.x, b.y, b.z, 149, b.dx, b.dy, b.dz)
+      )
         device.draw(t.mesh);
     }
   };

@@ -120,11 +120,11 @@ export function orca(device: Device, high: boolean, juvenile = false) {
       );
   }
   skin.ellipsoid([0, 0.818, -1.61], [0.079, 0.018, 0.055], 0x060c19, M.Wet, 12);
-  const v = skin.vertices;
-  for (let j = 0; j < v.length; j += 11) {
-    if (v[j + 10] === 0 && v[j + 2] > 0.57) v[j + 10] = Math.min(10, Math.ceil((v[j + 2] - 0.57) / 0.255));
-  }
-  return device.buffer(v, [3, 3, 3, 2]);
+  return skin.upload(device, (v) => {
+    for (let j = 0; j < v.length; j += 11) {
+      if (v[j + 10] === 0 && v[j + 2] > 0.57) v[j + 10] = Math.min(10, Math.ceil((v[j + 2] - 0.57) / 0.255));
+    }
+  });
 }
 type Body = { x: number; y: number; z: number; speed: number };
 export function orcaRig(s: Body, t: number, heading: number, vy: number, beat: number, size: number) {

@@ -57,13 +57,46 @@ const roundPower = (x: number, e: number) => Math.sign(x) * Math.pow(Math.abs(x)
 export class Sculpt {
   private transform = identity;
   private data: number[] = [];
+  private faces: number[] = [];
   bone = 0;
   constructor(public detail = true) {}
-  get vertices() {
-    return new Float32Array(this.data);
+  bounds() {
+    let minX = Infinity,
+      minY = Infinity,
+      minZ = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity,
+      maxZ = -Infinity;
+    const v = this.data;
+    for (let i = 0; i < v.length; i += 11) {
+      minX = Math.min(minX, v[i]);
+      maxX = Math.max(maxX, v[i]);
+      minY = Math.min(minY, v[i + 1]);
+      maxY = Math.max(maxY, v[i + 1]);
+      minZ = Math.min(minZ, v[i + 2]);
+      maxZ = Math.max(maxZ, v[i + 2]);
+    }
+    const dx = (maxX - minX) * 0.5,
+      dy = (maxY - minY) * 0.5,
+      dz = (maxZ - minZ) * 0.5;
+    return { x: minX + dx, y: minY + dy, z: minZ + dz, dx, dy, dz, r: Math.hypot(dx, dy, dz) };
   }
-  upload(device: Device) {
-    return device.buffer(this.vertices, [3, 3, 3, 2]);
+  get vertices() {
+    // 足迹等少数需要复制骨骼的使用者仍可取得三角形展开的顶点。
+    const stream = new Float32Array(this.faces.length * 11);
+    for (let i = 0; i < this.faces.length; i++) {
+      const src = this.faces[i] * 11;
+      for (let j = 0; j < 11; j++) stream[i * 11 + j] = this.data[src + j];
+    }
+    return stream;
+  }
+  upload(device: Device, adjust?: (vertices: Float32Array) => void) {
+    const vertices = new Float32Array(this.data);
+    adjust?.(vertices);
+    const mesh = device.buffer(vertices, [3, 3, 3, 2]);
+    // WebGL2 固定重启索引占用 0xffff，超过 65535 个顶点即用 32 位。
+    device.indices(mesh, mesh.count <= 65535 ? new Uint16Array(this.faces) : new Uint32Array(this.faces));
+    return mesh;
   }
   at(offset: V3, yaw: number, fn: () => void, pitch = 0, roll = 0) {
     const prev = this.transform;
@@ -84,6 +117,8 @@ export class Sculpt {
   }
   triangle(a: V3, b: V3, c: V3, col: number, mat = Material.Matte) {
     const n = norm(cross(sub(b, a), sub(c, a)));
+    const start = this.data.length / 11;
+    this.faces.push(start, start + 1, start + 2);
     this.vertex(a, n, col, mat);
     this.vertex(b, n, col, mat);
     this.vertex(c, n, col, mat);
@@ -92,7 +127,7 @@ export class Sculpt {
     this.triangle(a, b, c, col, mat);
     this.triangle(a, c, d, col, mat);
   }
-  private loft(rows: V3[][], col: Face, mat: Material, smooth = true) {
+  private loft(rows: V3[][], col: Face, mat: Material) {
     const n = rows[0].length;
     const normals = rows.map((row, i) =>
       row.map((p, j) => {
@@ -102,22 +137,32 @@ export class Sculpt {
         return norm(cross(sub(row1[j], row0[j]), tangent));
       }),
     );
+    if (typeof col === 'number') {
+      // 均匀表面按环共享顶点。带逐面配色的表面只在同一面内复用。
+      const start = this.data.length / 11;
+      for (let i = 0; i < rows.length; i++) {
+        for (let j = 0; j < n; j++) {
+          this.vertex(rows[i][j], normals[i][j], col, mat);
+          if (i === rows.length - 1) continue;
+          const a = start + i * n + j,
+            d = start + i * n + ((j + 1) % n);
+          this.faces.push(a, a + n, d + n, a, d + n, d);
+        }
+      }
+      return;
+    }
     for (let i = 0; i < rows.length - 1; i++)
       for (let j = 0; j < n; j++) {
         const k = (j + 1) % n,
-          c = typeof col === 'function' ? col(i, j) : col;
+          c = col(i, j);
         const a = rows[i][j],
           b = rows[i + 1][j],
           d = rows[i][k],
           e = rows[i + 1][k];
-        if (!smooth) {
-          this.panel(a, b, e, d, c, mat);
-          continue;
-        }
+        const first = this.data.length / 11;
+        this.faces.push(first, first + 1, first + 2, first, first + 2, first + 3);
         this.vertex(a, normals[i][j], c, mat);
         this.vertex(b, normals[i + 1][j], c, mat);
-        this.vertex(e, normals[i + 1][k], c, mat);
-        this.vertex(a, normals[i][j], c, mat);
         this.vertex(e, normals[i + 1][k], c, mat);
         this.vertex(d, normals[i][k], c, mat);
       }

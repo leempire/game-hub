@@ -75,6 +75,13 @@ function run(factories) {
         }),
       ),
     );
+    // 统计提交给 GL 的缓冲数据总量，包括启动和重传。显存用量还取决于纹理与驱动。
+    const alloc = gl.bufferData.bind(gl);
+    let submitted = 0;
+    gl.bufferData = (target, data, usage) => {
+      submitted += typeof data === 'number' ? data : data.byteLength;
+      return alloc(target, data, usage);
+    };
     const device = new Device(gl);
     const draw = await createScene(device, v, maps, quality, async () => {}, art);
     const pixel = new Uint8Array(4);
@@ -204,6 +211,7 @@ function run(factories) {
         step,
         median_ms: times[Math.ceil(0.5 * frames) - 1],
         p90_ms: times[Math.ceil(0.9 * frames) - 1],
+        buffer_data_bytes: submitted,
         mean_draws: Math.round(calls / frames),
         mean_triangles: Math.round(triangles / frames),
       };

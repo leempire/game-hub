@@ -87,6 +87,7 @@ export class Program {
 
 export interface BufferSet {
   id: WebGLBuffer;
+  elements?: { count: number; type: number };
   count: number;
   array: WebGLVertexArrayObject;
 }
@@ -141,17 +142,19 @@ export class Device {
     gl.vertexAttribPointer(slot, 1, gl.UNSIGNED_BYTE, false, 1, 0);
     gl.bindVertexArray(null);
   }
-  indices(buffer: BufferSet, indices: Uint32Array) {
+  indices(buffer: BufferSet, indices: Uint32Array | Uint16Array) {
     const gl = this.gl, elements = handle(gl.createBuffer());
     this.releaseItems.push(() => gl.deleteBuffer(elements));
     gl.bindVertexArray(buffer.array);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    buffer.elements = { count: indices.length, type: indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT };
     gl.bindVertexArray(null);
   }
   draw(buffer: BufferSet, mode: number = this.gl.TRIANGLES) {
     this.gl.bindVertexArray(buffer.array);
-    this.gl.drawArrays(mode, 0, buffer.count);
+    if (buffer.elements) this.gl.drawElements(mode, buffer.elements.count, buffer.elements.type, 0);
+    else this.gl.drawArrays(mode, 0, buffer.count);
   }
   useTex(unit: number, texture: WebGLTexture | null) {
     const gl = this.gl;

@@ -2,7 +2,8 @@ import { type BufferSet, type Device } from '../cape/gl';
 import { norm, seeded, type V3 } from '../cape/space';
 import { clamp, type Valley } from './world';
 
-export type Visible = (x: number, y: number, z: number, radius: number) => boolean;
+import type { Visible } from './clip';
+export type { Visible } from './clip';
 
 function relief(x: number, z: number) {
   // 可行走边界以外的冰川与锯齿形山脊。最内圈与服务端网格共用一排顶点。
@@ -160,7 +161,7 @@ export function mountains(device: Device, valley: Valley) {
       // 优先写入近山深度，让后方被遮挡的远景尽早退出片元处理。
       ordered.length = 0;
       for (const t of tiles) {
-        if (!visible(t.x, t.y, t.z, t.r)) continue;
+        if (!visible(t.x, t.y, t.z, t.r, t.dx, t.y - t.lo, t.dz)) continue;
         const x = Math.max(0, Math.abs(t.x - eye[0]) - t.dx);
         const z = Math.max(0, Math.abs(t.z - eye[2]) - t.dz);
         t.distance = x * x + z * z;
@@ -280,20 +281,6 @@ export function breeze() {
       buf[k + 3] = random() * 255;
     }
   return buf;
-}
-
-export function frustum(eye: V3, dir: V3, halfAngle: number, far = 2700): Visible {
-  const c = Math.cos(halfAngle),
-    s = Math.sin(halfAngle);
-  return (x, y, z, r) => {
-    const dx = x - eye[0],
-      dy = y - eye[1],
-      dz = z - eye[2];
-    const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (dist > r + far) return false;
-    if (dist < r) return true;
-    return dx * dir[0] + dy * dir[1] + dz * dir[2] >= c * Math.sqrt(dist * dist - r * r) - r * s;
-  };
 }
 
 export function replaceBuffer(device: Device, buf: BufferSet, data: Float32Array, stride: number) {

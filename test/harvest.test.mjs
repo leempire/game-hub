@@ -381,14 +381,14 @@ test('compass tracks a field then the exposed relic, resolves on team pickup, an
   const shared = change(4, 2);
   shared.relics.pieces[2].by = 2;
   shared.relics.count = 1;
-  shared.players.forEach((p) => p.gears = 1);
+  shared.players.forEach((p) => (p.gears = 1));
   game.sync(shared);
   assert.equal(game.target(), null);
   game.open('hunt');
   game.modify(2);
   game.modify(1);
-  assert.equal(sent.filter(x => x.op === 'modify').length, 1);
-  const ack = change(6,4);
+  assert.equal(sent.filter((x) => x.op === 'modify').length, 1);
+  const ack = change(6, 4);
   ack.relics = shared.relics;
   ack.players[0].mods[2] = 1;
   game.sync(ack, 'modify');
@@ -397,4 +397,92 @@ test('compass tracks a field then the exposed relic, resolves on team pickup, an
   assert.equal(sent.at(-1).level, 0);
   game.close();
   game.dispose();
+});
+
+test('异地同时收割最多八段写入，不遗漏任何变化，不覆盖整张田表', () => {
+  const { uploadRanges } = load('harvest/uploads');
+  const n = Farm.size;
+  for (const dirty of [
+    [],
+    [0],
+    [n - 1],
+    [0, n - 1],
+    [7, 3, 99, 127, 1023, 1011, 1000, n - 4],
+    Array.from({ length: 310 }, (_, i) => (i * 673) % n),
+    Array.from({ length: 1050 }, (_, i) => i + 1),
+  ]) {
+    const parts = uploadRanges(new Set(dirty), n);
+    assert.ok(parts.length <= 8);
+    let last = 0;
+    for (const [a, b] of parts) {
+      assert.ok(last <= a && a < b && b <= n);
+      last = b;
+    }
+    for (const k of dirty) assert.ok(parts.some(([a, b]) => a <= k && k < b));
+  }
+  const split = uploadRanges(new Set([92, 97, 113, n - 12, n - 1]), n);
+  assert.equal(split.length, 2);
+  assert.equal(
+    split.reduce((s, [a, b]) => s + b - a, 0),
+    34,
+  );
+});
+
+test('远端采收不会更新近景穗，六辆车分散时只重写对应的成熟属性', () => {
+  const { wheat } = load('harvest/wheat');
+  const v = new Farmland(Farm);
+  v.receive(match);
+  const writes = [];
+  const noop = () => {};
+  let target = 0,
+    counter = 0;
+  const gl = {
+    bindVertexArray: noop,
+    bindBuffer: (_, id) => {
+      target = id;
+    },
+    vertexAttribDivisor: noop,
+    enableVertexAttribArray: noop,
+    vertexAttribPointer: noop,
+    drawArraysInstanced: noop,
+    drawElements: noop,
+    bufferSubData: (_, offset, data) => writes.push([target, offset, data.byteLength, data[0]]),
+  };
+  const draw = wheat(
+    {
+      gl,
+      program: () => ({ samplers: noop, set: noop, use: noop, matrix: noop, vec: noop }),
+      buffer: () => ({ id: ++counter, array: null }),
+      indices: noop,
+      byteAttribute: noop,
+    },
+    v,
+    true,
+    {},
+  );
+  const render = () => draw([], [0, 4, 131], { clock: 0, trip: { tick: 1 } }, () => true, [], []);
+  render();
+  const [[far], [near]] = writes;
+  assert.notEqual(far, near);
+  writes.length = 0;
+  const ids = [1, 2, 5, 7, 10, 12].map((i) => Farm.fields[i].start + 31);
+  v.receive(change(2, 0, { cuts: ids.map((i) => [i, i + 100]) }));
+  render();
+  assert.deepEqual(
+    writes,
+    ids.map((i) => [far, i * 32, 32, i + 100]),
+  );
+  writes.length = 0;
+  const f = Farm.fields[0];
+  const here = f.start + f.cols * (f.rows - 1) + Math.floor(f.cols / 2);
+  v.receive(change(4, 2, { cuts: [[here, 733]] }));
+  render();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0][3], 733);
+  assert.equal(writes[1][0], near);
+  writes.length = 0;
+  v.receive(match);
+  render();
+  assert.equal(writes[0][2], Farm.size * 32);
+  assert.equal(writes[1][0], near);
 });

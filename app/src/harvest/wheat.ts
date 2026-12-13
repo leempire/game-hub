@@ -2,6 +2,7 @@ import type { BufferSet, Device } from '../cape/gl';
 import type { LandscapeArt } from '../ridge/scene';
 import { head, scene, light } from '../ridge/shaders';
 import { Farmland } from './farm';
+import { uploadRanges } from './uploads';
 
 // 每块田地只需四角高程和一组实例属性。远处看连续麦浪，近处加独立的穗和茎。
 const vertex =
@@ -191,36 +192,44 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
     gl.bindBuffer(gl.ARRAY_BUFFER, shape.id);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
   };
-  return (vp, eye, frame, visible, sun, lightVP) => {
+  return (vp, eye, frame, visible, sun, lightVP, area) => {
     const x = eye[0],
       z = eye[2],
       changed = touched !== v.changes;
+    const r = range + 5;
+    let refresh = (x - lastX) ** 2 + (z - lastZ) ** 2 > 16;
     if (changed) {
-      let start = size,
-        end = -1;
+      const full = touched < 0 || v.redrawAll;
+      if (full) refresh = true;
       const update = (i: number) => {
         const a = i * 8;
         state[a] = state[a + 2] = state[a + 4] = state[a + 6] = all[i * stride + 8] = v.readyAt[i];
         state[a + 1] = state[a + 3] = state[a + 5] = state[a + 7] = all[i * stride + 9] = v.rare[i];
-        start = Math.min(start, i);
-        end = Math.max(end, i);
+        // 其他农机割掉视野之外的作物时，近景实例不必随之拷贝。
+        if (
+          !refresh &&
+          Math.abs(all[i * stride] - lastX) <= r + cell &&
+          Math.abs(all[i * stride + 1] - lastZ) <= r + cell
+        )
+          refresh = true;
       };
-      if (touched < 0 || v.redrawAll) for (let i = 0; i < size; i++) update(i);
+      if (full) for (let i = 0; i < size; i++) update(i);
       else v.changedTiles.forEach(update);
+      gl.bindBuffer(gl.ARRAY_BUFFER, changes.id);
+      if (full) gl.bufferSubData(gl.ARRAY_BUFFER, 0, state);
+      else
+        for (const [start, end] of uploadRanges(v.changedTiles, size)) {
+          gl.bufferSubData(gl.ARRAY_BUFFER, start * 32, state.subarray(start * 8, end * 8));
+        }
       v.redrawAll = false;
       v.changedTiles.clear();
       touched = v.changes;
-      if (end >= start) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, changes.id);
-        gl.bufferSubData(gl.ARRAY_BUFFER, start * 32, state.subarray(start * 8, (end + 1) * 8));
-      }
     }
     // 车身小幅震动不重建实例。只访问邻近庄稼的行列，3D 视锥交给硬件剪裁。
-    if (changed || (x - lastX) ** 2 + (z - lastZ) ** 2 > 16) {
+    if (refresh) {
       lastX = x;
       lastZ = z;
       count = 0;
-      const r = range + 5;
       for (const f of fields) {
         const left = Math.max(0, Math.floor((x - r - f.x) / cell)),
           right = Math.min(f.cols, Math.ceil((x + r - f.x) / cell));
@@ -236,6 +245,7 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
     }
     program.use();
     program.matrix('lightVP', lightVP);
+    program.set('shadowArea', area);
     program.matrix('vp', vp);
     program.vec('eye', eye);
     program.vec('sun', sun);

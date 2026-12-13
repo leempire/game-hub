@@ -1,13 +1,15 @@
 import type { Device, MapSource, Program, BufferSet } from '../cape/gl';
 import { identity, dot, sub, type Mat, type V3 } from '../cape/space';
 import { camera, lightCamera, sunlight, type Frame, type Quality } from './view';
-import { landMap, mountains, waterways, breeze, frustum, type Visible } from './terrain';
+import { landMap, mountains, waterways, breeze } from './terrain';
+import { frustum, type Visible } from './clip';
 import type { Valley } from './world';
 import { places, boulders } from './places';
 import { animalModel, animalRig } from './animals';
 import { ranger, stride } from './ranger';
 import { forest } from './forest';
 import * as shader from './shaders';
+import { auxiliaryScale } from './budget';
 import { resolution } from './resolve';
 
 export const ids = {
@@ -54,7 +56,7 @@ export interface LandscapeArt {
     v: Valley,
     high: boolean,
     units: Record<string, number>,
-  ) => (vp: Mat, eye: V3, frame: Frame, visible: Visible, sun: V3, light: Mat) => void;
+  ) => (vp: Mat, eye: V3, frame: Frame, visible: Visible, sun: V3, light: Mat, area: number) => void;
 }
 
 function hikers(device: Device, v: Valley): ReturnType<LandscapeArt['cast']> {
@@ -131,7 +133,12 @@ export async function createScene(
   };
   await progress(36);
   const sky = program(shader.skyV, shader.skyF);
-  const ground = program(shader.landV, shader.landF);
+  // 主视角地表在水面以上始终不透明，保留移动 GPU 的提前深度测试。
+  const clipped = program(shader.landV, shader.landF);
+  const solid = program(
+    shader.landV,
+    shader.landF.replace(shader.head, shader.head + '#define LAND_OPAQUE\n'),
+  );
   const terrainShadow = program(shader.landV, shader.shadowF);
   const leaves = program(shader.plantV, shader.plantF),
     treeShadow = program(shader.plantV, shader.plantShadowF);
@@ -161,10 +168,25 @@ export async function createScene(
   await progress(92);
   const bind = () => entries.forEach(([, map], i) => device.useTex(i, map));
   let previous:
-    | { sun: V3; eye: V3; dir: V3; vp: Mat; aspect: number; cone: number; time: number; shot?: number }
+    | {
+        sun: V3;
+        eye: V3;
+        dir: V3;
+        vp: Mat;
+        aspect: number;
+        cone: number;
+        time: number;
+        area: number;
+        shot?: number;
+      }
     | undefined;
   return (frame: Frame, step = 0) => {
-    const output = scale.select(frame.shot || (frame.photo && !art) ? 0 : step);
+    const level = frame.shot || (frame.photo && !art) ? 0 : step;
+    const output = scale.select(level);
+    // 仅使用原缓冲的左下区域，渲染档位变化时不分配新显存。
+    const area = auxiliaryScale(level);
+    const shadowEdge = Math.round(size * area);
+    const shadowArea = shadowEdge / size;
     const width = gl.drawingBufferWidth,
       height = gl.drawingBufferHeight;
     const { trip: p, shot } = frame;
@@ -174,15 +196,17 @@ export async function createScene(
     const time = frame.clock;
     const submerged = !!frame.submerged;
     const light = lightCamera(main.eye, main.dir, sun, quality, art?.lake ? 0.55 : 1);
-    const shadowVisible: Visible = (x, y, z, r) =>
-      Math.hypot(x - light.origin[0], y - light.origin[1], z - light.origin[2]) <= light.radius + r;
-    const fr = (cam: typeof main) => frustum(cam.eye, cam.dir, cam.cone);
-    const view = fr(main);
+    const inShadow = frustum(light.vp);
+    const shadowVisible: Visible = (x, y, z, r, dx, dy, dz) =>
+      (x - light.origin[0]) ** 2 + (y - light.origin[1]) ** 2 + (z - light.origin[2]) ** 2 <=
+        (light.radius + r) ** 2 && inShadow(x, y, z, r, dx, dy, dz);
+    const view = frustum(main.vp);
     const mainVisible: Visible = submerged
-      ? (x, y, z, r) =>
-          y < r && (x - main.eye[0]) ** 2 + (z - main.eye[2]) ** 2 < (63 + r) ** 2 && view(x, y, z, r)
+      ? (x, y, z, r, dx, dy, dz) =>
+          y < r &&
+          (x - main.eye[0]) ** 2 + (z - main.eye[2]) ** 2 < (63 + r) ** 2 &&
+          view(x, y, z, r, dx, dy, dz)
       : view;
-    const reflectVisible = fr(reflection);
     const clear = () => {
       gl.clearColor(1, 1, 1, 1);
       gl.clearDepth(1);
@@ -204,6 +228,7 @@ export async function createScene(
       program.vec('sun', sun);
       if (frame.light) program.vec('tint', frame.light.tint);
       program.set('time', time);
+      program.set('shadowArea', shadowArea);
       program.set('mirror', reflected ? 1 : 0);
     }
     const plants = (shadow: boolean) => {
@@ -239,6 +264,7 @@ export async function createScene(
     bind();
     device.useTex(units.shadowMap, null);
     device.targetView(shadowMap);
+    if (area < 1) gl.viewport(0, 0, shadowEdge, shadowEdge);
     clear();
     if (!airborne) {
       activate(terrainShadow);
@@ -262,8 +288,10 @@ export async function createScene(
       vp = cam.vp;
       eye = cam.eye;
       reflected = reflect;
-      if (reflect) device.targetView(mirror);
-      else scale.begin(output);
+      if (reflect) {
+        device.targetView(mirror);
+        if (area < 1) gl.viewport(0, 0, Math.round(mirror.width * area), Math.round(mirror.height * area));
+      } else scale.begin(output);
       clear();
       if (!reflect && shot)
         gl.viewport(
@@ -272,6 +300,7 @@ export async function createScene(
           aspectWidth,
           aspectHeight,
         );
+      const ground = reflect || submerged ? clipped : solid;
       activate(ground);
       ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
       if (art?.lake) {
@@ -295,10 +324,11 @@ export async function createScene(
       device.draw(quad);
       gl.depthMask(true);
       figures(false, visible);
-      if (!reflect && field) field(vp, eye, frame, visible, sun, light.vp);
+      if (!reflect && field) field(vp, eye, frame, visible, sun, light.vp, shadowArea);
       if (!submerged) plants(false);
       if (!reflect && waterInFrame) {
         activate(water);
+        water.set('mirrorArea', area);
         water.matrix('reflectedVP', previous?.vp ?? reflection.vp);
         water.four('wake', p.x, p.z, 0, hide || p.y > 0.12 ? 0 : 1);
         if (art?.lake) {
@@ -321,21 +351,24 @@ export async function createScene(
         : main.eye[1] < 2
           ? 0.17
           : altitude * (high ? 0.58 : 0.9);
+      // 降档时沿用原有的反射矩阵重投影，转身、切镜和照片始终立即重绘。
+      const reuse = 1 / area;
       if (
         !previous ||
         !delta ||
         time < previous.time ||
         dot(sun, previous.sun) < 0.99995 ||
         time - previous.time >
-          (art?.lake ? (high ? 0.138 : 0.218) : Math.min(altitude, 2) * (high ? 0.09 : 0.16)) ||
+          reuse * (art?.lake ? (high ? 0.138 : 0.218) : Math.min(altitude, 2) * (high ? 0.09 : 0.16)) ||
+        previous.area !== area ||
         previous.aspect !== aspect ||
         previous.cone !== main.cone ||
         previous.shot !== shot?.no ||
-        dot(delta, delta) > threshold * threshold ||
-        dot(previous.dir, main.dir) < 0.9991
+        dot(delta, delta) > (threshold * reuse) ** 2 ||
+        dot(previous.dir, main.dir) < 1 - 0.0009 * reuse
       ) {
         device.useTex(units.image, null);
-        draw(reflection, reflectVisible, true);
+        draw(reflection, frustum(reflection.vp), true);
         scale.discard();
         device.useTex(units.image, maps.image);
         previous = {
@@ -344,6 +377,7 @@ export async function createScene(
           dir: main.dir,
           vp: reflection.vp,
           aspect,
+          area,
           cone: main.cone,
           time,
           shot: shot?.no,
