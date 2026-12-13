@@ -195,3 +195,46 @@ test('离开后迟到的同步回执不会重新打开旧页面或提交后续�
   assert.equal(game.get().revision, 0);
   assert.equal(game.tick(1, 2), null);
 });
+test('金雕滑翔、热气流、目标转向与三维俯冲对齐权威模拟', () => {
+  const sample = JSON.parse(
+    execFileSync(
+      'python',
+      [
+        '-c',
+        `
+from pathlib import Path
+from app.game import wild_sky as g
+from app.game.wild_sky_world import Plateau
+import random, copy, json
+w=Plateau(Path("app/game/wild_sky_land.bin").read_bytes())
+rng=random.Random(3471)
+cases=[]
+def add(s,cmd):
+ old=copy.deepcopy(s)
+ g.advance(w,s,cmd)
+ cases.append(dict(old=old,current=copy.deepcopy(s),cmd=cmd))
+add(g.start(w),[[1,0,-100,4],[115,0,-100,0]])
+for i in range(36):
+ s=g.start(w)
+ s['found']=list(range(len(w.data['places'])))
+ g.travel(w,s,i%len(s['found']))
+ s.update(tick=rng.randint(0,2800),talents=[rng.randint(0,3) for _ in range(4)])
+ add(s,[[rng.randint(1,15),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(8)] for _ in range(21)])
+s=g.start(w)
+for j in range(7):
+ add(s,[[156,100,0,2],[44,100,-6,5]])
+print(json.dumps(dict(world=w.data,cases=cases)))
+`,
+      ],
+      { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 6_000_000 },
+    ),
+  );
+  const land = new Habitat(sample.world);
+  for (const [i, c] of sample.cases.entries()) {
+    const backup = JSON.stringify(c.old);
+    compare(replay(land, c.old, c.cmd), c.current, 'flight ' + i);
+    assert.equal(JSON.stringify(c.old), backup);
+  }
+  assert.equal(sample.cases[0].current.chapter, 2);
+  assert.equal(sample.cases[0].current.kills[0], 1);
+});

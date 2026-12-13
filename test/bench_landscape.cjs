@@ -33,7 +33,8 @@ function run(factories) {
   window.landscape = async ({ game, world, state, quality, count }) => {
     const { createScene, ids } = require('ridge/scene');
     const { Device } = require('cape/gl');
-    const wild = game === 'wild';
+    const eagle = game === 'eagle';
+    const wild = game === 'wild' || eagle;
     const farm = game === 'harvest';
     const Terrain = farm
       ? require('harvest/farm').Farmland
@@ -41,7 +42,13 @@ function run(factories) {
         ? require('wild/sim').Habitat
         : require('ridge/world').Valley;
     const v = new Terrain(world);
-    const art = farm ? require('harvest/art').landscape(v) : wild ? require('wild/art').wildArt : undefined;
+    const art = eagle
+      ? require('wild/highlands').skyArt
+      : farm
+        ? require('harvest/art').landscape(v)
+        : wild
+          ? require('wild/art').wildArt
+          : undefined;
     if (farm) v.receive(state);
     const canvas = document.querySelector('canvas');
     const gl = canvas.getContext('webgl2', {
@@ -93,6 +100,20 @@ function run(factories) {
           scent: true,
           mount: { distance: 3.86, lift: 0.66, shoulder: 0.34, anchor: 0.75, eyes: 0.95 },
         });
+      if (eagle) {
+        Object.assign(p, {
+          x: -127,
+          z: -96 - i * 0.82,
+          y: 138 + i * 0.23,
+          speed: 19.5,
+          tick: i,
+          air: { ...p.air, bank: 0.46, flying: true, vy: 1.46 },
+        });
+        lens.pitch = -0.455;
+        lens.yaw = 1.09 + i * 0.012;
+        frame.heading = lens.yaw;
+        frame.mount = { distance: 3.24, lift: 0.34, shoulder: 0, anchor: 0.1, eyes: 0.26 };
+      }
       if (farm) {
         lens.pitch = -0.263;
         p.tick = i;
@@ -134,6 +155,7 @@ for (const id of [
   'harvest/art',
   'harvest/farm',
   'wild/art',
+  'wild/highlands',
   'wild/sim',
   'ridge/scene',
   'ridge/world',

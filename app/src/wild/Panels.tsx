@@ -5,9 +5,10 @@ import { wildColors as c } from '../theme';
 import { Terrain } from '../ridge/Map';
 import { angle, clamp, meters } from '../ridge/world';
 import { GAME_HELP } from '../help';
-import { s, Key, Meter, type Layout, type Glyph } from './ui';
+import { s, Key, SwitchAnimal, Meter, type Layout, type Glyph } from './ui';
 import { rank, progress, points } from './sim';
 import type { Panel } from './hunt';
+const airTitles = { learn: '金雕的天赋', story: '飞越峡江', map: '台地与风线', controls: '飞行指南' };
 const titles: Record<Exclude<Panel, null>, string> = {
   map: '领地与追踪',
   story: '迁徙故事',
@@ -19,6 +20,9 @@ const titles: Record<Exclude<Panel, null>, string> = {
   controls: '追踪指南',
 };
 
+function titleOf(panel: Exclude<Panel, null>, sky: boolean) {
+  return sky && panel in airTitles ? airTitles[panel as keyof typeof airTitles] : titles[panel];
+}
 function Talents({ game, state, width }: Layout) {
   const v = game.v,
     p = state.wolf;
@@ -68,7 +72,10 @@ function Talents({ game, state, width }: Layout) {
           </View>
         );
       })}
-      <Text style={s.note}>发现巢穴、完成故事和捕获猎物都能增加经验。潜行突袭还有额外经验。</Text>
+      <Text style={s.note}>
+        发现巢穴、完成故事和捕获猎物都能增加经验。
+        {p.air ? '第一次借助每处上升气流也会获得经验。' : '潜行突袭还有额外经验。'}
+      </Text>
     </>
   );
 }
@@ -78,17 +85,25 @@ function Story({ game, state }: Layout) {
     w = game.v;
   const chapters = w.data.hunt.story;
   const task = chapters[p.chapter];
+  const lift = !!p.air && (task?.field === 'soar' || task?.field === 'thermals');
+  const target = p.air ? ['hare', 'marmot', 'bird'].indexOf(task?.field) : -1;
   const goal = task ? Math.min(progress(p)[task.field], task.goal) : 0;
   return (
     <>
       <View style={s.surface}>
         <Text style={[s.desc, s.num, { color: c.honey }]}>
-          {task ? '第 ' + (p.chapter + 1) + ' 段　/　共 ' + chapters.length + ' 段' : '终章　/　族群重聚'}
+          {task
+            ? '第 ' + (p.chapter + 1) + ' 段　/　共 ' + chapters.length + ' 段'
+            : p.air
+              ? '终章　/　幼雕归巢'
+              : '终章　/　族群重聚'}
         </Text>
-        <Text style={s.heading}>{task?.title ?? '一同越冬'}</Text>
+        <Text style={s.heading}>{task?.title ?? (p.air ? '北风过峡' : '一同越冬')}</Text>
         <Text style={s.desc}>
           {task?.text ??
-            '你在河湾留下的气味把族群带了回来。第一场雪来临时，巢中的食物足够大家一起度过寒夜。仍可回到原野，继续追猎。'}
+            (p.air
+              ? '风暴渐远，两只幼雕沿着你走过的风线上升，飞过了峡江。白石肩仍有风，你可以在整片台地自由滑翔。'
+              : '你在河湾留下的气味把族群带了回来。第一场雪来临时，巢中的食物足够大家一起度过寒夜。仍可回到原野，继续追猎。')}
         </Text>
         {task && (
           <>
@@ -97,13 +112,21 @@ function Story({ game, state }: Layout) {
               {task.task}　{goal}/{task.goal}
             </Text>
             {task.field === 'stock' && (
-              <Text style={s.note}>走到任一巢穴中心或直接回巢，即可交出携带的口粮。</Text>
+              <Text style={s.note}>靠近任一巢穴中心或直接回巢，即可交出携带的口粮。</Text>
             )}
             <Key
               id="waypoint"
-              label={'标记' + w.data.places[task.site].name}
+              label={
+                lift
+                  ? '寻找下一处风线'
+                  : target >= 0
+                    ? '追踪' + w.data.species[target].name
+                    : '标记' + w.data.places[task.site].name
+              }
               icon="location-outline"
-              press={() => game.markSite(task.site)}
+              press={() =>
+                lift ? game.markThermal() : target >= 0 ? game.select(target) : game.markSite(task.site)
+              }
               main
             />
           </>
@@ -171,6 +194,31 @@ function MapPanel({ game, state, width, height }: Layout) {
           <View style={{ borderRadius: 14, overflow: 'hidden' }}>
             <Terrain v={w} size={size} roads={false} />
           </View>
+          {w.data.air?.lift.map(([x, z], i) => {
+            const used = p.air?.used.includes(i);
+            return (
+              <View
+                key={'air' + i}
+                pointerEvents="none"
+                style={[
+                  s.center,
+                  {
+                    position: 'absolute',
+                    left: at(x) - 7,
+                    top: at(z) - 7,
+                    width: 14,
+                    height: 14,
+                    borderRadius: 7,
+                    backgroundColor: used ? c.ink : c.river,
+                    borderWidth: 1,
+                    borderColor: c.bone,
+                  },
+                ]}
+              >
+                <Ionicons name={used ? 'checkmark' : 'arrow-up'} size={11} color={used ? c.bone : c.ink} />
+              </View>
+            );
+          })}
           {dens.map((site, i) => {
             const chosen = i === index;
             return (
@@ -237,6 +285,19 @@ function MapPanel({ game, state, width, height }: Layout) {
           />
         </View>
       </View>
+      {w.data.air && p.air && (
+        <View style={s.surface}>
+          <Text numberOfLines={1} style={[s.label, s.num]}>
+            上升气流　{p.air.used.length} / {w.data.air.lift.length}
+          </Text>
+          <Text style={s.note}>
+            蓝色箭头标出上升气流。沿风线滑翔，松开压翼就能借风升高。初次利用的气流会在地图上打勾。
+          </Text>
+          {p.air.used.length < w.data.air.lift.length && (
+            <Key id="wind" label="寻找下一处风线" icon="navigate-outline" press={() => game.markThermal()} />
+          )}
+        </View>
+      )}
       <Text style={[s.label, { marginTop: 7 }]}>选择追踪目标</Text>
       <View style={[s.row, { flexWrap: 'wrap' }]}>
         {['最近的猎物', ...w.data.species.map((a) => a.name)].map((label, i) => (
@@ -302,7 +363,9 @@ function Settings({ game, state, full, fullscreen }: Layout) {
         </Pressable>
       ))}
       <Text style={s.note}>
-        开启辅助后，嗅闻时上推摇杆会跟随前方目标。拖动镜头可以暂时接管。帧率只统计实际绘制的画面。
+        开启辅助后，
+        {state.wolf.air ? '打开鹰眼或标记地图后，上推摇杆可跟随目标。' : '嗅闻时上推摇杆会跟随前方目标。'}
+        拖动镜头可以暂时接管。帧率只统计实际绘制的画面。
       </Text>
       <Text style={s.label}>镜头灵敏度</Text>
       <View style={s.row}>
@@ -327,7 +390,7 @@ function Settings({ game, state, full, fullscreen }: Layout) {
   );
 }
 
-function Pause({ game, state, width }: Layout) {
+function Pause({ game, state, width, change }: Layout) {
   const nav: [Exclude<Panel, null>, string, Glyph][] = [
     ['map', '领地地图', 'map-outline'],
     ['story', '迁徙故事', 'book-outline'],
@@ -342,12 +405,13 @@ function Pause({ game, state, width }: Layout) {
         {state.saving ? '正在保存…' : '已保存'}　等级 {rank(game.v, state.wolf)}　储粮 {state.wolf.stock}
       </Text>
       <Key id="resume" label="继续追踪" icon="play" press={() => game.close()} main />
+      <SwitchAnimal sky={!!state.wolf.air} change={change} disabled={state.saving} />
       <View style={[s.row, { flexWrap: 'wrap' }]}>
         {nav.map(([k, label, icon]) => (
           <Key
             key={k}
             id={'to-' + k}
-            label={label}
+            label={titleOf(k, !!state.wolf.air) !== titles[k] ? titleOf(k, true) : label}
             icon={icon}
             style={{ width: width < 381 ? '100%' : '48%', flexGrow: 1, paddingHorizontal: 7 }}
             press={() => game.open(k)}
@@ -373,9 +437,9 @@ export function Panels(props: Layout) {
         <View
           style={[s.row, { paddingHorizontal: 15, height: 51, borderBottomWidth: 1, borderColor: c.faint }]}
         >
-          <Ionicons name="paw" color={c.honey} size={19} />
+          <Ionicons name={state.wolf.air ? 'paper-plane' : 'paw'} color={c.honey} size={19} />
           <Text numberOfLines={1} style={[s.heading, { fontSize: 18, flex: 1 }]}>
-            {titles[panel]}
+            {titleOf(panel, !!state.wolf.air)}
           </Text>
           {!fixed && (
             <Pressable
@@ -402,12 +466,14 @@ export function Panels(props: Layout) {
           ) : panel === 'settings' ? (
             <Settings {...props} />
           ) : panel === 'controls' ? (
-            GAME_HELP.wild.sections.map((t) => (
-              <View style={s.surface} key={t.heading}>
-                <Text style={[s.label, { color: c.honey }]}>{t.heading}</Text>
-                <Text style={s.desc}>{t.body}</Text>
-              </View>
-            ))
+            GAME_HELP.wild.sections
+              .filter((t) => !t.heading.startsWith(state.wolf.air ? '灰狼' : '金雕'))
+              .map((t) => (
+                <View style={s.surface} key={t.heading}>
+                  <Text style={[s.label, { color: c.honey }]}>{t.heading}</Text>
+                  <Text style={s.desc}>{t.body}</Text>
+                </View>
+              ))
           ) : panel === 'sync' ? (
             <>
               <Text style={s.desc}>{state.error}</Text>
@@ -421,7 +487,7 @@ export function Panels(props: Layout) {
                 {state.saving ? '正在同步本次足迹，请稍候。' : '足迹和口粮已保存。下次可以从这里继续。'}
               </Text>
               <Key id="exit" label="返回游戏库" press={exit} disabled={state.saving} main />
-              <Key label="留在河谷" press={() => game.close()} />
+              <Key label={state.wolf.air ? '留在台地' : '留在河谷'} press={() => game.close()} />
             </>
           )}
         </ScrollView>

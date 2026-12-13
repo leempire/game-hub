@@ -44,6 +44,7 @@ test('the complete catalogue can be found by title, spelling, short name, key an
     jwhx: 'cape',
     yjzz: 'wild',
     '动物 捕猎': 'wild',
+    '金雕 飞行': 'wild',
     fsyy: 'harvest',
     '割麦子 联机': 'harvest',
     '3D 增量': 'harvest',

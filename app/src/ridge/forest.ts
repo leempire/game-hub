@@ -202,6 +202,7 @@ export function forest(
   high: boolean,
   autumn = false,
   meadow?: (x: number, z: number) => boolean,
+  airborne = false,
 ) {
   const canopy = new Leaves(autumn, meadow);
   const spruces: Scenery[] = [];
@@ -218,6 +219,7 @@ export function forest(
   const flowers = device.buffer(new Float32Array(0), sizes, true);
   const range = high ? 25 : 16;
   let lastX = NaN,
+    lastY = NaN,
     lastZ = NaN;
   const gatherTrees = batches(),
     gatherGrass = batches();
@@ -225,7 +227,9 @@ export function forest(
   function update(eye: V3) {
     const x = Math.round(eye[0] / 8) * 8,
       z = Math.round(eye[2] / 8) * 8;
-    if (x === lastX && z === lastZ) return;
+    const y = airborne ? Math.round(eye[1] / 8) * 8 : 0;
+    if (x === lastX && z === lastZ && y === lastY) return;
+    lastY = y;
     lastX = x;
     lastZ = z;
     const near = gatherTrees((take) => {
@@ -235,6 +239,7 @@ export function forest(
           b = tree[2];
         const d2 = (a - x) ** 2 + (b - z) ** 2;
         if (d2 > (range + 8) ** 2) continue;
+        if (airborne && Math.abs(y - v.ground(a, b)) > range + 9) continue;
         const detail = high && d2 < 400;
         take(i * 2 + Number(detail), () => {
           const chunk = new Leaves(autumn, meadow);
@@ -249,6 +254,7 @@ export function forest(
           if ((i * i + j * j) * 16 > (range + 7) ** 2) continue;
           const a = x + i * 4,
             b = z + j * 4;
+          if (airborne && Math.abs(y - v.ground(a, b)) > range + 17) continue;
           take(a * 4096 + b, () => {
             const chunk = new Leaves(autumn, meadow);
             chunk.field(v, a, b, high);

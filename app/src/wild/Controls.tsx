@@ -95,7 +95,7 @@ function Status({ game, state, width, height }: Layout) {
           maxFontSizeMultiplier={1.1}
           style={[s.num, s.shadow, { flex: 1, color: c.bone, fontSize: small ? 12 : 13 }]}
         >
-          {task ? task.task + ' ' + n + '/' + task.goal : '族群重聚　自由探索'}
+          {task ? task.task + ' ' + n + '/' + task.goal : p.air ? '幼雕归巢　自由飞行' : '族群重聚　自由探索'}
         </Text>
         <Ionicons name="chevron-forward" size={13} color={c.bone} style={s.shadow} />
       </Pressable>
@@ -106,7 +106,25 @@ function Status({ game, state, width, height }: Layout) {
 function Bearing({ game, state, width, height }: Layout) {
   const p = state.wolf,
     signal = state.signal;
-  const waypoint = state.mark >= 0 ? game.v.data.places[state.mark] : undefined;
+  const thermal = game.v.data.air?.lift[state.thermal];
+  const waypoint = thermal ? { x: thermal[0], z: thermal[1], name: '风线' } : game.v.data.places[state.mark];
+  const air = p.air;
+  const alt = Math.round(p.y - game.v.ground(p.x, p.z));
+  const delta = waypoint ? Math.round(game.v.ground(waypoint.x, waypoint.z) - p.y) : 0;
+  const guidance = thermal
+    ? p.stealth
+      ? '松开压翼'
+      : '借风上升'
+    : waypoint
+      ? delta > 16
+        ? '振翅升高'
+        : delta < -16
+          ? '压翼下降'
+          : '巢穴标记'
+      : air && air.thermal >= 0 && air.climbing
+        ? '乘风上升'
+        : (signal?.status ??
+          (p.sprint ? '振翅上升' : p.stealth ? '压翼下降' : !air?.flying ? '推杆起飞' : '滑翔中'));
   const narrow = width < 525;
   const label = waypoint?.name ?? (signal ? game.v.data.species[signal.kind].name : '');
   const dir = waypoint ? Math.atan2(waypoint.x - p.x, p.z - waypoint.z) : signal?.heading;
@@ -145,22 +163,39 @@ function Bearing({ game, state, width, height }: Layout) {
             testID="wild-distance"
             style={[s.num, { color, width: 106, fontSize: 13, textAlign: 'center' }]}
           >
-            {dist != null ? label + '　' + Math.ceil(dist) + ' m' : '风向　' + degrees + '°'}
+            {dist != null
+              ? label + '　' + Math.ceil(dist) + ' m'
+              : (air ? '航向　' : '风向　') + degrees + '°'}
           </Text>
         </View>
         <View style={[s.row, { gap: 5 }]}>
-          <Ionicons
-            name="arrow-up-outline"
-            size={12}
-            color={c.mist}
-            style={{ transform: [{ rotate: state.wind - state.yaw + 'rad' }] }}
-          />
+          {!air && (
+            <Ionicons
+              name="arrow-up-outline"
+              size={12}
+              color={c.mist}
+              style={{ transform: [{ rotate: state.wind - state.yaw + 'rad' }] }}
+            />
+          )}
           <Text
             maxFontSizeMultiplier={1.1}
             numberOfLines={1}
-            style={{ fontSize: 11, color: c.mist, fontWeight: '600' }}
+            testID="wild-guidance"
+            style={[
+              s.num,
+              {
+                fontSize: 11,
+                color: air?.thermal != null && air.thermal >= 0 ? c.river : c.mist,
+                textAlign: 'center',
+                width: air ? 136 : undefined,
+              },
+            ]}
           >
-            {waypoint ? '巢穴标记' : (signal?.status ?? '嗅闻寻找足迹')}
+            {air
+              ? guidance + ' · 离地 ' + alt + ' m'
+              : waypoint
+                ? '巢穴标记'
+                : (signal?.status ?? '嗅闻寻找足迹')}
           </Text>
         </View>
       </Pressable>
@@ -237,8 +272,16 @@ export function Controls(props: Layout) {
   const size = clamp(Math.min(width * 0.15, height * 0.153), 48, 64);
   const large = Math.floor(size * 1.32),
     r = 13;
+  const sky = !!state.wolf.air;
+  const jump = sky ? '俯冲' : '扑跃';
   const bright = state.canLeap && !!state.signal?.leap;
-  const tip = state.notice || (width > 970 && state.wolf.tick < 280 ? 'WASD 移动　C 潜行　空格扑跃' : '');
+  const tip =
+    state.notice ||
+    (width > 970 && state.wolf.tick < 280
+      ? sky
+        ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
+        : 'WASD 移动　C 潜行　空格扑跃'
+      : '');
   const compact = width < 605;
   return (
     <WorldPads {...props} prefix="wild">
@@ -287,12 +330,12 @@ export function Controls(props: Layout) {
         id="leap"
         label={
           state.wolf.leap
-            ? '扑跃'
+            ? jump
             : !state.canLeap && state.wolf.ready > state.wolf.tick
               ? ((state.wolf.ready - state.wolf.tick) / game.v.rules.rate).toFixed(1) + ' s'
-              : '扑跃'
+              : jump
         }
-        name="paw"
+        name={sky ? 'arrow-down-circle' : 'paw'}
         right={r + 6}
         bottom={19}
         size={large}
@@ -303,8 +346,8 @@ export function Controls(props: Layout) {
       />
       <Action
         id="scent"
-        label="嗅闻"
-        name="radio-outline"
+        label={sky ? '鹰眼' : '嗅闻'}
+        name={sky ? 'scan-outline' : 'radio-outline'}
         right={r + large + 13}
         bottom={15}
         size={size}
@@ -313,8 +356,8 @@ export function Controls(props: Layout) {
       />
       <Action
         id="stalk"
-        label="潜行"
-        name="footsteps-outline"
+        label={sky ? '压翼' : '潜行'}
+        name={sky ? 'chevron-down' : 'footsteps-outline'}
         right={r + large - 2}
         bottom={size + 22}
         size={size}
@@ -323,8 +366,8 @@ export function Controls(props: Layout) {
       />
       <Action
         id="dash"
-        label="疾跑"
-        name="flash-outline"
+        label={sky ? '振翅' : '疾跑'}
+        name={sky ? 'chevron-up' : 'flash-outline'}
         right={r}
         bottom={large + 26}
         size={size}

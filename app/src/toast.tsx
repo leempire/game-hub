@@ -25,7 +25,7 @@ const DISPLAY_MS = 2600;
 export function ToastHost(): React.JSX.Element | null {
   const insets = useSafeAreaInsets();
   const [item, setItem] = useState<ToastItem | null>(null);
-  const fade = useRef(new Animated.Value(0)).current;
+  const [fade] = useState(() => new Animated.Value(0));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -43,7 +43,10 @@ export function ToastHost(): React.JSX.Element | null {
           toValue: 0,
           duration: 220,
           useNativeDriver: Platform.OS !== 'web' ? true : false,
-        }).start(() => setItem(null));
+        }).start(({ finished }) => {
+          // 新提示打断旧提示的淡出时，旧动画的结束回调不能清掉新内容。
+          if (finished) setItem(current => current?.id === next.id ? null : current);
+        });
       }, DISPLAY_MS);
     };
     return () => {

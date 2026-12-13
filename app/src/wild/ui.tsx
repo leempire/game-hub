@@ -8,7 +8,10 @@ import type { Hunt, Snapshot } from './hunt';
 import { rank } from './sim';
 
 export type Glyph = React.ComponentProps<typeof Ionicons>['name'];
+export type Animal = 'wolf' | 'eagle';
+export type ChangeAnimal = (animal: Animal) => void;
 export interface Layout {
+  change: ChangeAnimal;
   game: Hunt;
   state: Snapshot;
   width: number;
@@ -103,7 +106,47 @@ export function Meter({ value, color, height = 5 }: { value: number; color: stri
   );
 }
 
-export function Loading({ percent = 0 }: { percent?: number }) {
+export function SwitchAnimal({
+  sky,
+  change,
+  disabled,
+}: {
+  sky: boolean;
+  change: ChangeAnimal;
+  disabled?: boolean;
+}) {
+  const label = sky ? '切换灰狼' : '切换金雕';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      testID={sky ? 'wild-wolf' : 'wild-eagle'}
+      disabled={disabled}
+      accessibilityState={{ disabled: !!disabled }}
+      accessibilityLabel={label}
+      onPress={() => change(sky ? 'wolf' : 'eagle')}
+      style={({ pressed }) => [
+        s.key,
+        { backgroundColor: c.glass, paddingHorizontal: 13, opacity: disabled ? 0.5 : pressed ? 0.72 : 1 },
+      ]}
+    >
+      {sky ? (
+        <Ionicons name="paw" size={20} color={c.honey} />
+      ) : (
+        <Svg width={26} height={23} viewBox="0 0 32 24">
+          <Path
+            d="M1 2Q9 4 14 10L16 8L19 8L21 10L18 10Q23 6 31 2L28 7L25 8L28 8L24 12L20 13L17 16L19 21L16 22L13 21L15 16L11 13L7 12L4 8L8 9L4 7Z"
+            fill={c.honey}
+          />
+        </Svg>
+      )}
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.04} style={[s.label, { color: c.honey }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function Loading({ percent = 0, sky = false }: { percent?: number; sky?: boolean }) {
   return (
     <View testID="wild-loading" style={[s.fill, s.center, { gap: 16, backgroundColor: c.deep }]}>
       <WildIcon size={76} />
@@ -112,17 +155,30 @@ export function Loading({ percent = 0 }: { percent?: number }) {
         <Meter value={Math.max(3, percent) / 100} color={c.honey} height={3} />
       </View>
       <Text numberOfLines={1} style={[s.desc, s.num]}>
-        {percent < 29 ? '走进河谷' : percent < 80 ? '铺展山林' : '寻找足迹'}　{percent}%
+        {sky
+          ? percent < 29
+            ? '飞往台地'
+            : percent < 80
+              ? '铺展峡江'
+              : '寻找风向'
+          : percent < 29
+            ? '走进河谷'
+            : percent < 80
+              ? '铺展山林'
+              : '寻找足迹'}
+        　{percent}%
       </Text>
     </View>
   );
 }
 
-export function Trailhead({ game, state, width, height, exit, full, fullscreen }: Layout) {
+export function Trailhead({ game, state, width, height, exit, full, fullscreen, change }: Layout) {
   const tall = width < height,
     compact = height < 328;
   const p = state.wolf,
     existing = !!state.revision;
+  const sky = !!p.air;
+  const begin = existing ? '继续追踪' : sky ? '展翅出巢' : '踏入野境';
   const size = tall ? 40 : compact ? 34 : Math.min(55, Math.round(width * 0.061));
   const pad = tall ? 24 : Math.max(26, Math.min(91, width * 0.066));
   return (
@@ -166,7 +222,7 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen }
             <Path d="M0 19 9 4 12 9 6 19H0ZM10 19 17 6 25 19H10Z" fill={c.honey} />
           </Svg>
           <Text style={[s.label, s.shadow, { letterSpacing: 3, fontSize: 12, color: c.honey }]}>
-            秋日河谷　/　灰狼
+            {sky ? '风蚀台地　/　金雕' : '秋日河谷　/　灰狼'}
           </Text>
         </View>
         <Text
@@ -180,15 +236,17 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen }
           <Text style={[s.label, s.shadow, { color: c.bone, letterSpacing: 1 }]}>
             {existing
               ? '等级 ' + rank(game.v, p) + '　·　巢穴 ' + p.found.length + ' / ' + game.v.data.places.length
-              : '沿气味追猎，循足迹与族群重聚'}
+              : sky
+                ? '乘热风越过峡江，寻找失散的幼雕'
+                : '沿气味追猎，循足迹与族群重聚'}
           </Text>
         )}
         {!tall && (
           <Key
             id="start"
-            label={existing ? '继续追踪' : '踏入野境'}
+            label={begin}
             main
-            icon="paw"
+            icon={sky ? 'paper-plane' : 'paw'}
             press={() => game.start()}
             style={{ minWidth: 173, marginTop: compact ? 6 : 16, minHeight: 51 }}
           />
@@ -197,9 +255,9 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen }
       {tall && (
         <Key
           id="start"
-          label={existing ? '继续追踪' : '踏入野境'}
+          label={begin}
           main
-          icon="paw"
+          icon={sky ? 'paper-plane' : 'paw'}
           press={() => game.start()}
           style={{ position: 'absolute', bottom: 81, left: pad, right: pad, minHeight: 51 }}
         />
@@ -221,6 +279,7 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen }
         />
       </View>
       <View style={[s.row, { position: 'absolute', top: 9, right: 12 }]}>
+        <SwitchAnimal sky={sky} change={change} />
         {Platform.OS === 'web' && (
           <Key
             id="fullscreen"

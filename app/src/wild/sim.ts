@@ -1,3 +1,4 @@
+import { fly, type Flight, type Sky } from './air';
 import { Valley, clamp, type Region, type Species, type Order } from '../ridge/world';
 
 export interface Prey extends Species {
@@ -40,6 +41,7 @@ export interface HuntRules {
   story: { title: string; text: string; task: string; field: string; goal: number; site: number }[];
 }
 export interface WildRegion extends Region {
+  air?: Sky;
   hunt: HuntRules;
   spawns: [number, number, number][];
   species: Prey[];
@@ -56,6 +58,7 @@ export interface Beast {
   speed: number;
 }
 export interface Wolf {
+  air?: Flight;
   tick: number;
   meters: number;
   x: number;
@@ -94,6 +97,7 @@ export interface Command {
 export type Intent = Pick<Command, 'travel' | 'learn'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
+  ...(s.air ? { air: { ...s.air, used: s.air.used.slice() } } : {}),
   talents: s.talents.slice(),
   found: s.found.slice(),
   kills: s.kills.slice(),
@@ -112,6 +116,12 @@ export const progress = (s: Wolf): Record<string, number> => ({
   deer: s.kills[1],
   goat: s.kills[2],
   stock: s.stock,
+  marmot: s.kills[1],
+  bird: s.kills[2],
+  west: Number(s.found.includes(1)),
+  east: Number(s.found.includes(2)),
+  soar: s.air?.used.length ?? 0,
+  thermals: s.air?.used.length ?? 0,
   birch: Number(s.found.includes(1)),
   bay: Number(s.found.includes(2)),
 });
@@ -130,7 +140,8 @@ function sites(w: Habitat, s: Wolf) {
   for (let i = 0; i < places.length; i++) {
     const d = places[i];
     if (Math.abs(d.x - s.x) > w.rules.explore) continue;
-    const distance = Math.hypot(d.x - s.x, d.z - s.z);
+    let distance = Math.hypot(d.x - s.x, d.z - s.z);
+    if (s.air) distance = Math.hypot(distance, s.y - w.ground(d.x, d.z));
     if (distance <= w.rules.explore && !s.found.includes(i)) {
       s.found.push(i);
       s.xp += h.discovery;
@@ -164,7 +175,7 @@ function capture(w: Habitat, s: Wolf, a: Beast, kind: number, surprise: boolean)
 function pack(w: Habitat, s: Wolf) {
   const { hunt: h, species, spawns, limit } = w.data;
   const t = s.tick;
-  const scent = (s.stealth ? h.stalk : s.sprint ? h.dash : 1) * factor(w, s, 1);
+  const scent = (s.air ? 1 : s.stealth ? h.stalk : s.sprint ? h.dash : 1) * factor(w, s, 1);
   const wx = Math.sin(wind(w, t)),
     wz = -Math.cos(wind(w, t));
   for (let i = 0; i < s.beasts.length; i++) {
@@ -175,13 +186,14 @@ function pack(w: Habitat, s: Wolf) {
     }
     const dx = a.x - s.x,
       dz = a.z - s.z;
-    const dist = Math.hypot(dx, dz);
+    let dist = Math.hypot(dx, dz);
     if (dist > h.view) {
       if (a.flight && t > a.flight) resetBeast(w, a, i);
       continue;
     }
     const [k, hx, hz] = spawns[i],
       prey = species[k];
+    if (s.air) dist = Math.hypot(dist, s.y - w.ground(a.x, a.z) - prey.center);
     if (
       s.leap &&
       !s.hit &&
@@ -243,6 +255,22 @@ function pack(w: Habitat, s: Wolf) {
 export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
   const { rules: r, hunt: h, limit } = w.data;
   s.tick++;
+  if (s.air && w.data.air) {
+    const known = s.air.used.length;
+    const dive = fly(w, s, ax, az, flags, (i) => factor(w, s, i));
+    if (known !== s.air.used.length) story(w, s);
+    pack(w, s);
+    if (s.air.flying) sites(w, s);
+    if (dive) {
+      s.leap = s.hit ? 0 : Math.max(0, s.leap - 1);
+      if (!s.leap) {
+        s.air.rise = w.data.air.brake;
+        s.air.target = -1;
+        s.air.vy = w.data.air.pullup;
+      }
+    }
+    return;
+  }
   const moving = ax !== 0 || az !== 0,
     swim = s.y <= -r.depth + 0.001;
   if (!s.leap) {
