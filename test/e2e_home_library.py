@@ -19,7 +19,7 @@ def main():
         expect(query).to_be_visible()
         expect(by("game-card-revolution")).to_be_visible()
         total = cards.count()
-        assert total >= 28
+        assert total >= 30
 
         def tap(key):
             by(key).tap()
@@ -84,8 +84,9 @@ def main():
         expect(by("game-card-starfall")).to_be_visible()
         tap("home-reset")
         tap("home-category-single")
-        expect(cards).to_have_count(2)
-        expect(by("game-card-revolution")).to_be_visible()
+        expect(cards).to_have_count(3)
+        for solo in ("lighthouse", "revolution", "cape"):
+            expect(by("game-card-" + solo)).to_be_visible()
         tap("home-players")
         tap("home-party-2")
         expect(cards).to_have_count(0)
@@ -134,8 +135,9 @@ def main():
                   });
                 })"""), width
         page.set_viewport_size(dict(width=390, height=844))
-        by("create-search").fill("数衍")
-        expect(page.get_by_text("没有匹配的可选游戏", exact=True)).to_be_visible()
+        for solo in ("数衍", "岬湾航线"):
+            by("create-search").fill(solo)
+            expect(page.get_by_text("没有匹配的可选游戏", exact=True)).to_be_visible()
         by("create-search").fill("黄金矿工")
         tap("create-game-gold_miner")
         expect(by("create-game-picker")).to_contain_text("矿脉竞速")

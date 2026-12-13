@@ -47,6 +47,7 @@ import { getSocialSummary } from './contacts';
 import useForegroundPolling from './useForegroundPolling';
 import AdminScreen from './screens/AdminScreen';
 import HistoryScreen from './screens/HistoryScreen';
+import CapeScreenWrapper from './screens/CapeScreen';
 import RevolutionScreen from './screens/RevolutionScreen';
 import LighthouseScreen from './screens/LighthouseScreen';
 import CompetitionScreen from './screens/CompetitionScreen';
@@ -60,6 +61,7 @@ import { abyssColors, colors, fishColors } from './theme';
 export type RootStackParamList = {
   Auth: undefined;
   MainTabs: undefined;
+  Cape: undefined;
   Revolution: undefined;
   Lighthouse: undefined;
   Room: { code: string };
@@ -599,6 +601,12 @@ export default function AppNavigation() {
       ) : (
         <>
           <Stack.Screen name="MainTabs" component={MainTabs} />
+          <Stack.Screen
+            name="Cape"
+            component={CapeScreenWrapper}
+            options={{ headerShown: false, title: '岬湾航线', orientation: 'landscape',
+              navigationBarHidden: true, gestureEnabled: false }}
+          />
           <Stack.Screen name="Revolution" component={RevolutionScreen}
             options={{ headerShown: false, title: '数衍', orientation: 'default' }} />
           <Stack.Screen name="Lighthouse" component={LighthouseScreen}

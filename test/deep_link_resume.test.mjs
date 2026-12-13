@@ -40,3 +40,16 @@ test('chat startup links preserve numeric user IDs and never match unrelated roo
   for (const invalid of ['/chat/0', '/chat/-2', '/chat/NaN', '/chat/1.5', '/chat/9007199254740992'])
     assert.equal(await load(invalid).takePendingRoute(), null, invalid);
 });
+
+test('Cape restores a solo voyage link exactly once, including after login', async () => {
+  for (const path of ['/cape', 'gamehub://cape', 'exp://host/--/cape']) {
+    const entry = {};
+    runInNewContext(code, { exports: entry, URL, require: name => name === 'react-native'
+      ? { Platform: { OS: 'android' } } : { getInitialURL: async () => path } });
+    const target = await entry.takePendingRoute();
+    assert.equal(target.screen, 'Cape');
+    assert.equal(entry.destinationAlreadyOpen(target, { name: 'Cape' }), true);
+    assert.equal(entry.destinationAlreadyOpen(target, { name: 'Room' }), false);
+    assert.equal(await entry.takePendingRoute(), null);
+  }
+});

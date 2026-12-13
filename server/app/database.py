@@ -140,6 +140,13 @@ def _create_tables(conn: sqlite3.Connection):
     social_schema.create_schema(conn)
     talent_schema.create_schema(conn)
     isle_logbook.init_schema(conn)
+    conn.execute("""CREATE TABLE IF NOT EXISTS cape_voyages (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        voyage_json TEXT NOT NULL,
+        records_json TEXT NOT NULL,
+        receipt TEXT NOT NULL
+    )""")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS revolution_saves (
             user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

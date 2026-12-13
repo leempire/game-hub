@@ -13,7 +13,7 @@ import { shellPlayers } from '../gamePlayers';
 import { colors, spacing, radius, spiderTable } from '../theme';
 import SpiderBoard, { Spade } from '../SpiderBoard';
 import { SpiderState, spiderProgressLabel } from '../spider';
-import { requestSpiderFullscreen } from '../spiderFullscreen';
+import { requestLandscapeFullscreen } from '../spiderFullscreen';
 
 const PICK_MESSAGE = '点选明牌后，再点目标列';
 
@@ -213,7 +213,7 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
         accessibilityLabel={fullscreen ? '退出横屏全屏' : '横屏全屏'}
         onPress={() => {
           if (fullscreen) exitFullscreen();
-          else { setFullscreen(true); stopFullscreen.current = requestSpiderFullscreen(exitFullscreen); }
+          else { setFullscreen(true); stopFullscreen.current = requestLandscapeFullscreen(exitFullscreen); }
         }}>
         <Ionicons name={fullscreen ? 'contract-outline' : 'expand-outline'} size={20} color={colors.text} />
         <Text style={styles.buttonText}>{fullscreen ? '退出全屏' : '全屏'}</Text>
