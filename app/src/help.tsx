@@ -42,7 +42,17 @@ export const FRUIT_BELL_HELP = {
   },
 } satisfies Record<'classic' | 'simple', HelpEntry>;
 
-export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution', HelpEntry> = {
+export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape', HelpEntry> = {
+  cape: {
+    title: '岬湾航线驾驶指南',
+    sections: [
+      { heading: '出港', body: '右侧推杆上推前进，下拉倒车，松手保持油门。左手横拖船舵，松手回正。速度越快，转弯需要的水面越大。低速时按住左右侧推靠近栈桥。' },
+      { heading: '进港', body: '按航向提示驶过浮标。到黄圈内收油，按住停船，等倒计时走完。靠泊辅助默认开启，接近目标时会替你收油减速。进入空挡后仍会滑行，水流也会推着船漂移。' },
+      { heading: '看海图', body: '点击左侧小地图查看航线。黄色为当前目标，绿色为已通过。拖动画面观察四周，点相机切换船尾、驾驶舱与俯视。可在暂停菜单复位镜头。' },
+      { heading: '航次与存档', body: '正式航次自动存到账号，可中途离开后续航。碰撞、回到上个航标和超出建议用时会扣分。雾海搜救有时限。自由巡航可任选天气，不影响已保存的航次。' },
+      { heading: '网页键盘', body: 'W / S 调油门，A / D 转舵，方向键也可。Q / E 侧推，X 空挡，按住空格停船。C 换视角，R 复位，M 看海图，P 暂停。' },
+    ],
+  },
   revolution: {
     title: '数衍入门',
     sections: [

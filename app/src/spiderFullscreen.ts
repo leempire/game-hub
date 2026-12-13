@@ -2,12 +2,16 @@ import { Platform } from 'react-native';
 
 let session = 0;
 
-/** 浏览器限制全屏或方向锁时，牌桌仍可使用组件里的横屏布局。 */
-export function requestSpiderFullscreen(onExit: () => void): () => void {
-  if (Platform.OS !== 'web' || !document.documentElement.requestFullscreen) return () => {};
+/** 浏览器限制全屏或方向锁时仍可使用组件里的横屏布局。 */
+export function requestLandscapeFullscreen(onExit: () => void, onResult?: (entered: boolean) => void): () => void {
+  let stopped = false;
+  const unavailable = () => { if (!stopped) onResult?.(false); };
+  if (Platform.OS !== 'web' || !document.documentElement.requestFullscreen) {
+    void Promise.resolve().then(unavailable);
+    return () => { stopped = true; };
+  }
   const id = ++session;
   const element = document.documentElement;
-  let stopped = false;
   let entered = false;
   let locked = false;
   const release = () => {
@@ -23,6 +27,7 @@ export function requestSpiderFullscreen(onExit: () => void): () => void {
     void element.requestFullscreen().then(async () => {
       entered = true;
       if (stopped) { release(); return; }
+      onResult?.(true);
       try {
         if (window.screen.orientation?.lock) {
           await window.screen.orientation.lock('landscape');
@@ -30,8 +35,8 @@ export function requestSpiderFullscreen(onExit: () => void): () => void {
           if (stopped) release();
         }
       } catch { /* 不支持方向锁时保留横屏布局。 */ }
-    }).catch(() => {}); // 拒绝系统全屏时仍然铺满可用页面。
-  } catch { /* 部分浏览器同步拒绝全屏请求。 */ }
+    }).catch(unavailable);
+  } catch { void Promise.resolve().then(unavailable); }
   return () => {
     stopped = true;
     document.removeEventListener('fullscreenchange', changed);

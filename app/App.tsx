@@ -49,6 +49,7 @@ const LINKING = {
       Fish: 'fish/:code',
       History: 'history',
       Competition: 'competition',
+      Cape: 'cape',
       Revolution: 'revolution',
       Lighthouse: 'lighthouse',
       SharedReplay: 'replay/:token',

@@ -49,6 +49,9 @@ def run_case(name, api, database):
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    # 旧用例曾写死主工作区的 Metro，发布前也要能指向独立构建。
+    if os.getenv('GAMEHUB_WEB_URL') and hasattr(module, 'BASE'):
+        module.BASE = os.environ['GAMEHUB_WEB_URL'].rstrip('/')
     for key in ('API', 'WS', 'WS_BASE'):
         if hasattr(module, key):
             setattr(module, key, api if key == 'API' else api.replace('http://', 'ws://'))

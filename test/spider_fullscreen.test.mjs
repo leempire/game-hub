@@ -24,7 +24,7 @@ function setup(os = 'web') {
   const exports = {};
   runInNewContext(code, { exports, require: () => ({ Platform: { OS: os } }),
     document: os === 'web' ? document : undefined, window: os === 'web' ? { screen: { orientation } } : undefined });
-  return { enter: exports.requestSpiderFullscreen, document, element, orientation, calls, listeners };
+  return { enter: exports.requestLandscapeFullscreen, document, element, orientation, calls, listeners };
 }
 
 test('native path never reads DOM', () => {
@@ -116,4 +116,20 @@ test('an old request cannot close a newly opened fullscreen session', async () =
   assert.ok(!env.calls.includes('exit'));
   stopNew();
   assert.deepEqual(env.calls, ['enter', 'landscape', 'unlock', 'exit']);
+});
+
+test('voyage fullscreen indicator follows the browser and ignores late replies', async () => {
+  for (const policy of ['unsupported', 'denied', 'throws', 'accepted', 'cancelled']) {
+    const env = setup();
+    if (policy === 'unsupported') delete env.element.requestFullscreen;
+    if (policy === 'denied') env.element.requestFullscreen = () => Promise.reject(new Error('denied'));
+    if (policy === 'throws') env.element.requestFullscreen = () => { throw Error('denied'); };
+    const results = [];
+    const stop = env.enter(() => {}, entered => results.push(entered));
+    if (policy === 'cancelled') stop();
+    await tick();
+    assert.deepEqual(results, policy === 'cancelled' ? [] : [policy === 'accepted']);
+    stop();
+    assert.equal(env.listeners.size, 0);
+  }
 });
