@@ -55,7 +55,10 @@ def save_room(room: dict):
         gs = room["game_state"]
         players = {uid: dict(p, dx=0, dz=0, expires=0, speed=0, online=False)
                    for uid, p in gs["players"].items()}
-        # 新连接收到完整田地，不携带旧连接的增量窗口或摇杆。
+        for p in players.values():
+            if "pilot" in p:
+                p["pilot"] = None
+        # 新连接收到完整田地，不携带旧连接的增量窗口、导航指令或摇杆。
         room = dict(room, game_state=dict(gs, players=players, recent={}))
     data = dumps_state(room)
     conn = database.get_conn()

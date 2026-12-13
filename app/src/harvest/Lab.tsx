@@ -28,7 +28,10 @@ export function Lab({ game, state, width }: Layout) {
       cost = Infinity;
     v.data.fields.forEach((f, i) => {
       if (f.crop !== crop) return;
-      const score = meters(v.center(i), me) + 220 * (1 - v.uncut(i, m.frame));
+      const score =
+        meters(v.center(i), me) +
+        220 * (1 - v.uncut(i, m.frame)) +
+        180 * m.players.filter((p) => p.id !== me.id && p.online && p.pilot?.field === i).length;
       if (score < cost) {
         cost = score;
         best = i;
@@ -158,6 +161,7 @@ export function Lab({ game, state, width }: Layout) {
         一格麦子算一份，指定作物算 {r.priority} 份。交货后全队丰收 {r.duration} 秒，收成与助手收入提升{' '}
         {r.festival}%。前四座磨坊复工及完成第 {r.awards.join('、')}{' '}
         单，每人各得一张图纸。研究只消耗自己的图纸与谷币，本季不能重选。
+        {m.yields && '村庄还会送回改良种子。地图上选择田地可查看已提高的每格产量。'}
       </Text>
       <Key id="lab-garage" label="设备改良" icon="construct-outline" press={() => game.open('garage')} />
     </>

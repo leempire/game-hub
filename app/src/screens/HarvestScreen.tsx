@@ -94,9 +94,18 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
               {p.name}
               {p.departed ? '（离开）' : ''}
             </Text>
-            <Text style={{ color: colors.textSecondary }}>
-              收获 {p.stock} 份 · {p.area} 格 · 珍稀 {p.rare} 格
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ color: colors.textSecondary, fontVariant: ['tabular-nums'] }}
+            >
+              收获 {amount(p.stock)} 份 · {amount(p.area)} 格 · 珍稀 {amount(p.rare)} 格
             </Text>
+            {!!p.guided && (
+              <Text numberOfLines={1} style={{ color: colors.textSecondary }}>
+                其中自动收割 {amount(p.guided)} 格
+              </Text>
+            )}
           </View>
         ))}
       </GameResult>

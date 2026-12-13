@@ -152,6 +152,41 @@ def main():
             expect(el(b, "panel-lab")).to_be_visible()
             el(b, "close").tap()
             el(a, "close").click()
+            assert contract["pilot_ready"] and contract["yields"][0] == 2
+            el(a, "map").click()
+            el(a, "field-0").click()
+            expect(el(a, "stage")).to_contain_text("1/4")
+            el(a, "work").click()
+            expect(el(a, "guide-status")).to_contain_text("自动")
+            expect(el(a, "auto")).to_contain_text("接管")
+            work = game(guest, lambda m: m["players"][0]["guided"] > 4)
+            assert work["players"][0]["pilot"]["field"] == 0
+            el(b, "map").tap()
+            el(b, "field-0").tap()
+            expect(el(b, "field-ready")).to_contain_text("派车 1 台")
+            expect(el(b,"map-frame")).to_be_in_viewport(ratio=.99)
+            image(b, "pilot")
+            el(b, "field-5").tap()
+            el(b, "work").tap()
+            expect(el(b, "guide-status")).to_contain_text("石桥东")
+            observed = game(host, lambda m: m["players"][1]["pilot"] is not None)
+            assert observed["players"][1]["pilot"]["field"] == 5
+            el(a, "map").click()
+            expect(el(a, "tune")).to_be_enabled(timeout=50000)
+            baseline = {k: el(a, k).bounding_box() for k in ("auto-area", "stage", "tune", "work")}
+            el(a, "tune").click()
+            expect(el(a, "stage")).to_contain_text("2/4")
+            assert baseline == {k: el(a, k).bounding_box() for k in baseline}
+            assert game(guest, lambda m: m["players"][0]["navigator"] == 1)["players"][1]["navigator"] == 0
+            el(a, "close").click()
+            el(b, "auto").tap()
+            expect(el(b, "auto")).to_contain_text("巡航")
+            offset = len(host.frames)
+            a.keyboard.down("d")
+            game(host, lambda m: not any(p["pilot"] for p in m["players"]), offset=offset)
+            a.keyboard.up("d")
+            expect(el(a, "guide-status")).to_be_hidden()
+            print("地图派车、合作分田、导航仪升级与手动接管通过", flush=True)
             el(a, "map").click()
             el(a, "field-8").click()
             expect(el(a, "selected")).to_contain_text("白风岭")
@@ -176,6 +211,13 @@ def main():
             el(b, "resume").tap()
             verify(b)
             image(b, "portrait")
+            el(b, "map").tap()
+            for key in ("stage", "auto-area", "field-ready", "next-gear"):
+                assert el(b, key).evaluate(
+                    "e=>e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1"
+                ), key
+            image(b, "portrait-map")
+            el(b, "close").tap()
             el(b, "lab").tap()
             expect(el(b, "panel-lab")).to_be_visible(timeout=2400)
             image(b, "portrait-lab")
@@ -184,6 +226,14 @@ def main():
             el(b, "resume").tap()
             verify(b)
             image(b, "compact")
+            el(b, "map").tap()
+            for key in ("stage", "auto-area", "field-ready", "next-gear"):
+                assert el(b, key).evaluate(
+                    "e=>e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1"
+                ), key
+            expect(el(b,"map-frame")).to_be_in_viewport(ratio=.99)
+            image(b, "small-map")
+            el(b, "close").tap()
             el(b, "lab").tap()
             expect(el(b, "panel-lab")).to_be_visible(timeout=2400)
             image(b, "compact-lab")

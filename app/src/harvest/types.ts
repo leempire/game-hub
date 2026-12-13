@@ -27,7 +27,14 @@ export type Research = {
   festival: number;
 };
 export type Order = { batch: number; crop: number; goal: number; current: number; until: number };
+export type Pilot = {
+  unlock: string;
+  stages: { name: string; speed: number; price: number; note: string }[];
+  follow: number;
+  gust: number;
+};
 export type Farm = Region & {
+  pilot?: Pilot;
   research?: Research;
   fields: Field[];
   cell: number;
@@ -52,6 +59,8 @@ export type Totals = {
   departed: boolean;
   tech?: number[];
   fulfilled?: number;
+  navigator?: number;
+  guided?: number;
 };
 export type Driver = Totals & {
   x: number;
@@ -70,6 +79,7 @@ export type Driver = Totals & {
   output?: number;
   papers?: number;
   cooldown?: number;
+  pilot?: { field: number; follow: boolean; working: boolean } | null;
   overtime?: number;
   fertile?: number;
 };
@@ -77,6 +87,8 @@ export type Season = { deliveries?: number; mode: string; stock: number; mills: 
 export type Summary = Season & { game: 'harvest'; goal: number; seconds: number; players: Totals[] };
 export type Match = Season & {
   order?: Order;
+  pilot_ready?: boolean;
+  yields?: number[];
   frame: number;
   seed: number;
   bonus: number;
@@ -93,7 +105,16 @@ export type Truck = Position & { driver: Driver };
 export type FarmFrame = Frame & { trucks: Truck[]; uid: number; mills: number; millAngle: number[] };
 export type Options = { quality: Quality; sound: boolean; counter: boolean };
 export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | null;
-export type Action = 'sync' | 'buy' | 'home' | 'wind' | 'research';
+export type Action =
+  | 'sync'
+  | 'buy'
+  | 'home'
+  | 'wind'
+  | 'research'
+  | 'navigator'
+  | 'work'
+  | 'dispatch'
+  | 'brake';
 export type Request =
   | { type: 'harvest_drive'; seed: number; dx: number; dz: number; seq: number }
   | { type: 'harvest_action'; seed: number; op: Action; index?: number; level?: number };

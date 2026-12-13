@@ -8,6 +8,7 @@ import { meters } from '../ridge/world';
 import { Key, Label, Meter, s, type Glyph, type Layout } from './ui';
 import { amount, clock } from './farm';
 import { Lab } from './Lab';
+import { Pilot } from './Pilot';
 
 function Garage({ state, game, width }: Layout) {
   const { me, match } = state,
@@ -124,6 +125,12 @@ function Roster({ game, state }: Layout) {
           <Label small style={{ color: c.dim }}>
             收割 {amount(p.area)} 格　珍稀 {amount(p.rare)}　助手 {amount(p.assisted)} 份
           </Label>
+          {p.navigator != null && (
+            <Label small style={{ color: c.dim }}>
+              导航 {p.navigator + 1}　自动 {amount(p.guided ?? 0)} 格　
+              {p.pilot ? (p.pilot.follow ? '跟单' : '作业') + ' · ' + v.fields[p.pilot.field].name : '未派车'}
+            </Label>
+          )}
           {!!p.tech && v.research && (
             <Label small style={{ color: c.mint }}>
               交货 {amount(p.fulfilled ?? 0)}　
@@ -145,12 +152,27 @@ function Atlas({ state, game, width, height }: Layout) {
   );
   const px = side / (data.limit * 2);
   const xy = (x: number, z: number) => ({ left: (x + data.limit) * px, top: (z + data.limit) * px });
-  const [selected, pick] = useState(state.mark >= 0 ? state.mark : Math.max(0, state.field));
+  const [selected, pick] = useState(
+    me.pilot?.field ?? (state.mark >= 0 ? state.mark : Math.max(0, state.field)),
+  );
+  const assigned = match.players.filter(
+    (p) => p.online && !p.departed && p.id !== me.id && p.pilot?.field === selected,
+  ).length;
+  const auto = me.navigator != null && data.pilot;
   const f = data.fields[selected],
     crop = data.crops[f.crop];
   return (
-    <View style={{ flexDirection: width > 524 ? 'row' : 'column', alignItems: 'center', gap: 12 }}>
-      <View style={{ width: side, height: side, borderRadius: 12, overflow: 'hidden' }}>
+    <View
+      style={{
+        flexDirection: width > 524 ? 'row' : 'column',
+        alignItems: width > 524 ? 'flex-start' : 'center',
+        gap: 12,
+      }}
+    >
+      <View
+        testID="harvest-map-frame"
+        style={{ width: side, height: side, borderRadius: 12, overflow: 'hidden' }}
+      >
         <Terrain size={side} v={v} roads={false} />
         {data.fields.map((tile, i) => (
           <Pressable
@@ -175,6 +197,20 @@ function Atlas({ state, game, width, height }: Layout) {
             <Label small style={{ color: c.ink }}>
               {i + 1}
             </Label>
+            {match.players.some((p) => p.online && !p.departed && p.pilot?.field === i) && (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  bottom: 1,
+                  height: 4,
+                  left: 3,
+                  right: 3,
+                  borderRadius: 3,
+                  backgroundColor: c.ink,
+                }}
+              />
+            )}
           </Pressable>
         ))}
         {data.places.map((p, i) => (
@@ -227,12 +263,20 @@ function Atlas({ state, game, width, height }: Layout) {
           <Label small>{Math.round(meters(me, v.center(selected)))} m</Label>
         </View>
         <Label style={s.gold}>
-          {crop.name}　×{crop.value}　{crop.seconds} 秒再生
+          {crop.name}　×{match.yields?.[f.crop] ?? crop.value}　{crop.seconds} 秒再生
         </Label>
-        <Label small>
-          成熟 {Math.round(v.uncut(selected, match.frame) * 100)}%　珍稀金穗 ×{data.rare}
+        <Label small id="harvest-field-ready">
+          成熟 {Math.round(v.uncut(selected, match.frame) * 100)}%　
+          {auto ? '队友派车 ' + assigned + ' 台' : '珍稀金穗 ×' + data.rare}
         </Label>
-        <Key id="mark" label="向这里导航" main press={() => game.destination(selected)} icon="navigate" />
+        <Pilot state={state} game={game} index={selected} />
+        <Key
+          id="mark"
+          label={me.pilot ? '接管并导航' : '向这里导航'}
+          main={!match.pilot_ready}
+          press={() => game.destination(selected)}
+          icon="navigate"
+        />
         {state.mark >= 0 && <Key label="清除标记" id="unmark" press={() => game.destination(-1)} />}
         <ScrollView
           horizontal
@@ -245,7 +289,9 @@ function Atlas({ state, game, width, height }: Layout) {
           ))}
         </ScrollView>
         <Text style={s.note}>
-          箭头代表收获车。选中田地后，点击导航可将视角对准它，再点巡航出发。遇到树和磨坊时需手动绕行。
+          {auto
+            ? '箭头显示车的位置，地块底部横线表示已派车。自动收割会在选定的麦田往返，跟单会随订单换田。推摇杆或按方向键接管。'
+            : '箭头代表收获车。选中田地后，点击导航可将视角对准它，再点巡航出发。遇到树和磨坊时需手动绕行。'}
         </Text>
       </View>
     </View>
@@ -318,9 +364,19 @@ function Guidance({ game }: Layout) {
       </Text>
       <Label style={s.gold}>开过就能赚谷币</Label>
       <Text style={s.note}>
-        按 M 打开地图。{crops.map((k) => k.name + ' ×' + k.value).join('、')}。亮金色的稀有麦穗再乘 {rare}
+        按 M 打开地图。初始每格收益为{crops.map((k) => k.name + ' ×' + k.value).join('、')}
+        。亮金色的稀有麦穗再乘 {rare}
         。共享田地的同一格只能收一次，分头开往不同的田地效率更高。
       </Text>
+      {!!game.v.data.pilot && (
+        <>
+          <Label style={s.gold}>自动作业</Label>
+          <Text style={s.note}>
+            交付首单或修好第一座磨坊后，在地图点田地，再选自动收割。作业中能逛工坊、研究和地图。升级导航仪可按订单和队友分工换田、在田中发动顺风。方向键、摇杆、R
+            和暂停都能解除自动作业。
+          </Text>
+        </>
+      )}
       <Label style={s.gold}>顺风、工坊与磨坊</Label>
       <Text style={s.note}>
         空格启动顺风，基础效果是提速、加宽并让每格收成变为 {power.value} 倍，每 {power.cooldown} 秒可用一次。B
@@ -387,7 +443,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
               正在重连
             </Label>
           )}
-          {(p === 'garage' || p === 'lab') && state.connected && (
+          {(p === 'garage' || p === 'lab' || p === 'map') && state.connected && (
             <Label small style={[s.gold, { width: 94, textAlign: 'right' }]}>
               余额 {amount(state.me.coins)}
             </Label>

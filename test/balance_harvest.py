@@ -25,7 +25,7 @@ def plan(index):
     return points + points[::-1]
 
 
-def simulate(world, n, mode="standard", style="balanced", seed=123):
+def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=None):
     gs = g.create([dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)], seed, mode)
     online = set(gs["players"])
     paths = {
@@ -69,7 +69,25 @@ def simulate(world, n, mode="standard", style="balanced", seed=123):
                 if stalls[uid] > 11:
                     current[uid] += 1
                     stalls[uid] = 0
-                g.drive(gs, uid, int(100 * dx / length), int(100 * dz / length), frame)
+                if navigation and g.pilot.unlocked(gs):
+                    level = p["navigator"]
+                    if navigation != "basic" and level + 1 < len(g.pilot.PILOT["stages"]):
+                        cost = g.pilot.PILOT["stages"][level + 1]["price"]
+                        if (
+                            p["coins"] >= cost
+                            and cost <= min(g.price(p, j) or math.inf for j in range(5)) * 2
+                        ):
+                            g.tune(gs, uid, level)
+                    follow = navigation == "order" and p["navigator"] >= g.pilot.PILOT["follow"]
+                    if not p["pilot"] or follow != p["pilot"]["follow"]:
+                        field = (
+                            [0, 1, 5, 13, 4, 12][p["seat"]]
+                            if navigation != "north"
+                            else [8, 9, 7, 10, 13, 4][p["seat"]]
+                        )
+                        g.navigate(gs, uid, world, field, follow=follow)
+                else:
+                    g.drive(gs, uid, int(100 * dx / length), int(100 * dz / length), frame)
                 if style != "calm" and p["ready"] <= frame:
                     g.activate(gs, uid)
                 if frame % g.HZ == 0:
@@ -104,6 +122,14 @@ def simulate(world, n, mode="standard", style="balanced", seed=123):
     assert gs["stock"] == sum(p["stock"] for p in gs["players"].values())
     return dict(
         players=n,
+        strategy=navigation,
+        navigation=gs["players"][1]["navigator"],
+        coverage=round(
+            sum(p["guided"] for p in gs["players"].values())
+            * 100
+            / max(1, sum(p["area"] for p in gs["players"].values())),
+            1,
+        ),
         tech=gs["players"][1]["tech"],
         orders=gs["order"]["batch"],
         first_paper=first_paper,
@@ -123,8 +149,15 @@ def simulate(world, n, mode="standard", style="balanced", seed=123):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", nargs="+", type=int, default=[123])
+    parser.add_argument("--pilot", action="store_true", help="比较手动、定田和跟单等路线")
     args = parser.parse_args()
     w = Prairie((ROOT / "server/app/game/harvest_land.bin").read_bytes())
+    if args.pilot:
+        for seed in args.seeds:
+            for n in (1, 2, 4, 6):
+                for route in (None, "basic", "local", "north", "order"):
+                    print(json.dumps(simulate(w, n, seed=seed, navigation=route)), flush=True)
+        return
     for seed in args.seeds:
         for n in (1, 2, 4, 6):
             for mode in g.MODES:
