@@ -77,6 +77,36 @@ test('象棋回放逆向还原吃子、缺少旧记谱时仍可逐手查看', ()
   assert.equal(snapshotAtStep(legacy, 0), legacy);
 });
 
+test('终极井字棋回放还原指定盘、同手封盘和自由选盘，并保留权威终局', () => {
+  const boards = blank(9);
+  boards[0] = [1, 1, 1, 0, 0, 0, 0, 0, 0];
+  boards[1][0] = 2; boards[2][0] = 2; boards[8][0] = 2;
+  const snapshot = { game: 'uttt', boards, local_results: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+    winner: 'black', reason: 'resign', active_board: null, moves: [
+      { board: 0, cell: 1, color: 'black' }, { board: 1, cell: 0, color: 'white' },
+      { board: 0, cell: 2, color: 'black' }, { board: 2, cell: 0, color: 'white' },
+      { board: 0, cell: 0, color: 'black' }, { board: 8, cell: 0, color: 'white' },
+    ] };
+  assert.equal(replayStepCount(snapshot), 6);
+  assert.deepEqual(snapshotAtStep(snapshot, 0).boards, blank(9));
+  assert.equal(snapshotAtStep(snapshot, 1).active_board, 1);
+  const beforeClosure = snapshotAtStep(snapshot, 4);
+  assert.equal(beforeClosure.active_board, 0);
+  assert.equal(beforeClosure.local_results[0], 0);
+  const afterClosure = snapshotAtStep(snapshot, 5);
+  assert.equal(afterClosure.active_board, null);
+  assert.equal(afterClosure.local_results[0], 1);
+  assert.equal(afterClosure.last_move, snapshot.moves[4]);
+  assert.equal(afterClosure.winner, null);
+  assert.equal(afterClosure.reason, null);
+  assert.equal(snapshotAtStep(snapshot, 6), snapshot);
+  for (const moves of [undefined, snapshot.moves.slice(-1)]) {
+    const legacy = { ...snapshot, moves };
+    assert.equal(replayStepCount(legacy), 0);
+    assert.equal(snapshotAtStep(legacy, 0), legacy);
+  }
+});
+
 test('PopOut回放逐手移底重排，且动态翻转棋从对应中央四子起步', () => {
   const snap = { game: 'connect4', rows: 6, cols: 7, moves: [
     { x: 0, y: 5, color: 'black' }, { x: 0, y: 4, color: 'white' }, { x: 0, y: 5, color: 'black', action: 'pop' },

@@ -442,7 +442,7 @@ export interface UtttSnapshot {
   boards: number[][];
   local_results: number[];
   active_board: number | null;
-  moves: { board: number; cell: number; color: string }[];
+  moves?: import('./uttt').UtttMove[];
   winner: string | null;
   reason: string | null;
 }

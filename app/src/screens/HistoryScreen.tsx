@@ -46,6 +46,7 @@ import { notify, formatDate } from '../utils';
 import { gameTitle } from '../games';
 import SpiderBoard from '../SpiderBoard';
 import UtttBoard from '../UtttBoard';
+import { UTTT_BOARD_NAMES } from '../uttt';
 import XiangqiReplayMoves from '../XiangqiReplayMoves';
 
 const PAGE_SIZE = 20;
@@ -401,9 +402,16 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     </View>;
   }
   if (view.game === 'uttt') {
+    const destination: number | null = view.active_board;
+    const prompt = destination != null ? `下一手在${UTTT_BOARD_NAMES[destination]}小盘`
+      : step === 0 ? '开局可在任意小盘落子' : '下一手可任选未结束小盘';
     return <View testID="uttt-history" style={{ alignItems: 'center' }}>
+      {controls}
+      {totalSteps > 0 && !atEnd && <Text testID="uttt-replay-destination" aria-live="polite"
+        style={styles.replayDestination}>{prompt}</Text>}
       <UtttBoard boards={view.boards} local_results={view.local_results}
-        lastMove={view.moves?.[view.moves.length - 1]} size={Math.min(300, width - 80)} />
+        activeBoard={totalSteps > 0 && !atEnd ? destination : null}
+        lastMove={view.moves?.at(-1)} size={Math.min(300, width - 80)} />
     </View>;
   }
   if (view.game === 'connect4') {
@@ -1476,6 +1484,7 @@ const styles = StyleSheet.create({
   resultName: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: 2 },
   resultValue: { fontSize: fontSize.lg, fontWeight: '700' },
   boardScroll: { marginTop: spacing.sm },
+  replayDestination: { marginBottom: spacing.sm, color: colors.textSecondary, fontSize: fontSize.sm },
   gomokuWrap: { position: 'relative', backgroundColor: colors.boardBg, borderRadius: radius.sm, overflow: 'hidden' },
   boardBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.boardBg },
   cell: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },

@@ -8,9 +8,9 @@
  * 象棋在终局盘面上按记录逆序还原起点、落点和被吃的棋子。
  */
 
-import type { XiangqiSnapshot } from './api';
+import type { UtttSnapshot, XiangqiSnapshot } from './api';
 
-export const REPLAYABLE_GAMES = new Set(['gomoku', 'reversi', 'dots', 'connect4', 'xiangqi']);
+export const REPLAYABLE_GAMES = new Set(['gomoku', 'reversi', 'dots', 'connect4', 'xiangqi', 'uttt']);
 
 function xiangqiMoves(snap: XiangqiSnapshot) {
   const isSquare = (square: number[]) => Array.isArray(square) && square.length === 2 &&
@@ -20,9 +20,28 @@ function xiangqiMoves(snap: XiangqiSnapshot) {
     isSquare(move.from) && isSquare(move.to)) ? moves : [];
 }
 
+function utttMoves(snap: UtttSnapshot) {
+  const { boards, local_results: results, moves } = snap;
+  // 旧记录可以只有最终盘面。着法不齐时保留该盘面，避免显示虚假的开局。
+  if (!Array.isArray(moves) || moves.length === 0 || boards?.length !== 9 || results?.length !== 9 ||
+    boards.flat().filter(Boolean).length !== moves.length) return [];
+  const occupied = new Set<number>();
+  for (const move of moves) {
+    if (!move) return [];
+    const { board, cell, color } = move;
+    const stone = color === 'black' ? 1 : color === 'white' ? 2 : 0;
+    if (!stone || boards[board]?.[cell] !== stone) return [];
+    const index = board * 9 + cell;
+    if (occupied.has(index)) return [];
+    occupied.add(index);
+  }
+  return moves;
+}
+
 export function replayStepCount(snap: any): number {
   if (!snap || !REPLAYABLE_GAMES.has(snap.game)) return 0;
   if (snap.game === 'xiangqi') return xiangqiMoves(snap).length;
+  if (snap.game === 'uttt') return utttMoves(snap).length;
   return Array.isArray(snap.moves) ? snap.moves.length : 0;
 }
 
@@ -51,6 +70,22 @@ export function snapshotAtStep(snap: any, step: number): any {
       board[tr][tc] = captured ?? null;
     }
     return finish({ ...snap, board, moves: history.slice(0, n) });
+  }
+
+  if (snap?.game === 'uttt') {
+    const history = utttMoves(snap);
+    if (atEnd || !history.length) return snap;
+    const boards = emptyBoard(9, 9);
+    const lastPlyByBoard = Array<number>(9).fill(0);
+    history.forEach(({ board, cell, color }, index) => {
+      lastPlyByBoard[board] = index + 1;
+      if (index < n) boards[board][cell] = color === 'black' ? 1 : 2;
+    });
+    // 封盘后不能再落子。有终局归属的小盘，最后一手就是封盘手。
+    const local_results = lastPlyByBoard.map((ply, board) => ply > 0 && ply <= n ? snap.local_results[board] : 0);
+    const lastMove = history[n - 1];
+    const active_board = lastMove && local_results[lastMove.cell] === 0 ? lastMove.cell : null;
+    return finish({ ...snap, boards, local_results, active_board, moves: history.slice(0, n), last_move: lastMove ?? null });
   }
 
   if (snap?.game === 'gomoku') {
