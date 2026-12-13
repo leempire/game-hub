@@ -1,3 +1,4 @@
+import { harvestFlow } from '../harvest/flow';
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -82,7 +83,7 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
       <GameResult
         visible={m.finished}
         title="收获季结束"
-        result={won ? '五座磨坊全部复工' : '农场停工'}
+        result={won ? (m.years ? '三年丰收 · 全部联营' : '五座磨坊全部复工') : '农场停工'}
         reason={'合计 ' + amount(m.stock) + ' 份 · 用时 ' + clock(m.frame / game.v.rules.rate)}
         onBackToRoom={() => back()}
         onViewHistory={() => back(true)}
@@ -101,6 +102,11 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
             >
               收获 {amount(p.stock)} 份 · {amount(p.area)} 格 · 珍稀 {amount(p.rare)} 格
             </Text>
+            {!!p.seals && (
+              <Text numberOfLines={1} style={{ color: colors.textSecondary }}>
+                田野 {p.seals[0]}　加工 {p.seals[1]}　集市 {p.seals[2]}
+              </Text>
+            )}
             {!!p.guided && (
               <Text numberOfLines={1} style={{ color: colors.textSecondary }}>
                 其中自动收割 {amount(p.guided)} 格
@@ -187,6 +193,9 @@ export default function HarvestScreen({ code }: { code: string }) {
       active: Drive | undefined,
       link: RoomSocket | undefined;
     const scope = new AbortController();
+    const flow = harvestFlow(
+      (seed, frame) => !!link && !stopped && !done && link.send({ type: 'harvest_ack', seed, frame }),
+    );
     let last = Date.now();
     const timer = setInterval(() => {
       if (done || stopped || leaving.current) return;
@@ -265,8 +274,10 @@ export default function HarvestScreen({ code }: { code: string }) {
             setError('');
             setGame(active);
           } else active.sync(view, msg.action as Action | undefined);
+          if (!done) flow.accept(view.seed, view.frame);
         });
         ws.connect(undefined, (reason) => {
+          flow.reset();
           if (done || stopped || leaving.current) return;
           if ([4001, 4003, 4004].includes(reason)) close();
           else active?.offline();
@@ -278,6 +289,7 @@ export default function HarvestScreen({ code }: { code: string }) {
     return () => {
       stopped = true;
       scope.abort();
+      flow.reset();
       clearInterval(timer);
       socket.current = null;
       active?.dispose();

@@ -39,7 +39,8 @@ function Top(props: Layout) {
     small = height < 316 || slim;
   const i = Math.min(v.places.length - 1, m.mills);
   const target = m.targets[i],
-    prev = i ? m.targets[i - 1] : 0;
+    prev = i ? m.targets[i - 1] : (m.years?.base ?? 0);
+  const waiting = m.years && m.years.remaining > 0 && m.stock >= m.targets[m.targets.length - 1];
   return (
     <>
       <BattlePad
@@ -87,7 +88,7 @@ function Top(props: Layout) {
       >
         <View style={[s.row, { justifyContent: 'space-between' }]}>
           <Label small>
-            {v.places[i].name}　{m.mills}/{v.places.length}
+            {m.years ? '第' + (m.years.index + 1) + '年' : v.places[i].name}　{m.mills}/{v.places.length}
           </Label>
           <Label small style={s.gold}>
             ×{m.bonus}
@@ -95,7 +96,9 @@ function Top(props: Layout) {
         </View>
         <Meter p={(m.stock - prev) / Math.max(1, target - prev)} />
         <Label id="harvest-total" small>
-          全队　{amount(m.stock)} / {amount(target, true)}
+          {waiting
+            ? '产量已达标 · 再交 ' + m.years!.remaining + ' 单'
+            : (m.years ? '' : '全队　') + amount(m.stock) + ' / ' + amount(target, true)}
         </Label>
       </BattlePad>
       <View style={[s.row, { position: 'absolute', right: 8, top: 8, gap: slim ? 4 : 6 }]}>
@@ -225,7 +228,8 @@ export function Controls(props: Layout) {
   const info = notice || (!me.area ? '摇杆移动 · 右手转向' : '');
   const top = site ? (small ? 171 : 117) : small ? 126 : 69;
   const order = state.match.order,
-    papers = me.papers ?? 0;
+    papers = me.papers ?? 0,
+    stamps = me.available ?? 0;
   const lab = !!v.data.research && !!order;
   const festival = order ? Math.max(0, Math.ceil((order.until - state.match.frame) / v.rules.rate)) : 0;
   const widthLab = small ? Math.min(164, width - 200) : compact ? 143 : 174;
@@ -250,13 +254,13 @@ export function Controls(props: Layout) {
               width: widthLab,
               height: small ? 52 : 46,
               paddingHorizontal: 7,
-              borderColor: papers ? c.gold : c.border,
+              borderColor: papers || stamps ? c.gold : c.border,
             },
           ]}
         >
           <View style={[s.row, { width: '100%', justifyContent: 'space-between', gap: 2 }]}>
-            <Label small style={papers ? s.gold : undefined} id="harvest-lab-count">
-              研究 {papers}
+            <Label small style={papers || stamps ? s.gold : undefined} id="harvest-lab-count">
+              {stamps ? '印记 ' + stamps : '研究 ' + papers}
             </Label>
             <Label small style={{ color: festival ? c.mint : c.paper }} id="harvest-contract">
               {festival ? '丰收 ' + festival + 's' : v.data.crops[order.crop].name}

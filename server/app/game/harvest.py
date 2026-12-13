@@ -4,13 +4,13 @@ import math
 import random
 
 from .landscape import clamp
-from . import harvest_pilot as pilot
+from . import harvest_pilot as pilot, harvest_years as years
 from .harvest_world import CELL, CROPS, FIELDS, FIELD_BOUNDS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
 
 HZ = RULES["rate"]
 STEP = 1 / HZ
 MAX_PLAYERS = 6
-MODES = {"short": 0.17, "standard": 1, "long": 3.5}
+MODES = {"short": 0.17, "standard": 1, "long": 3.5, years.MODE: 1}
 MILESTONES = [460, 15000, 190000, 1430000, 6200000]
 MULTIPLIERS = [1, 2, 3, 4, 6, 8]
 TRAITS = [
@@ -108,7 +108,8 @@ def _order_goal(batch, n):
 
 def _papers(gs):
     done = gs["order"]["batch"]
-    return min(4, gs["mills"]) + sum(done >= n for n in RESEARCH["awards"])
+    mills = 4 if gs.get("years", {}).get("index") else min(4, gs["mills"])
+    return mills + sum(done >= n for n in RESEARCH["awards"])
 
 
 def _delivery(gs, frame):
@@ -144,11 +145,15 @@ def research(gs, uid, i, level):
     p["tech"][i] += 1
 
 
+def invest(gs, uid, index, level):
+    years.invest(gs, _active(gs, uid), index, level)
+
+
 def _cooldown(p):
     return POWER["cooldown"] - (4 if p.get("tech", NONE)[0] else 0)
 
 
-def _helper(p, frame):
+def _helper(p, frame, orders=0):
     units = value(p, 3)
     mechanical = p.get("tech", NONE)[2]
     if mechanical:
@@ -157,11 +162,12 @@ def _helper(p, frame):
         units *= 2
     if mechanical >= 4 and p["overtime"] > frame:
         units *= 2
-    return units
+    return years.process(p, units, orders) if "seals" in p else units
 
 
 def catalog():
     return dict(
+        years=years.CATALOG,
         pilot=pilot.PILOT,
         research=RESEARCH,
         upgrades=TRAITS,
@@ -213,7 +219,7 @@ def create(players, seed, mode="standard"):
     # 多人目标随实际开局人数温和递增。掉线不改变达标线，正式离场按剩余人数折算。
     targets = goals(n, mode)
     picks = set(random.Random(seed).sample(range(SIZE), SIZE // 39))
-    return dict(
+    gs = dict(
         players=roster,
         frame=0,
         mode=mode,
@@ -229,6 +235,8 @@ def create(players, seed, mode="standard"):
         cuts={},
         recent={},
     )
+    years.init(gs)
+    return gs
 
 
 def goals(n, mode):
@@ -303,7 +311,8 @@ def activate(gs, uid):
     p = _active(gs, uid)
     if gs["frame"] < p["ready"]:
         raise ValueError("顺风尚未蓄满")
-    p.update(power=gs["frame"] + value(p, 4) * HZ, ready=gs["frame"] + _cooldown(p) * HZ)
+    duration = value(p, 4) + (3 if years.tier(p, 0) >= 3 else 0)
+    p.update(power=gs["frame"] + duration * HZ, ready=gs["frame"] + _cooldown(p) * HZ)
 
 
 def buy(gs, uid, i, level):
@@ -323,9 +332,12 @@ def buy(gs, uid, i, level):
 
 def _progress(gs):
     while gs["mills"] < len(MILLS) and gs["stock"] >= gs["targets"][gs["mills"]]:
+        if "years" in gs and gs["mills"] == len(MILLS) - 1 and years.remaining(gs):
+            break
         gs["mills"] += 1
-    if gs["mills"] == len(MILLS):
-        gs.update(finished=True, reason="restored")
+        if gs["mills"] == len(MILLS) and not years.progress(gs):
+            gs.update(finished=True, reason="restored")
+            break
 
 
 def depart(gs, uid):
@@ -338,7 +350,8 @@ def depart(gs, uid):
     if not left:
         gs.update(finished=True, reason="abandoned")
         return
-    gs["targets"] = goals(left, gs["mode"])
+    y = gs.get("years")
+    gs["targets"] = years.goals(left, y["index"], y["base"]) if y and y["index"] else goals(left, gs["mode"])
     if "order" in gs:
         order = gs["order"]
         order["goal"] = _order_goal(order["batch"], left)
@@ -436,7 +449,8 @@ def _gather(gs, p, f, rect, r, frame):
     amount = out * (140 if priority and breed >= 2 else 100)
     if breed >= 3 and p["fertile"] > frame:
         amount = amount * 125 // 100
-    return amount + (50 * cells if mechanical >= 2 else 0)
+    amount += 50 * cells if mechanical >= 2 else 0
+    return years.cut(gs, p, f["crop"], cells, priority, amount) if "years" in gs else amount
 
 
 def advance(gs, online, world):
@@ -449,7 +463,9 @@ def advance(gs, online, world):
     gs["recent"].pop(frame - HISTORY, None)
     if frame % HZ == 0:
         gs["cuts"] = {tile: t for tile, t in gs["cuts"].items() if t > frame}
-    bonus = MULTIPLIERS[gs["mills"]]
+    multi = "years" in gs
+    bonus = years.team(gs) if multi else MULTIPLIERS[gs["mills"]]
+    diverse = years.rotation(gs) if multi else 0
     order = gs.get("order")
     premium = 100 + RESEARCH["festival"] if order and order["until"] > frame else 100
     # 各玩家本帧使用相同的加成，轮换重叠地块的先后手。
@@ -465,9 +481,14 @@ def advance(gs, online, world):
         if p["speed"] or frame % HZ == 0:
             for f, rect in zip(FIELDS, FIELD_BOUNDS):
                 amount += _gather(gs, p, f, rect, width * 0.5, frame)
-        extra = _helper(p, frame) * bonus * premium // 100 if frame % HZ == 0 else 0
+        gain_rate = years.income(p, premium, diverse) if multi else premium
+        extra = (
+            _helper(p, frame, order["batch"] if order else 0) * bonus * gain_rate // 100
+            if frame % HZ == 0
+            else 0
+        )
         if order:
-            harvest, p["credit"] = divmod(amount * factor * bonus * premium + p["credit"], 10000)
+            harvest, p["credit"] = divmod(amount * factor * bonus * gain_rate + p["credit"], 10000)
         else:
             harvest = amount * factor * bonus // 100
         gain = harvest + extra
@@ -480,7 +501,7 @@ def advance(gs, online, world):
     _progress(gs)
 
 
-def _driver(p, frame, papers, multiplier):
+def _driver(p, frame, papers, multiplier, orders=0, savings=0):
     width, speed, yield_rate = effects(p, frame)
     result = {
         key: p[key]
@@ -509,8 +530,10 @@ def _driver(p, frame, papers, multiplier):
         width=round(width, 3),
         max_speed=round(speed, 3),
         rate=yield_rate,
-        helper=_helper(p, frame),
+        helper=_helper(p, frame, orders),
     )
+    if "seals" in p:
+        result.update(seals=p["seals"][:], extra_seals=p["extra_seals"], available=savings)
     if papers is not None and "navigator" in p:
         result.update(navigator=p["navigator"], guided=p["guided"], pilot=None)
         if route := p["pilot"]:
@@ -533,6 +556,7 @@ def _driver(p, frame, papers, multiplier):
 def summary(gs):
     return dict(
         game="harvest",
+        **({"years": years.report(gs)} if "years" in gs else {}),
         deliveries=gs.get("order", {}).get("batch", 0),
         stock=gs["stock"],
         mills=gs["mills"],
@@ -557,6 +581,8 @@ def summary(gs):
                     "fulfilled",
                     "navigator",
                     "guided",
+                    "seals",
+                    "extra_seals",
                 )
                 if k in p
             }
@@ -572,18 +598,33 @@ def snapshot(gs, since=None):
     targets = gs["targets"]
     papers = _papers(gs) if "order" in gs else None
     active = gs.get("order", {}).get("until", 0) > frame
-    multiplier = MULTIPLIERS[gs["mills"]] * (100 + RESEARCH["festival"] if active else 100)
+    multi = "years" in gs
+    bonus = years.team(gs) if multi else MULTIPLIERS[gs["mills"]]
+    premium = 100 + RESEARCH["festival"] if active else 100
+    diverse = years.rotation(gs) if multi else 0
+    orders = gs.get("order", {}).get("batch", 0)
     result = dict(
         frame=frame,
         seed=gs["seed"],
         mode=gs["mode"],
         stock=gs["stock"],
         mills=gs["mills"],
-        bonus=MULTIPLIERS[gs["mills"]],
+        bonus=bonus,
+        **({"years": years.report(gs)} if multi else {}),
         targets=targets[:],
         reason=gs["reason"],
         finished=gs["finished"],
-        players=[_driver(p, frame, papers, multiplier) for p in gs["players"].values()],
+        players=[
+            _driver(
+                p,
+                frame,
+                papers,
+                bonus * (years.income(p, premium, diverse) if multi else premium),
+                orders,
+                years.available(gs, p) if multi else 0,
+            )
+            for p in gs["players"].values()
+        ],
         full=full,
     )
     if papers is not None:

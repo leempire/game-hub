@@ -261,11 +261,13 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
   if (view.game === 'starfall' && view.roster) return <StarfallStandings data={view} />;
   if (view.game === 'harvest') {
     return <View testID="harvest-history">
-      <Text style={{ color: colors.text, fontWeight: '700' }}>复工 {view.mills} 座磨坊 · 全队 {view.stock} 份 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, fontWeight: '700' }}>{view.years?'第 '+(view.years.index+1)+' 年 · ':''}复工 {view.mills} 座磨坊 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>
+      <Text numberOfLines={1} style={{color:colors.textSecondary}}>全队 {view.stock} 份</Text>
       {view.deliveries != null && <Text numberOfLines={1} style={{color:colors.textSecondary}}>共同完成 {view.deliveries} 单</Text>}
       {view.players.map((row: import('../harvest/types').Totals) => <View key={row.id} style={{marginTop:spacing.sm}}>
         <Text style={{color:colors.text}} numberOfLines={1}>{row.name}{row.departed ? '（中途离开）' : ''}</Text>
         <Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary,fontVariant:['tabular-nums']}}>{row.stock} 份 · 收割 {row.area} 格 · 珍稀 {row.rare} 格</Text>
+        {row.seals&&<Text numberOfLines={1} style={{color:colors.textSecondary}}>田野 {row.seals[0]}　加工 {row.seals[1]}　集市 {row.seals[2]}</Text>}
         {!!row.guided && <Text numberOfLines={1} style={{color:colors.textSecondary}}>其中自动收割 {row.guided} 格</Text>}
         {row.tech && <Text numberOfLines={1} style={{color:colors.textSecondary, fontVariant:['tabular-nums']}}>风力 {row.tech[0]}　育种 {row.tech[1]}　机务 {row.tech[2]}　交货 {row.fulfilled}</Text>}
       </View>)}

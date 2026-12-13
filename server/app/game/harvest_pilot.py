@@ -18,7 +18,7 @@ PILOT = dict(
 
 
 def unlocked(gs):
-    return "order" in gs and bool(gs["mills"] or gs["order"]["batch"])
+    return "order" in gs and bool(gs["mills"] or gs["order"]["batch"] or gs.get("years", {}).get("index"))
 
 
 def check(gs, p):

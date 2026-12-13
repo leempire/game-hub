@@ -20,7 +20,7 @@ def connect(stack, client, code, acc):
     )
 
 
-def launch(client, stack, count=2):
+def launch(client, stack, count=2, mode="short"):
     accounts = [user(client, f"harvest_ws_{i}") for i in range(count)]
     for acc in accounts:
         acc[2]["X-GameHub-Game-Capability"] = "harvest"
@@ -32,7 +32,7 @@ def launch(client, stack, count=2):
     sockets = [connect(stack, client, code, acc) for acc in accounts]
     for sock in sockets:
         recv(sock, "sync")
-    sockets[0].send_json({"type": "room_setting", "key": "season", "value": "short"})
+    sockets[0].send_json({"type": "room_setting", "key": "season", "value": mode})
     for sock in sockets[1:]:
         sock.send_json({"type": "ready"})
     if count > 1:
@@ -43,7 +43,7 @@ def launch(client, stack, count=2):
     sockets[0].send_json({"type": "start"})
     starts = [recv(sock, "game_start")["game"] for sock in sockets]
     assert all(g == starts[0] for g in starts)
-    assert starts[0]["mode"] == "short" and starts[0]["full"]
+    assert starts[0]["mode"] == mode and starts[0]["full"]
     return code, accounts, sockets, starts[0]
 
 
@@ -243,3 +243,91 @@ def test_dispatch_replicates_and_stops_without_replaying_after_restart(client):
         host.send_json(dict(req, op="sync"))
         own = state(host, "sync")["players"][0]
         assert own["pilot"] is None and own["seq"] == 47
+
+
+def test_render_ack_sheds_only_backlogged_connection(monkeypatch):
+    class Link:
+        def __init__(self):
+            self.received = []
+
+    def enqueue(c, text, droppable):
+        c.received.append(json.loads(text))
+        return True
+
+    gs = harvest.create([dict(id=1, nickname="季风")], 24)
+    slow, fast, legacy = Link(), Link(), Link()
+    monkeypatch.setattr(links, "_pending_send", lambda c: None)
+    monkeypatch.setattr(links, "_stasis_enqueue", enqueue)
+    for c in (slow, fast, legacy):
+        links._harvest_send(gs, c, {})
+        c.received.clear()
+    for bad in (True, 12.0, 1, -1, "0"):
+        links._harvest_ack(gs, slow, dict(seed=24, frame=bad))
+    assert not hasattr(slow, "_harvest_ack")
+    links._harvest_ack(gs, slow, dict(seed=24, frame=0))
+    for frame in range(2, 201, 2):
+        gs["frame"] = frame
+        if frame == 20:
+            gs.update(cuts={25: 600}, recent={20: [25]})
+        cache = {}
+        for c in (slow, fast, legacy):
+            links._harvest_send(gs, c, cache)
+        if frame % 4 == 0:
+            links._harvest_ack(gs, fast, dict(seed=24, frame=frame))
+    assert len(fast.received) == len(legacy.received) == 100
+    assert len(slow.received) == 9
+    assert [c for msg in slow.received for c in msg["game"]["cuts"]] == [[25, 600]]
+    assert all(not msg["game"]["full"] for msg in slow.received)
+    links._harvest_send(gs, slow, {}, "brake")
+    assert slow.received[-1]["action"] == "brake"
+    links._harvest_ack(gs, slow, dict(seed=24, frame=200))
+    links._harvest_ack(gs, slow, dict(seed=24, frame=110))
+    links._harvest_ack(gs, slow, dict(seed=13, frame=0))
+    assert slow._harvest_ack == (24, 200)
+    gs["frame"] = 202
+    links._harvest_send(gs, slow, {})
+    assert slow.received[-1]["game"]["base"] == 200
+
+
+def test_year_boundary_personal_seals_and_reconnect(client):
+    with ExitStack() as stack:
+        persistence.init()
+        code, (a, b), (host, guest), start = launch(client, stack, mode="years")
+        action = {"type": "harvest_action", "seed": start["seed"], "op": "invest", "index": 2, "level": 0}
+        host.send_json(action)
+        assert "丰收印" in recv(host, "error")["message"]
+
+        async def end_first_year():
+            gs = rm.get_room(code)["game_state"]
+            gs["stock"] = gs["targets"][-1]
+            gs["players"][b[0]]["coins"] = 3000000
+            return gs["stock"]
+
+        first = client.portal.call(end_first_year)
+        for player in (host, guest):
+            for _ in range(15):
+                snapshot = recv(player, "harvest_state")["game"]
+                if snapshot["years"]["index"]:
+                    break
+            assert snapshot["years"]["base"] == first
+            assert snapshot["years"]["remaining"] == 2
+            assert [p["available"] for p in snapshot["players"]] == [2, 2]
+        host.send_json(action)
+        investment = state(host, "invest")
+        guest.send_json(dict(action, op="sync"))
+        for report in (investment, state(guest, "sync")):
+            assert [p["available"] for p in report["players"]] == [1, 2]
+            assert report["players"][0]["seals"] == [0, 0, 1]
+        host.send_json(action)
+        assert "变化" in recv(host, "error")["message"]
+        guest.send_json(dict(action, op="seal"))
+        purchase = state(guest, "seal")
+        host.send_json(dict(action, op="sync"))
+        for report in (purchase, state(host, "sync")):
+            pair = report["players"]
+            assert pair[1]["coins"] == 0 and pair[1]["available"] == 3
+        replacement = connect(stack, client, code, a)
+        restored = recv(replacement, "sync")["game"]
+        assert restored["full"] and restored["years"]["index"] == 1
+        assert restored["players"][0]["seals"] == [0, 0, 1]
+        assert persistence.load_all_rooms()[0]["game_state"]["players"][b[0]]["extra_seals"] == 1

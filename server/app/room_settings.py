@@ -507,6 +507,7 @@ _GAMES: dict[str, list[Setting]] = {
                     {"value": "short", "label": "短季", "blurb": "产量目标较低，适合快速体验五座磨坊。"},
                     {"value": "standard", "label": "标准季", "blurb": "一起规划路线和分工，充分利用设备改良和助手。"},
                     {"value": "long", "label": "丰收长季", "blurb": "更高的累计产量目标，适合长期经营和探索远处麦田。"},
+                    {"value": "years", "label": "三年丰收", "blurb": "三年接力修复、扩建和联营。保留设备与科技，可投入丰收印，轮换丰产麦。"},
                 )),
     ],
     "fish": [

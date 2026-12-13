@@ -25,7 +25,7 @@ def plan(index):
     return points + points[::-1]
 
 
-def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=None):
+def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=None, legacy="mixed"):
     gs = g.create([dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)], seed, mode)
     online = set(gs["players"])
     paths = {
@@ -49,6 +49,20 @@ def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=N
     for frame in range(g.HZ * 60 * 24):
         if frame % 4 == 0:
             for uid, p in gs["players"].items():
+                if mode == "years" and legacy != "unspent" and frame % g.HZ == 0:
+                    track = {
+                        "field": [0, 0, 0, 2, 2, 2, 1],
+                        "helper": [1, 1, 1, 2, 2, 2, 0],
+                        "trade": [2, 2, 2, 0, 1, 0, 1],
+                        "mixed": [0, 1, 2, 1, 0, 2, 1],
+                    }[legacy]
+                    level = p["extra_seals"]
+                    costs = g.years.CATALOG["costs"]
+                    if level < len(costs) and p["coins"] >= costs[level]:
+                        g.invest(gs, uid, None, level)
+                    if g.years.available(gs, p) > 0:
+                        choice = track[sum(p["seals"])]
+                        g.invest(gs, uid, choice, p["seals"][choice])
                 path = paths[uid]
                 i = current[uid]
                 x, z = path[i % len(path)]
@@ -135,6 +149,15 @@ def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=N
         first_paper=first_paper,
         first_order=first_order,
         mode=mode,
+        **(
+            dict(
+                legacy=legacy,
+                seals=gs["players"][1]["seals"],
+                years=[round(t / g.HZ, 1) for t in gs["years"]["marks"]],
+            )
+            if mode == "years"
+            else {}
+        ),
         style=style,
         seed=seed,
         first_buy=median(first) if first else None,
@@ -150,8 +173,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", nargs="+", type=int, default=[123])
     parser.add_argument("--pilot", action="store_true", help="比较手动、定田和跟单等路线")
+    parser.add_argument("--years", action="store_true", help="比较三年模式下的路线、人数与印记分配")
     args = parser.parse_args()
     w = Prairie((ROOT / "server/app/game/harvest_land.bin").read_bytes())
+    if args.years:
+        for seed in args.seeds:
+            for n in (1, 2, 4, 6):
+                for route in (None, "basic", "order"):
+                    print(json.dumps(simulate(w, n, "years", seed=seed, navigation=route)), flush=True)
+            for track in ("field", "helper", "trade", "unspent"):
+                for route in (None, "order"):
+                    print(
+                        json.dumps(simulate(w, 1, "years", seed=seed, navigation=route, legacy=track)),
+                        flush=True,
+                    )
+        return
     if args.pilot:
         for seed in args.seeds:
             for n in (1, 2, 4, 6):
@@ -160,7 +196,7 @@ def main():
         return
     for seed in args.seeds:
         for n in (1, 2, 4, 6):
-            for mode in g.MODES:
+            for mode in ("short", "standard", "long"):
                 result = simulate(w, n, mode, seed=seed)
                 print(json.dumps(result), flush=True)
         for style in ("active", "calm", "wind", "seed", "mill", "vanilla"):

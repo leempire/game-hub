@@ -7,6 +7,7 @@ import { Terrain } from '../ridge/Map';
 import { meters } from '../ridge/world';
 import { Key, Label, Meter, s, type Glyph, type Layout } from './ui';
 import { amount, clock } from './farm';
+import { YearInfo } from './Years';
 import { Lab } from './Lab';
 import { Pilot } from './Pilot';
 
@@ -84,8 +85,9 @@ function Roster({ game, state }: Layout) {
         本季 {clock(match.frame / v.rules.rate)}　全队 {amount(match.stock)} 份　×{match.bonus}
       </Label>
       <View style={[s.box, { padding: 10, gap: 9 }]}>
+        {match.years && <YearInfo game={game} state={state} />}
         {v.places.map((site, i) => {
-          const start = i ? match.targets[i - 1] : 0;
+          const start = i ? match.targets[i - 1] : (match.years?.base ?? 0);
           return (
             <View key={site.name} style={[s.row, { height: 26 }]}>
               <Ionicons
@@ -102,8 +104,8 @@ function Roster({ game, state }: Layout) {
               <Label small style={{ width: 65, textAlign: 'right' }}>
                 {amount(match.targets[i], true)}
               </Label>
-              <Label small style={[s.gold, { width: 27 }]}>
-                ×{v.multipliers[i + 1]}
+              <Label small style={[s.gold, { width: 32 }]}>
+                ×{(match.years && v.years ? v.years.stages[match.years.index].bonus : v.multipliers)[i + 1]}
               </Label>
             </View>
           );
@@ -125,6 +127,11 @@ function Roster({ game, state }: Layout) {
           <Label small style={{ color: c.dim }}>
             收割 {amount(p.area)} 格　珍稀 {amount(p.rare)}　助手 {amount(p.assisted)} 份
           </Label>
+          {p.seals && (
+            <Label small>
+              田野 {p.seals[0]}　加工 {p.seals[1]}　集市 {p.seals[2]}
+            </Label>
+          )}
           {p.navigator != null && (
             <Label small style={{ color: c.dim }}>
               导航 {p.navigator + 1}　自动 {amount(p.guided ?? 0)} 格　
@@ -265,6 +272,11 @@ function Atlas({ state, game, width, height }: Layout) {
         <Label style={s.gold}>
           {crop.name}　×{match.yields?.[f.crop] ?? crop.value}　{crop.seconds} 秒再生
         </Label>
+        {match.years?.crop === f.crop && data.years && (
+          <Label small style={s.gold} id="harvest-prime">
+            本年丰产 +{data.years.premium}%
+          </Label>
+        )}
         <Label small id="harvest-field-ready">
           成熟 {Math.round(v.uncut(selected, match.frame) * 100)}%　
           {auto ? '队友派车 ' + assigned + ' 台' : '珍稀金穗 ×' + data.rare}

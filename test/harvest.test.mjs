@@ -279,3 +279,47 @@ test('dispatch sends only an intent, manual control, pause and app suspension ta
   assert.equal(sent.at(-1).op, 'brake');
   game.dispose();
 });
+
+test('只有刷新界面才确认接收，多帧合并且断开后不会再确认旧帧', () => {
+  const source = readFileSync(new URL('../app/src/harvest/flow.ts', import.meta.url), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {},
+    callbacks = new Map(),
+    seen = [];
+  let seq = 0;
+  runInNewContext(js, {
+    exports,
+    requestAnimationFrame: (fn) => {
+      callbacks.set(++seq, fn);
+      return seq;
+    },
+    cancelAnimationFrame: (id) => callbacks.delete(id),
+  });
+  const flow = exports.harvestFlow((seed, n) => !!seen.push([seed, n]));
+  const paint = () => {
+    for (const cb of callbacks.values()) cb();
+    callbacks.clear();
+  };
+  flow.accept(72, 2);
+  flow.accept(72, 4);
+  flow.accept(72, 6);
+  assert.equal(callbacks.size, 1);
+  paint();
+  flow.accept(72, 8);
+  paint();
+  flow.accept(72, 10);
+  paint();
+  flow.accept(72, 14);
+  flow.accept(99, 0);
+  paint();
+  flow.accept(99, 12);
+  flow.reset();
+  paint();
+  assert.deepEqual(seen, [
+    [72, 6],
+    [72, 10],
+    [99, 0],
+  ]);
+});
