@@ -11,6 +11,7 @@ import { YearInfo } from './Years';
 import { Lab } from './Lab';
 import { Wheels, Zones } from './Water';
 import { Pilot } from './Pilot';
+import { KitchenPanel } from './Kitchen';
 import { Hunt } from './Hunt';
 
 function Garage({ state, game, width }: Layout) {
@@ -434,6 +435,7 @@ const titles = {
   garage: '改良工坊',
   lab: '订单与研究',
   hunt: '失落的风仪',
+  kitchen: '谷物加工坊',
   map: '原野地图',
   pause: '风穗原野',
   help: '驾驶手册',
@@ -451,6 +453,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
         (p === 'garage' && key === 'b') ||
         (p === 'map' && key === 'm') ||
         (p === 'hunt' && key === 'h') ||
+        (p === 'kitchen' && key === 'k') ||
         (p === 'pause' && key === 'p')
       ) {
         if (!repeated) game.close();
@@ -492,6 +495,19 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
               正在重连
             </Label>
           )}
+          {(p === 'garage' || p === 'lab') &&
+            state.match.millhouse &&
+            game.v.data.kitchen &&
+            state.me.kitchen && (
+              <Key
+                id="kitchen"
+                label="加工"
+                icon="restaurant-outline"
+                main
+                press={() => game.open('kitchen')}
+              />
+            )}
+          {p === 'kitchen' && <Key id="kitchen-lab" label="研究" press={() => game.open('lab')} />}
           {p === 'map' && state.match.relics && game.v.data.relics && (
             <Key
               id="hunt"
@@ -504,7 +520,8 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
           {p === 'hunt' && (
             <Key id="hunt-map" label="地图" icon="map-outline" press={() => game.open('map')} />
           )}
-          {(p === 'garage' || p === 'lab' || (p === 'map' && (!state.match.relics || props.width > 514))) &&
+          {(((p === 'garage' || p === 'lab') && (!state.match.millhouse || props.width >= 438)) ||
+            (p === 'map' && (!state.match.relics || props.width > 514))) &&
             state.connected && (
               <Label small style={[s.gold, { width: 94, textAlign: 'right' }]}>
                 余额 {amount(state.me.coins)}
@@ -529,6 +546,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
           {p === 'lab' && <Lab {...props} />}
           {p === 'garage' && <Garage {...props} />}
           {p === 'map' && <Atlas {...props} />}
+          {p === 'kitchen' && <KitchenPanel {...props} />}
           {p === 'hunt' && <Hunt {...props} />}
           {p === 'score' && <Roster {...props} />}
           {p === 'help' && <Guidance {...props} />}

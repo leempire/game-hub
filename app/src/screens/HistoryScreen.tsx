@@ -264,11 +264,13 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, fontWeight: '700' }}>{view.years?'第 '+(view.years.index+1)+' 年 · ':''}复工 {view.mills} 座磨坊 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>
       <Text numberOfLines={1} style={{color:colors.textSecondary}}>全队 {view.stock} 份</Text>
       {view.flow&&<Text numberOfLines={1} style={{color:colors.textSecondary}}>云溪梯田 · 水车 {view.flow.opened}/{view.flow.progress.length} · 收割 +{view.flow.bonus}%</Text>}
+      {view.millhouse&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>工坊磨粉 {view.millhouse.bags.reduce((a:number,b:number)=>a+b,0)} 袋</Text>}
       {view.relics&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>风仪零件 {view.relics.count}/{view.relics.pieces.length} · 全队收割 +{view.relics.bonus}%</Text>}
       {view.deliveries != null && <Text numberOfLines={1} style={{color:colors.textSecondary}}>共同完成 {view.deliveries} 单</Text>}
       {view.players.map((row: import('../harvest/types').Recap) => <View key={row.id} style={{marginTop:spacing.sm}}>
         <Text style={{color:colors.text}} numberOfLines={1}>{row.name}{row.departed ? '（中途离开）' : ''}</Text>
         <Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary,fontVariant:['tabular-nums']}}>{row.stock} 份 · 收割 {row.area} 格 · 珍稀 {row.rare} 格</Text>
+        {row.made?.some(Boolean)&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>工坊制作 {row.made.reduce((a,b)=>a+b,0)} 批</Text>}
         {row.career&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>{row.career.title} · {row.career.name}　穗星 +{row.career.gain}</Text>}
         {row.seals&&<Text numberOfLines={1} style={{color:colors.textSecondary}}>田野 {row.seals[0]}　加工 {row.seals[1]}　集市 {row.seals[2]}</Text>}
         {!!row.guided && <Text numberOfLines={1} style={{color:colors.textSecondary}}>其中自动收割 {row.guided} 格</Text>}

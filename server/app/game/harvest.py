@@ -3,6 +3,7 @@
 import math
 import random
 
+from . import harvest_kitchen as kitchen
 from .landscape import clamp
 from . import harvest_terrace as terrace, harvest_relics as relics
 from . import harvest_pilot as pilot, harvest_years as years, harvest_career as career
@@ -152,6 +153,10 @@ def invest(gs, uid, index, level):
     years.invest(gs, _active(gs, uid), index, level)
 
 
+def cook(gs, uid, i, revision):
+    kitchen.choose(gs, _active(gs, uid), i, revision)
+
+
 def modify(gs, uid, i, level):
     relics.tune(gs, _active(gs, uid), i, level)
 
@@ -172,11 +177,14 @@ def _helper(p, frame, orders=0):
     units = units * (100 + career.power(p, career.FITTER)) // 100
     if "mods" in p:
         units = relics.helper(units, p)
+    if k := p.get("kitchen"):
+        units = units * (100 + k["helper"]) // 100
     return years.process(p, units, orders) if "seals" in p else units
 
 
 def catalog():
     return dict(
+        kitchen=kitchen.CATALOG,
         relics=relics.CATALOG,
         career=career.CATALOG,
         years=years.CATALOG,
@@ -255,6 +263,7 @@ def create(players, seed, mode="standard", *, medals=None, region="prairie"):
     career.attach(gs, medals or {})
     years.init(gs)
     relics.begin(gs)
+    kitchen.begin(gs)
     return gs
 
 
@@ -373,6 +382,8 @@ def depart(gs, uid):
     if not left:
         gs.update(finished=True, reason="abandoned")
         return
+    if "millhouse" in gs:
+        gs["millhouse"]["dose"] = kitchen.dose(left)
     y = gs.get("years")
     gs["targets"] = years.goals(left, y["index"], y["base"]) if y and y["index"] else goals(left, gs["mode"])
     if "order" in gs:
@@ -459,6 +470,8 @@ def _gather(gs, p, f, rect, r, frame):
     if not out:
         return 0
     cells = p["area"] - start_area
+    if "millhouse" in gs:
+        gs["millhouse"]["raw"][f["crop"]] += cells
     if "flow" in gs:
         terrace.collect(gs["flow"], f["zone"], cells)
     if p.get("pilot"):
@@ -500,6 +513,8 @@ def advance(gs, online, world):
     hunt = gs.get("relics")
     shared = hunt["bonus"] if hunt else 0
     irrigation = gs["flow"]["bonus"] if "flow" in gs else 0
+    if "millhouse" in gs:
+        kitchen.run(gs, frame, players, online)
     for i in range(len(players)):
         p = players[(i + frame) % len(players)]
         p["online"] = p["id"] in online and not p["departed"]
@@ -522,6 +537,8 @@ def advance(gs, online, world):
         )
         if amount and hunt:
             amount = relics.field(amount, p, frame, shared)
+        if amount and (k := p.get("kitchen")):
+            amount = amount * (100 + k["field"]) // 100
         if irrigation:
             amount = amount * (100 + irrigation) // 100
         if order:
@@ -597,6 +614,7 @@ def summary(gs):
         game="harvest",
         **terrace.report(gs),
         **relics.report(gs),
+        **({"millhouse": kitchen.report(gs["millhouse"])} if "millhouse" in gs else {}),
         **({"years": years.report(gs)} if "years" in gs else {}),
         deliveries=gs.get("order", {}).get("batch", 0),
         stock=gs["stock"],
@@ -629,6 +647,7 @@ def summary(gs):
                 if k in p
             }
             | ({"career": career.stamp(gs, p)} if "career" in p else {})
+            | ({"made": p["kitchen"]["made"][:]} if "kitchen" in p else {})
             for p in gs["players"].values()
         ],
     )
@@ -649,6 +668,7 @@ def snapshot(gs, since=None):
     result = dict(
         **terrace.report(gs),
         **relics.report(gs),
+        **({"millhouse": kitchen.report(gs["millhouse"])} if "millhouse" in gs else {}),
         frame=frame,
         seed=gs["seed"],
         mode=gs["mode"],
@@ -674,6 +694,8 @@ def snapshot(gs, since=None):
     )
     for row in result["players"]:
         p = gs["players"][row["id"]]
+        if "kitchen" in p:
+            row["kitchen"] = kitchen.personal(p["kitchen"])
         if "mods" in p:
             row.update(mods=p["mods"][:], gears=gs["relics"]["count"] - sum(p["mods"]))
         if "career" in p:

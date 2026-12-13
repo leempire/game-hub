@@ -80,7 +80,27 @@ export type Salvage = {
 };
 export type Piece = { field: number; x?: number; z?: number; by?: number };
 export type Relics = { count: number; bonus: number; pieces: Piece[] };
+export type Recipe = {
+  name: string;
+  icon: string;
+  needs: number[][];
+  duration: number;
+  field: number[];
+  helper: number[];
+};
+export type Millhouse = { dose: number; raw: number[]; until: number[]; bags: number[] };
+export type Kitchen = {
+  stock: number[];
+  made: number[];
+  next: number;
+  active: number;
+  until: number;
+  field: number;
+  helper: number;
+  revision: number;
+};
 export type Farm = Region & {
+  kitchen?: { recipes: Recipe[]; mastery: number[]; seconds: number };
   relics?: Salvage;
   region?: string;
   flow?: { wheels: { name: string; x: number; z: number }[]; step: number; connected: number };
@@ -116,9 +136,11 @@ export type Totals = {
   seals?: number[];
   extra_seals?: number;
   mods?: number[];
+  made?: number[];
 };
 export type Recap = Totals & { career?: { name: string; title: string; gain: number } };
 export type Driver = Totals & {
+  kitchen?: Kitchen;
   gears?: number;
   career?: License;
   x: number;
@@ -143,6 +165,7 @@ export type Driver = Totals & {
   fertile?: number;
 };
 export type Season = {
+  millhouse?: Millhouse;
   relics?: Relics;
   region?: string;
   flow?: Flow;
@@ -172,6 +195,7 @@ export type Match = Season & {
 export type Position = { x: number; z: number; yaw: number; speed: number; meters: number };
 export type Truck = Position & { driver: Driver };
 export type FarmFrame = Frame & {
+  millhouse?: Millhouse;
   relics?: Relics;
   flow?: Flow;
   trucks: Truck[];
@@ -180,7 +204,17 @@ export type FarmFrame = Frame & {
   millAngle: number[];
 };
 export type Options = { adaptive: boolean; quality: Quality; sound: boolean; counter: boolean };
-export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | 'hunt' | null;
+export type Panel =
+  | 'pause'
+  | 'garage'
+  | 'map'
+  | 'help'
+  | 'exit'
+  | 'score'
+  | 'lab'
+  | 'hunt'
+  | 'kitchen'
+  | null;
 export type Action =
   | 'sync'
   | 'buy'
@@ -192,6 +226,7 @@ export type Action =
   | 'work'
   | 'dispatch'
   | 'invest'
+  | 'cook'
   | 'modify'
   | 'seal'
   | 'brake';

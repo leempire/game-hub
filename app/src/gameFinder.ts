@@ -51,7 +51,7 @@ const aliases: Record<Key, readonly [string, ...string[]]> = {
   tetris: ['e luo si fang kuai dui zhan', 'elsfk', '俄罗斯', '消方块', '消行'],
   minesweeper: ['sao lei', '踩雷', '扫地雷', '挖雷', '排雷'],
   spider: ['zhi zhu zhi pai', '蜘蛛牌', '纸牌接龙', '扑克', 'solitaire'],
-  harvest: ['feng sui yuan ye', 'yun xi ti tian', '云溪梯田', '寻宝', '风仪', '铜齿', '水车', '收稻谷', '增量', '联机', '3D', '开放世界', '种田', '割麦子', '农场', '丰收', '科技树', '麦田', '订单', '收割机', '风车'],
+  harvest: ['feng sui yuan ye', '工坊', '配方', '磨粉', '谷物加工', '四季宴', 'yun xi ti tian', '云溪梯田', '寻宝', '风仪', '铜齿', '水车', '收稻谷', '增量', '联机', '3D', '开放世界', '种田', '割麦子', '农场', '丰收', '科技树', '麦田', '订单', '收割机', '风车'],
   fish: ['chao xi yu qun', '大鱼吃小鱼', '吃鱼', '吞噬', '海底'],
   gold_miner: [
     'kuang mai jing su',

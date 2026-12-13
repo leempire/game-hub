@@ -486,3 +486,35 @@ test('远端采收不会更新近景穗，六辆车分散时只重写对应的�
   assert.equal(writes[0][2], Farm.size * 32);
   assert.equal(writes[1][0], near);
 });
+
+test('共用磨坊，选择配方按个人修订提交，旧局不显示工坊', () => {
+  const { game, sent, audio } = session();
+  game.cook(1);
+  assert.equal(sent.length, 0);
+  game.keyDown('k');
+  assert.equal(game.get().panel, 'kitchen');
+  game.cook(3);
+  game.cook(1);
+  assert.deepEqual(structuredClone(sent), [
+    { type: 'harvest_action', op: 'cook', index: 3, revision: 0, seed: match.seed },
+  ]);
+  assert.equal(game.get().me.kitchen.next, -1);
+  const update = change(2, 0);
+  update.players[0].kitchen = { ...update.players[0].kitchen, next: 3, revision: 1 };
+  game.sync(update, 'cook');
+  assert.equal(game.get().me.kitchen.next, 3);
+  assert.equal(game.get().pending, -1);
+  assert.ok(audio.includes('upgrade'));
+  game.cook(3);
+  assert.equal(sent.length, 1);
+  game.cook(-1);
+  assert.equal(sent[1].revision, 1);
+  const old = change(4, 2);
+  delete old.millhouse;
+  delete old.players[0].kitchen;
+  game.sync(old, 'sync');
+  game.close();
+  game.keyDown('k');
+  assert.equal(game.get().panel, null);
+  game.dispose();
+});
