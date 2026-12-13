@@ -1,5 +1,6 @@
 """星陨峡谷。时间以 100ms 模拟帧表示，输入与伤害均由服务器判定。"""
-from math import hypot
+from collections import Counter
+from math import cos, hypot, sin, sqrt
 
 from . import starfall_rules as rules
 from .starfall_map import (BASE, CAMPS, INNER, LANES, OUTER, RIVER, SIZE, WORLD, distance,
@@ -67,20 +68,37 @@ for hero, skills in zip(HEROES, SKILLS):
     hero["casts"] = [dict(mode=m, reach=d, radius=r, delay=w, cd=c) for m, d, r, w, c, _ in skills]
 
 
+def fill_target(players):
+    """The fill shortcut balances the existing sides. It is not a seat limit."""
+    teams = Counter(p["team"] for p in players)
+    return max(5, teams[0], teams[1])
+
+
 def assign(players, player, team=None, *, rotation=0):
     counts = [sum(p.get("team") == i for p in players if p is not player) for i in range(2)]
     if team is None:
         team = int(counts[0] > counts[1])
-    if type(team) is not int or team not in (0, 1) or counts[team] >= 5:
-        raise ValueError("阵营无效或已满，请与对方换座")
+    if type(team) is not int or team not in (0, 1):
+        raise ValueError("阵营无效")
     player["team"] = team
     if "hero" not in player:
-        used = {p["hero"] for p in players if p is not player and p["team"] == team}
+        used = Counter(p["hero"] for p in players if p is not player and p["team"] == team)
         order = range(len(HEROES))
         if player.get("is_bot"):
             lineups = ((5, 1, 6, 3, 4, 2, 0), (0, 6, 2, 5, 1, 3, 4), (0, 1, 2, 3, 4, 5, 6))
             order = lineups[rotation % len(lineups)]
-        player["hero"] = next(i for i in order if i not in used)
+        player["hero"] = min(order, key=used.__getitem__)
+
+
+def _spawn(seat, count):
+    # Preserve the original five positions. Larger teams fan out within the fountain.
+    x, y = BASE[0]
+    if count <= 5:
+        offset = seat - (count - 1) / 2
+        return x + offset * 54, y - 130 + abs(offset) * 36
+    angle = seat * 2.399963229728653  # golden angle
+    r = (WORLD["fountain"] - 6) * sqrt((seat + .5) / count)
+    return x + cos(angle) * r, y + sin(angle) * r
 
 
 def _unit(key, kind, team, pos, hp, power, reach, **kwargs):
@@ -91,8 +109,10 @@ def _unit(key, kind, team, pos, hp, power, reach, **kwargs):
 def create(players, mode="classic", *, initiative=0):
     if mode not in {row["value"] for row in rules.MODES}:
         raise ValueError("战场模式无效")
-    if len(players) != 10 or sum(p["team"] == 0 for p in players) != 5:
-        raise ValueError("两队各需五席，可用人机补齐")
+    if not players or len({p["id"] for p in players}) != len(players):
+        raise ValueError("参战名单无效")
+    if any(type(p.get("team")) is not int or p["team"] not in (0, 1) for p in players):
+        raise ValueError("阵营无效")
     if not all(p["connected"] for p in players):
         raise ValueError("需所有玩家在线")
     gs = dict(players={}, units=[], frame=0, kills=[0, 0], finished=False, winner=None,
@@ -105,19 +125,21 @@ def create(players, mode="classic", *, initiative=0):
             for lane, xy in enumerate(positions[team]):
                 gs["units"].append(_unit(f"t{team}{tier}{lane}", "tower", team, xy, 3200 + tier*340,
                                          181 + tier*18, WORLD["towerRange"], locked=bool(tier), tier=tier, lane=lane))
-        for seat, p in enumerate(p for p in players if p["team"] == team):
+        side = [p for p in players if p["team"] == team]
+        for seat, p in enumerate(side):
             h = HEROES[p["hero"]]
             uid = p["id"]
-            pos = (BASE[0][0] + (seat - 2) * 54, BASE[0][1] - (130 - abs(seat - 2) * 36))
+            pos = _spawn(seat, len(side))
+            lane = 1 if len(side) == 1 else (0, 2, 1, 0, 2)[seat % 5]
             if team:
                 pos = pos[::-1]
             gs["players"][uid] = _unit(
                 f"h{uid}", "hero", team, pos, h["hp"], h["power"], h["reach"],
                 id=uid, name=p["nickname"] or p["username"], hero=p["hero"], speed=h["speed"],
-                bot=bool(p.get("is_bot")), departed=False, auto=True, lane=(0, 2, 1, 0, 2)[seat], waypoint=1,
+                bot=bool(p.get("is_bot")), departed=False, auto=True, lane=lane, waypoint=1,
                 gold=240, kills=0, deaths=0, assists=0, xp=0, level=1, items=[], forged=[], haste=0, drain=0, cd=[0]*3,
                 respawn=0, boost=0, barrier=0, recall=0, dx=0, dy=0, moving_until=0, lock=None,
-                talents=[], guard=0, slowed=0, control=0, contest=seat >= 2,
+                talents=[], guard=0, slowed=0, control=0, contest=seat % 5 >= 2 or (len(side) <= 2 and seat == len(side)-1),
                 rush=45, last_hit=-100, contributors={}, wild=0)
     for i, pos in enumerate(CAMPS):
         gs["units"].append(_unit(f"j{i}", "camp", -1, pos, 1010, 77, 185, respawn=0))
@@ -711,6 +733,28 @@ def standings(gs):
                  control=p["control"], departed=p["departed"]) for p in gs["players"].values()]
 
 
+def _seconds(gs):
+    limit = rules.END if gs["mode"] == "conduit" else LIMIT
+    return max(0, (limit-gs["frame"]+9)//10)
+
+
+def watch_snapshot(gs):
+    """Strictly public data. Never use the unfiltered player snapshot for watchers."""
+    entities = _all(gs)
+    eyes = [sight_sources(entities, team) for team in (0, 1)]
+    units = []
+    for u in entities:
+        if not u["hp"]:
+            continue
+        if u["kind"] not in STRUCTURES and not all(visible(s, u["x"], u["y"]) for s in eyes):
+            continue
+        units.append([u["key"], u["kind"], u["team"], round(u["x"]), round(u["y"]),
+                      u["hp"], u["maximum"], u.get("hero", -1)])
+    return dict(game="starfall", size=SIZE, mode=gs["mode"], seconds=_seconds(gs),
+                kills=gs["kills"][:], zone=rules.zone_view(gs), roster=standings(gs),
+                units=units, finished=gs["finished"], winner=gs["winner"], reason=gs["reason"])
+
+
 def snapshot(gs, uid=None, *, team=None):
     t = gs["frame"]
     if uid is not None:
@@ -740,8 +784,7 @@ def snapshot(gs, uid=None, *, team=None):
                        recall=max(0, p["recall"]-t), boost=p["boost"] > t, rush=p["rush"] > t,
                        wild=max(0, p["wild"]-t), xp=p["xp"], lock=p["lock"], power=p["power"])
         players.append(row)
-    limit = rules.END if gs["mode"] == "conduit" else LIMIT
-    view = dict(game="starfall", frame=t, seconds=(limit-t+9)//10, kills=gs["kills"],
+    view = dict(game="starfall", frame=t, seconds=_seconds(gs), kills=gs["kills"],
                 zone=rules.zone_view(gs), mode=gs["mode"],
                 finished=gs["finished"], winner=gs["winner"], reason=gs["reason"],
                 notice=gs["notice"] if gs["notice_until"] > t else "",

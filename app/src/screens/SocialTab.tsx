@@ -5,6 +5,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation';
 import { useAuth } from '../auth';
 import { joinRoom } from '../api';
+import { roomCount } from '../roomCapacity';
 import { gameTitle } from '../games';
 import { blockContact, declineRoomInvite, displayContact, getSocial, removeFriend, respondFriend,
   unblockContact, type ContactProfile, type RoomInvite, type SocialSnapshot } from '../contacts';
@@ -76,7 +77,7 @@ export default function SocialTab() {
               {displayContact(invite.inviter)} 邀请你加入
             </Text>
             <Text numberOfLines={2} style={styles.inviteMeta}>
-              {invite.room.name} · {gameTitle(invite.room.game)} · {invite.room.players}/{invite.room.max_players} 人
+              {invite.room.name} · {gameTitle(invite.room.game)} · {roomCount(invite.room.players, invite.room.max_players)} 人
             </Text>
           </View>
           <View style={styles.inviteActions}>

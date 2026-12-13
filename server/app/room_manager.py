@@ -375,6 +375,7 @@ def restore_rooms() -> int:
             continue
         room.pop("rematch_votes", None)  # 旧数据兼容：rematch 已删除
         if room["game"] == "starfall":
+            room["max_players"] = None  # Old lobbies had a ten-seat cap.
             starfall.restore(room.get("game_state"))
         if room["game"] == "starfall" and (room.get("game_state") or {}).get("finished"):
             _notify_game_end(room)
@@ -569,7 +570,7 @@ def create_room(
     code = _generate_code()
     room_name = name or f"{user['username']}的房间"
     # 深空休眠 6 人（12 间舱室 / 12 个座位），其余多人游戏 4 人上限
-    max_players = {"starfall": 10, "turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
+    max_players = {"starfall": None, "turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
                    "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6, "gold_miner": gold_miner.MAX_PLAYERS}.get(
         game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish") else 2)
     room = {
@@ -623,6 +624,10 @@ def create_room(
     return room
 
 
+def room_full(room: dict) -> bool:
+    return room["max_players"] is not None and len(room["players"]) >= room["max_players"]
+
+
 def join_room(code: str, user: dict, password: str | None) -> dict:
     """Join a room. Raises ValueError with appropriate message on failure."""
     room = _rooms.get(code)
@@ -652,7 +657,7 @@ def join_room(code: str, user: dict, password: str | None) -> dict:
         raise ValueError("游戏已开始")
     if room["password"] is not None and room["password"] != password:
         raise ValueError("房间密码错误")
-    if len(room["players"]) >= room["max_players"]:
+    if room_full(room):
         raise ValueError("房间已满")
     player = _make_player(user, is_host=False)
     if room["game"] == "starfall":
@@ -672,8 +677,11 @@ def starfall_lobby(room: dict, uid: int, data: dict):
     if data.get("op") == "fill":
         if room["host_id"] != uid:
             raise ValueError("只有房主可以补齐人机")
-        while len(room["players"]) < room["max_players"]:
-            add_bot(room["code"], uid)
+        players = room["players"]
+        ai_service.require_bot_add(room)
+        missing = 2 * starfall.fill_target(players) - len(players)
+        for _ in range(missing):
+            _append_bot(room, None, None)
     elif data.get("op") == "team":
         team = data.get("index")
         if type(team) is not int:
@@ -711,21 +719,31 @@ def add_bot(code: str, host_id: int, difficulty: str | None = None, *, team=None
         raise ValueError("该游戏不支持人机")
     # 满员即止：双人游戏 max_players=2，加一个 bot 后自然无法再加；
     # 飞行棋/UNO max_players=4，可连加 3 个凑满 4 人局
-    if len(room["players"]) >= room["max_players"]:
+    if room_full(room):
         raise ValueError("房间已满")
     ai_service.require_bot_add(room)
+    _append_bot(room, team, difficulty)
+    _touch_activity(room)
+    return room
+
+
+def _append_bot(room, team, difficulty):
+    """Caller validates the lobby and persists once, including a multi-seat fill."""
+    code = room["code"]
     bot_names = {p.get("nickname") for p in room["players"] if p.get("is_bot")}
-    seq = next(i for i in range(1, room["max_players"] + 1) if _bot_nickname(i) not in bot_names)
+
+    def nickname(i):
+        return f"人机·{i}" if room["game"] == "starfall" else _bot_nickname(i)
+
+    seq = next(i for i in range(1, len(bot_names) + 2) if nickname(i) not in bot_names)
     bot = _make_bot_player(code, seq)
     if room["game"] == "starfall":
         starfall.assign(room["players"], bot, team, rotation=sum(map(ord, code)) + room.get("round", 0))
-        bot["nickname"] = next(f"人机·{i}" for i in range(1, 11) if f"人机·{i}" not in bot_names)
+        bot["nickname"] = nickname(seq)
     if room["game"] in ("undercover", "gold_miner", "starfall"):
         bot["username"] = f"bot_{code}_{abs(bot['id'])}"
     bot["ai_difficulty"] = normalize_difficulty(difficulty)
     room["players"].append(bot)
-    _touch_activity(room)
-    return room
 
 
 def remove_bot(code: str, host_id: int, bot_id: int | None = None) -> dict:
@@ -4791,6 +4809,7 @@ def room_to_dict(room: dict) -> dict:
     # 客户端按 `kind` 通用渲染，一行规则都不写。见 `room_settings.py`。
     if room["game"] == "starfall":
         result["heroes"] = starfall.HEROES
+        result["fill_target"] = starfall.fill_target(room["players"])
     settings = room_settings.items_for(room["game"], room)
     if settings:
         result["settings"] = settings
@@ -4803,8 +4822,9 @@ def room_to_dict(room: dict) -> dict:
         result["challenge"] = challenge_info(room)
     if room.get("practice"):
         result["practice"] = True
-    if room["game"] in ("uno", "stasis"):
+    if room["game"] in ("uno", "stasis", "starfall"):
         result["allow_spectators"] = bool(room.get("allow_spectators")) and not bool(room.get("practice"))
+    if room["game"] in ("uno", "stasis"):
         result["quick_phrases"] = quick_phrases_for(room["game"])
     if room.get("uno_series"):
         result["uno_series"] = _uno_series_view(room)

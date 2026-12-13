@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, Mask, Path, Polyline, Rect } from 'react-native-svg';
+import { BattlePad } from './StarfallTouch';
 import { ConduitRing, ZoneMap } from './StarfallConduit';
 import { guardian, portraits, sprites, terrain, type Aim, type Battle, type Point, type Unit } from './starfall';
 import { CombatEffect, Telegraph } from './StarfallEffects';
@@ -94,7 +95,7 @@ function Actor({ unit, scale, own, name, motion, strike, targeted, enhanced, rec
   const hpPct = hp/max;
   const title = stunned ? '眩晕' : unit[12] ? '减速' : locked ? (kind==='core' ? '核心保护' : '内塔保护') :
     boss ? '河道星兽' : kind === 'tower' ? (rank ? '内塔' : '外塔') : name;
-  return <Animated.View style={{ position:'absolute',transform,left:-size/2,top:-size*.81,width:size,height:size }}>
+  return <Animated.View testID={own ? 'starfall-self' : undefined} style={{ position:'absolute',transform,left:-size/2,top:-size*.81,width:size,height:size }}>
     <View style={[s.shadow,{ borderColor:enhanced ? c.gold : tint,borderWidth:own ? 3 : 1.5 }]}/>
     {(targeted || recalling || boss) && <View style={[s.focus, {borderColor:targeted ? c.gold : recalling ? c.mint : c.violet}]}>
       <Svg width="100%" height="100%" viewBox="0 0 100 100">
@@ -129,11 +130,9 @@ function Radar({ game, me, size, camera, peek }: {
   const k = size/(world?.size ?? 1000);
   const [x,y,w,h] = camera.map(n => n*k);
   const aim = (px: number, py: number) => peek([Math.max(0,Math.min(px,size))/k,Math.max(0,Math.min(py,size))/k]);
-  return <View testID="starfall-minimap" accessibilityLabel="按住小地图查看战场" style={[s.mini,{width:size+4,height:size+4}]}
-    onStartShouldSetResponder={() => true}
-    onResponderGrant={e => aim(e.nativeEvent.locationX,e.nativeEvent.locationY)}
-    onResponderMove={e => aim(e.nativeEvent.locationX,e.nativeEvent.locationY)}
-    onResponderRelease={() => peek(null)} onResponderTerminate={() => peek(null)}>
+  return <BattlePad testID="starfall-minimap" accessibilityLabel="按住小地图查看战场"
+    style={[s.mini,{width:size+4,height:size+4}]} priority={1}
+    drag={point => point ? aim(point[0],point[1]) : peek(null)}>
     <View pointerEvents="none">
       <Image source={terrain} style={{width:size,height:size,opacity:.6}}/>
       <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
@@ -162,10 +161,11 @@ function Radar({ game, me, size, camera, peek }: {
         <Rect x={x} y={y} width={w} height={h} fill="none" stroke={c.pearl} strokeWidth={1} opacity={.84}/>
       </Svg>
     </View>
-  </View>;
+  </BattlePad>;
 }
 
-export function StarfallField({ game, width, height, me, aim, motion, lock }: {
+export function StarfallField({ game, width, height, me, aim, motion, lock, focus }: {
+  focus?: Point;
   game: Battle; width: number; height: number; me: Unit; aim: Aim|null; motion: boolean;
   lock: (key: string|null) => void;
 }) {
@@ -180,9 +180,9 @@ export function StarfallField({ game, width, height, me, aim, motion, lock }: {
   // Keep the reticle visible even when the aim radius exceeds half the short edge.
   const [cx,cy] = peek ?? [me[3]+(cast && aim ? aim.dx*cast.reach*.54 : 0),
     me[4]+(cast && aim ? aim.dy*cast.reach*.54 : 0)];
-  const ox = Math.min(cx*scale-Math.min(width*.38,188),Math.max(cx*scale-width+Math.min(width*.38,188),
+  const ox = focus ? cx*scale-focus[0] : Math.min(cx*scale-Math.min(width*.38,188),Math.max(cx*scale-width+Math.min(width*.38,188),
     Math.min(size-width,Math.max(0,cx*scale-width*.5))));
-  const oy = Math.max(cy*scale-height+margin,Math.min(cy*scale-margin,Math.min(size-height,Math.max(0,cy*scale-height*.52))));
+  const oy = focus ? cy*scale-focus[1] : Math.max(cy*scale-height+margin,Math.min(cy*scale-margin,Math.min(size-height,Math.max(0,cy*scale-height*.52))));
   const transform = usePosition(-ox,-oy,!!peek || !!aim);
   const visible = (x: number,y: number,r=150) => x*scale >= ox-r && x*scale < ox+width+r && y*scale >= oy-r && y*scale < oy+height+r;
   const mini = Math.min(148,Math.max(85,Math.min(width,height)*.257));
@@ -227,12 +227,8 @@ export function StarfallField({ game, width, height, me, aim, motion, lock }: {
         {effects.map((fx,i) => <CombatEffect key={fx[9] ?? fx[0]+'-'+i} fx={fx} scale={scale} motion={motion} frame={game.frame}/>)}
       </Animated.View>
     </View>
-    <Pressable style={StyleSheet.absoluteFill} disabled={!world || !me[5]} accessibilityLabel="点选锁定目标"
-      onPress={e => {
-        // RN Web Pressable dispatches a browser click on release.
-        const click = e.nativeEvent as unknown as MouseEvent;
-        const locationX = e.nativeEvent.locationX ?? click.offsetX;
-        const locationY = e.nativeEvent.locationY ?? click.offsetY;
+    <BattlePad style={StyleSheet.absoluteFill} priority={0} disabled={!world || !me[5]}
+      testID="starfall-lock" accessibilityLabel="点选锁定目标" press={(locationX,locationY) => {
         let key: string|null = null, best = 1;
         for (const u of units) {
           if (u[2]===me[2] || u[10]) continue;

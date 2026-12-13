@@ -8,6 +8,7 @@ import { getRoom, type Room } from '../api';
 import { requestWatch, type QuickMessage, type WatchState } from '../social';
 import WatchConnection from '../watchConnection';
 import GameShell, { type ShellPlayer } from '../GameShell';
+import StarfallWatch, { type PublicStarfall } from '../StarfallWatch';
 import StasisWatchMap, { type PublicStasis } from '../StasisWatchMap';
 import WatchUnoTable, { type PublicUno } from '../WatchUnoTable';
 import { Card, FormInput } from '../ui';
@@ -46,7 +47,7 @@ export default function SpectatorScreen({ route }: { route: { params: { code: st
     if (!token || !focused) return;
     void getRoom(token, code).then(value => {
       if (!alive) return;
-      if (!['uno', 'stasis'].includes(value.game) || !value.allow_spectators || value.practice)
+      if (!['uno', 'stasis', 'starfall'].includes(value.game) || !value.allow_spectators || value.practice)
         setEntry({ key: entryKey, error: '房主未开放观战，或这个房间不支持观战' });
       else setEntry({ key: entryKey, room: value });
     }).catch(cause => { if (alive) setEntry({ key: entryKey, error: (cause as Error).message }); });
@@ -119,6 +120,8 @@ export default function SpectatorScreen({ route }: { route: { params: { code: st
     {phrase && <Card><Text testID="watch-phrase" accessibilityLiveRegion="polite" style={styles.hint}>
       {phrase.name}：{phrase.text}</Text></Card>}
     {packet && !packet.game && <Card><Text style={styles.hint}>房间等待中，开局后将自动显示公共局面</Text></Card>}
+    {packet?.room.game === 'starfall' && packet.game &&
+      <StarfallWatch game={packet.game as unknown as PublicStarfall} />}
     {packet?.room.game === 'uno' && packet.game && <WatchUnoTable room={packet.room} game={packet.game as unknown as PublicUno} />}
     {packet?.room.game === 'stasis' && packet.game && <Card style={styles.station}>
       <Text style={styles.title}>{packet.game.finished ? '本局已结束' : packet.game.phase === 'run' ? '跑动抢舱室' : '全站防守中'}</Text>
@@ -131,9 +134,9 @@ export default function SpectatorScreen({ route }: { route: { params: { code: st
     </TouchableOpacity>
   </View>;
   return <View style={styles.page} testID="spectator-screen">
-    {shownRoom && ['uno', 'stasis'].includes(shownRoom.game)
-      ? <GameShell game={shownRoom.game as 'uno' | 'stasis'} code={code} connected={!!current?.connected}
-        players={players} status={status} actions={actions}>{content}</GameShell>
+    {shownRoom && ['uno', 'stasis', 'starfall'].includes(shownRoom.game)
+      ? <GameShell game={shownRoom.game as 'uno' | 'stasis' | 'starfall'} code={code} connected={!!current?.connected}
+        players={shownRoom.game === 'starfall' ? undefined : players} status={status} actions={actions}>{content}</GameShell>
       : <>{status}{content}{actions}</>}
   </View>;
 }

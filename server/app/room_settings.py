@@ -394,10 +394,10 @@ def _allow_spectators(room, value):
     room["allow_spectators"] = value
 
 
-def _spectator_setting():
+def _spectator_setting(blurb="房主可在开局前开放只读观战。观战不占座，密码房仍需密码。"):
     return Setting(key="allow_spectators", label="允许观战", kind=KIND_TOGGLE,
                    store="allow_spectators", default=False, apply=_allow_spectators,
-                   blurb="房主可在开局前开放只读观战；观战不占座，不显示UNO手牌，密码房仍需密码。")
+                   blurb=blurb)
 
 
 def _apply_concentration_cards(room, value):
@@ -415,7 +415,8 @@ _GAMES: dict[str, list[Setting]] = {
     "starfall": [Setting(
         key="battle_mode", label="战场模式", kind=KIND_CHOICE, store="battle_mode",
         default="classic", in_summary=True, choices=starfall_rules.MODES,
-        blurb="经典推塔以敌方核心为目标。灵脉争夺可通过独占河道据点获胜。")],
+        blurb="经典推塔以敌方核心为目标。灵脉争夺可通过独占河道据点获胜。"),
+        _spectator_setting("不限参赛人数。观众不占座，可看比分、建筑和双方都能看到的单位。密码房仍需密码。")],
     "minesweeper": _mine_settings(),
     "luzhanqi": [*_luzhanqi_settings(), Setting(
         key="setup_timeout", label="布阵时限", kind=KIND_CHOICE,

@@ -27,6 +27,7 @@ def main():
             page.get_by_text("加入 · 赤曜", exact=False).click()
             page.get_by_text("＋ 苍蓝人机").click()
             page.get_by_text("一键补齐人机").click()
+            expect(page.get_by_test_id("starfall-fill")).to_have_count(0)
             expect(page.get_by_text("开始游戏", exact=True)).to_be_enabled()
             page.screenshot(path=OUTPUT / "starfall-lobby.png")
             page.get_by_text("开始游戏", exact=True).click()

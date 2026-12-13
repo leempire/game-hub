@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { useAuth } from '../auth';
 import { listRooms, createRoom, joinRoom, Room } from '../api';
+import { roomCount, roomFull } from '../roomCapacity';
 import { colors, spacing, radius, fontSize, shadow } from '../theme';
 import { notify } from '../utils';
 import { settingValueLabel, settingsSummary } from '../roomSettings';
@@ -151,7 +152,7 @@ export default function RoomsTab({ onNavigateToRoom, onNavigateToWatch }: Props)
       return;
     }
     // 等待中且非成员：未满即可加入（打完一局的房间也回到等待中，可续开新一局）
-    if (room.players.length >= room.max_players) {
+    if (roomFull(room)) {
       notify('无法加入', '房间已满');
       return;
     }
@@ -245,7 +246,7 @@ export default function RoomsTab({ onNavigateToRoom, onNavigateToWatch }: Props)
           ) : (
             rooms.map((room) => {
               const isMember = !!user && room.players.some((p) => p.id === user.id);
-              const full = room.players.length >= room.max_players;
+              const full = roomFull(room);
               const canJoin = isMember || (room.status === 'waiting' && !full);
               const canWatch = !!room.allow_spectators && !room.practice;
               const pending = pendingCode === room.code;
@@ -287,7 +288,7 @@ export default function RoomsTab({ onNavigateToRoom, onNavigateToWatch }: Props)
                     </View>
                     <View style={styles.roomPlayers}>
                       <Ionicons name="people" size={14} color={colors.textSecondary} />
-                      <Text style={styles.roomPlayersText}> {room.players.length}/{room.max_players}</Text>
+                      <Text style={styles.roomPlayersText}> {roomCount(room.players.length, room.max_players)}</Text>
                     </View>
                     {room.has_password && (
                       <View style={styles.lockBadge}>

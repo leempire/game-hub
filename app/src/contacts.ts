@@ -9,7 +9,7 @@ export interface ContactRequest extends ContactProfile { created_at: string }
 /** 一条好友房间邀请。房间字段是服务端裁剪后的公开视图，**不含密码**。 */
 export interface RoomInviteRoom {
   code: string; name: string; game: string;
-  status: 'waiting' | 'playing'; players: number; max_players: number;
+  status: 'waiting' | 'playing'; players: number; max_players: number | null;
 }
 export interface RoomInvite {
   id: number; inviter: ContactProfile; room: RoomInviteRoom; created_at: string;

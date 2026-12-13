@@ -49,6 +49,7 @@ function mount(file, props, overrides) {
     '../SocialCards': { PersonCard: 'Person', SocialButton: 'Button', SocialEmpty: 'Empty' },
     './theme': theme, '../theme': theme,
     '../games': { gameTitle: key => key },
+    '../roomCapacity': require('../app/src/roomCapacity.ts'),
     '../api': { joinRoom: async (_token, code) => ({ code }) },
     ...overrides };
   const exports = {};

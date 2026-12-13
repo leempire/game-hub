@@ -77,3 +77,76 @@ export function changedContacts(event: Touch & {changedTouches?: readonly Touch[
   const changed = event.changedTouches?.length ? event.changedTouches : [event];
   return Array.from(changed, t => ({ id: String(t.identifier), x: t.pageX, y: t.pageY }));
 }
+
+export type Pad = {
+  // Field < minimap < stick and skills < HUD < shop background < item.
+  priority: number;
+  measure: (set: (area: Area) => void) => void;
+  press?: (x: number, y: number) => void;
+  drag?: (point: Vec | null) => void;
+  highlight?: (down: boolean) => void;
+};
+
+function contains(a: Area, x: number, y: number) {
+  return x >= a.x && y >= a.y && x <= a.x + a.width && y <= a.y + a.height;
+}
+
+// The primary Android target never changes while more fingers come and go.
+// Hit-test each new contact against the *current* layout. Never retarget a held press,
+// including when an order is filled and its purchase button becomes a forge button.
+export function createBattlePads() {
+  const pads = new Map<Pad, Area | undefined>();
+  const held = new Map<string, {pad: Pad; area: Area; x: number; y: number; cancelled: boolean}>();
+  function hit(x: number, y: number, minPriority = 0) {
+    let top: Pad | undefined;
+    for (const [pad,area] of pads) {
+      if (area && pad.priority >= (top?.priority ?? minPriority) && contains(area, x, y)) top = pad;
+    }
+    return top;
+  }
+  function begin(id: string, pad: Pad, x: number, y: number, area=pads.get(pad)) {
+    if (!area || held.has(id) || [...held.values()].some(p => p.pad === pad)) return false;
+    held.set(id, {pad,area,x,y,cancelled:false});
+    pad.highlight?.(true);
+    pad.drag?.([x-area.x,y-area.y]);
+    return true;
+  }
+  function move(id: string, x: number, y: number) {
+    const p = held.get(id);
+    if (!p) return false;
+    const {pad,area} = p;
+    if (p.cancelled) return true;
+    if (pad.drag) pad.drag([x-area.x,y-area.y]);
+    else if (!contains(area,x,y) || Math.hypot(x-p.x,y-p.y) > 16) {
+      p.cancelled = true;
+      pad.highlight?.(false);
+    }
+    return true;
+  }
+  function end(id: string, cancelled: boolean, x = 0, y = 0) {
+    const p = held.get(id);
+    if (!p) return false;
+    if (!cancelled) move(id,x,y);
+    held.delete(id);
+    const {pad} = p;
+    pad.highlight?.(false);
+    pad.drag?.(null);
+    if (!cancelled && !p.cancelled) pad.press?.(x-p.area.x,y-p.area.y);
+    return true;
+  }
+  function clear() {
+    for (const id of held.keys()) end(id,true);
+  }
+  function measurePad(pad: Pad) {
+    pad.measure(area => { if (pads.has(pad)) pads.set(pad,area); });
+  }
+  function register(pad: Pad) {
+    pads.set(pad,undefined);
+    measurePad(pad);
+    return () => {
+      pads.delete(pad);
+      for (const [id,p] of held) if (p.pad === pad) end(id,true);
+    };
+  }
+  return {hit, begin, move, end, register, clear, measurePad, measure: () => pads.forEach((_,pad) => measurePad(pad))};
+}
