@@ -35,7 +35,8 @@ function run(factories) {
     const { Device } = require('cape/gl');
     const eagle = game === 'eagle';
     const otter = game === 'otter' || game === 'dive';
-    const wild = game === 'wild' || eagle || otter;
+    const leopard = game === 'leopard';
+    const wild = leopard || game === 'wild' || eagle || otter;
     const farm = game === 'harvest';
     const Terrain = farm
       ? require('harvest/farm').Farmland
@@ -43,15 +44,17 @@ function run(factories) {
         ? require('wild/sim').Habitat
         : require('ridge/world').Valley;
     const v = new Terrain(world);
-    const art = otter
-      ? require('wild/lake').lakeArt
-      : eagle
-        ? require('wild/highlands').skyArt
-        : farm
-          ? require('harvest/art').landscape(v)
-          : wild
-            ? require('wild/art').wildArt
-            : undefined;
+    const art = leopard
+      ? require('wild/art').frostArt
+      : otter
+        ? require('wild/lake').lakeArt
+        : eagle
+          ? require('wild/highlands').skyArt
+          : farm
+            ? require('harvest/art').landscape(v)
+            : wild
+              ? require('wild/art').wildArt
+              : undefined;
     if (farm) v.receive(state);
     const canvas = document.querySelector('canvas');
     const gl = canvas.getContext('webgl2', {
@@ -108,6 +111,7 @@ function run(factories) {
           scent: true,
           mount: { distance: 3.86, lift: 0.66, shoulder: 0.34, anchor: 0.75, eyes: 0.95 },
         });
+      if (leopard) lens.pitch = -0.263;
       if (otter) {
         frame.mount = {
           distance: 2.78,

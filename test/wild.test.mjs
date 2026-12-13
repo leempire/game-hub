@@ -357,3 +357,44 @@ test('四个时段的光源与雾色在换相时连续，午夜过后可以循�
     compare(daylight(i - 1e-7), daylight(i % 4));
   }
 });
+
+test('雪豹的滞空位置、高差、落点、连跳和伏击与服务端逐项一致', () => {
+  const sample = JSON.parse(execFileSync('python',['-c',`
+from pathlib import Path
+from app.game import wild_frost as g
+from app.game.wild_frost_world import Massif
+import random,copy,json
+w=Massif(Path("app/game/wild_frost_land.bin").read_bytes())
+cases=[]
+rng=random.Random(2048)
+def add(s,cmd):
+ old=copy.deepcopy(s)
+ g.advance(w,s,cmd)
+ cases.append(dict(old=old,current=copy.deepcopy(s),cmd=cmd))
+s=g.start(w)
+add(s,[[8,0,0,4]])
+add(s,[[8,0,0,0]])
+for i in range(6):
+ s=g.start(w)
+ s["found"]=list(range(6))
+ g.travel(w,s,i)
+ add(s,[[26,0,0,8],[28,0,0,8]])
+ add(s,[[15,0,-100,5],[24,-40,85,1]])
+for i in range(53):
+ s=g.start(w)
+ s['found']=list(range(6))
+ g.travel(w,s,i%6)
+ s.update(tick=rng.randint(0,7000),talents=[rng.randint(0,3) for _ in range(4)])
+ add(s,[[rng.randint(1,14),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(16)] for _ in range(17)])
+print(json.dumps(dict(world=w.data,cases=cases)))
+`],{cwd:new URL('../server/',import.meta.url),encoding:'utf8',maxBuffer:8_000_000}));
+ const land=new Habitat(sample.world);
+ for(const [i,c] of sample.cases.entries()){
+  const backup=JSON.stringify(c.old);
+  compare(replay(land,c.old,c.cmd),c.current,'crag '+i);
+  assert.equal(JSON.stringify(c.old),backup);
+ }
+ assert.equal(sample.cases[0].current.leap,8);
+ assert.equal(sample.cases[1].current.cat.drops,1);
+ assert.equal(sample.cases[2].current.cat.best,2);
+});

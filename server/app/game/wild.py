@@ -42,6 +42,10 @@ def learn(s, i, book=H):
 
 
 def progress(s):
+    if 'cat' in s:
+        return dict(hare=s['kills'][0], deer=s['kills'][1], goat=s['kills'][2], stock=s['stock'],
+                    west=int(1 in s['found']), east=int(2 in s['found']), south=int(5 in s['found']),
+                    chain=s['cat']['best'], prints=len(s['cat']['prints']))
     if 'water' in s:
         return dict(carp=s['kills'][0], trout=s['kills'][1], gold=s['kills'][2], stock=s['stock'],
                     west=int(1 in s['found']), twins=int(5 in s['found']), deep=int(s['water']['deep']),
@@ -120,9 +124,12 @@ def _pack(w, s):
     tick = s['tick']
     spawns, book = w.data['spawns'], w.data['hunt']
     air = s.get('air')
+    cat = s.get('cat')
     scent = (H['stalk'] if s['stealth'] else H['dash'] if s['sprint'] else 1) * factor(s, 1)
     if air:
         scent = factor(s, 1, book)
+    if cat and s['leap']:
+        scent *= w.data['cat']['slow']
     wx, wz = math.sin(wind(tick)), -math.cos(wind(tick))
     for i, a in enumerate(s['beasts']):
         if a['down']:
@@ -140,20 +147,30 @@ def _pack(w, s):
         prey = w.data['species'][k]
         if air:
             dist = math.hypot(dist, s['y']-w.ground(a['x'],a['z'])-prey['center'])
-        if s['leap'] and not s['hit'] and dist <= book['touch'] + prey['size']:
+        if cat and s['leap']:
+            dist = math.hypot(dist, max(0, abs(s['y'] - w.ground(a['x'], a['z'])) - prey['center']))
+        attack = not cat or (cat['shelf'] < 0 and s['leap'] <= w.data['cat']['reachFrames'] and cat['target'] in (-1, i))
+        if attack and s['leap'] and not s['hit'] and dist <= book['touch'] + prey['size']:
             if not w.blocked(a['x']-dx*.5, s['y']+.32, a['z']-dz*.5, .07):
                 surprise = a['flight'] <= tick or tick - a['alarm'] <= book['ambush']
+                if cat and cat['high']:
+                    surprise = True
                 s['hit'] = True
                 if prey['vigor'] == 1 or surprise or a['daze'] > tick:
                     wild_pack.credit(s, i)
                     _capture(w, s, a, k, surprise)
+                    if cat and cat['high']:
+                        cat['drops'] += 1
+                        s['xp'] += w.data['cat']['bonus']
+                        s['carry'] += 1
                     continue
                 a['daze'] = tick + H['daze']
                 a['flight'] = tick + H['aggro']
                 a['alarm'] = tick - book['ambush'] - 1
         exposed = (wx*dx + wz*dz) / max(.001, dist)
         # 扑跃锁定前一刻的姿态，避免潜伏后刚起跳就丢失突袭。
-        if dist < prey['alert'] * scent * (1 + book['wind']*exposed):
+        hidden = cat and s['leap'] and cat['shelf'] < 0 and cat['target'] == i
+        if not hidden and dist < prey['alert'] * scent * (1 + book['wind']*exposed):
             if not a['flight'] or a['flight'] < tick:
                 a['alarm'] = tick
             a['flight'] = tick + H['aggro']
@@ -208,7 +225,7 @@ def _step(w, s, ax, az, flags):
         speed = H['jumpSpeed'] * factor(s, 2)
     else:
         power = min(1, math.hypot(ax, az)/100)
-        speed = power * (R['swim'] if swim else H['walk'] if s['stealth']
+        speed = power * (R['swim'] if swim else w.data['hunt']['walk'] if s['stealth']
                          else R['run']*factor(s, 0) if s['sprint'] else R['speed'])
         if s['sprint']:
             s['energy'] = max(0, s['energy'] - H['drain'])
@@ -229,7 +246,8 @@ def _step(w, s, ax, az, flags):
             v = z
         s['meters'] += math.hypot(u-x, v-z)
         s.update(x=u, z=v, y=w.ground(u, v))
-    wild_pack.advance(w, s, flags & 8)
+    if "pack" in s:
+        wild_pack.advance(w, s, flags & 8)
     _pack(w, s)
     if speed:
         _sites(w, s)

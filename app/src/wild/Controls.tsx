@@ -5,6 +5,7 @@ import { BattlePad } from '../StarfallTouch';
 import { WorldPads } from '../WorldPads';
 import { wildColors as c } from '../theme';
 import { angle, meters, clamp } from '../ridge/world';
+import { ledge } from './climb';
 import { echo } from './pack';
 import { faces } from './Watches';
 import { timeOfDay } from './cycle';
@@ -125,11 +126,14 @@ function Bearing({ game, state, width, height }: Layout) {
   const shell = basin?.shells[state.shell];
   const depth = Math.max(0, -p.y);
   const arrowTo = state.route[0];
-  const waypoint = shell
-    ? { x: shell[0], z: shell[1], name: '河蚌' }
-    : thermal
-      ? { x: thermal[0], z: thermal[1], name: '风线' }
-      : game.v.data.places[state.mark];
+  const shelf = game.v.data.cat?.shelves[state.shelf];
+  const waypoint = shelf
+    ? { x: shelf[0], z: shelf[1], name: '岩台' }
+    : shell
+      ? { x: shell[0], z: shell[1], name: '河蚌' }
+      : thermal
+        ? { x: thermal[0], z: thermal[1], name: '风线' }
+        : game.v.data.places[state.mark];
   const air = p.air;
   const alt = Math.round(p.y - game.v.ground(p.x, p.z));
   const delta = waypoint ? Math.round(game.v.ground(waypoint.x, waypoint.z) - p.y) : 0;
@@ -230,9 +234,13 @@ function Bearing({ game, state, width, height }: Layout) {
                 ' m'
               : air
                 ? guidance + ' · 离地 ' + alt + ' m'
-                : waypoint
-                  ? '巢穴标记'
-                  : (signal?.status ?? '嗅闻寻找足迹')}
+                : shelf
+                  ? ledge(game.v, p) >= 0
+                    ? '点亮时跃台'
+                    : '朝标记靠近'
+                  : waypoint
+                    ? '巢穴标记'
+                    : (signal?.status ?? '嗅闻寻找足迹')}
           </Text>
         </View>
         {water && basin && (
@@ -337,7 +345,10 @@ export function Controls(props: Layout) {
     r = 13;
   const sky = !!state.wolf.air;
   const water = !!state.wolf.water;
-  const jump = water ? '突进' : sky ? '俯冲' : '扑跃';
+  const crags = game.v.data.cat,
+    cat = state.wolf.cat;
+  const climbable = !!crags && !!cat && ledge(game.v, state.wolf) >= 0;
+  const jump = cat ? '跃扑' : water ? '突进' : sky ? '俯冲' : '扑跃';
   const p = state.wolf,
     pack = p.pack,
     family = game.v.data.family;
@@ -351,7 +362,9 @@ export function Controls(props: Layout) {
         ? 'WASD 游动　C 下潜　R 上浮　空格突进'
         : sky
           ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
-          : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
+          : cat
+            ? 'WASD 移动　G 跃台　空格跃扑'
+            : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
       : '');
   const compact = width < 605;
   return (
@@ -445,6 +458,19 @@ export function Controls(props: Layout) {
         selected={state.mode === 2}
         onPress={() => game.stance(2)}
       />
+      {cat && crags && (
+        <Action
+          id="climb"
+          name="layers-outline"
+          right={r}
+          bottom={large + size + 32}
+          size={size}
+          label={climbable ? (cat.until > p.tick && cat.last >= 0 ? '连跳' : '跃台') : '寻台'}
+          selected={climbable && !p.leap && p.ready <= p.tick + 1 && p.energy >= crags.cost}
+          dim={!!p.leap || (climbable && (p.energy < crags.cost || p.ready > p.tick + 1))}
+          onPress={() => game.climb()}
+        />
+      )}
       {!!pack && !!family && (
         <Action
           id="howl"

@@ -1,6 +1,7 @@
 import { angle, clamp, meters, type Order } from '../ridge/world';
 import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
+import { approach, arc, ledge } from './climb';
 import { echo } from './pack';
 import { marked, timeOfDay } from './cycle';
 import { daylight } from './daylight';
@@ -65,6 +66,7 @@ export interface Signal {
   heading: number;
   status: string;
   reach: number;
+  landing?: number[];
   leap: boolean;
   close: boolean;
 }
@@ -84,6 +86,7 @@ export interface Snapshot {
   quarry: number;
   mark: number;
   thermal: number;
+  shelf: number;
   shell: number;
   route: { x: number; z: number }[];
   mode: number;
@@ -169,6 +172,37 @@ export function track(w: Habitat, s: Wolf, i: number): Signal | null {
                 : '可以俯冲';
     return { index: i, kind, distance, heading, status, reach: air.cast, leap, close };
   }
+  if (s.cat && w.data.cat) {
+    const { drop, reach } = approach(w, s, a);
+    const hit = !s.leap && distance <= reach ? arc(w, s, heading) : null;
+    const leap = hit?.target === i;
+    const status = s.leap
+      ? s.cat.shelf >= 0
+        ? '跃台中'
+        : '跃扑中'
+      : leap
+        ? hit.high
+          ? '高处伏击'
+          : '可以跃扑'
+        : distance > reach
+          ? '继续靠近'
+          : drop < -w.data.cat.up
+            ? '寻找高处'
+            : drop > w.data.cat.down
+              ? '先下到缓坡'
+              : '换个角度';
+    return {
+      index: i,
+      kind,
+      distance,
+      heading,
+      status,
+      reach,
+      leap,
+      landing: leap ? hit.end : undefined,
+      close: distance <= r.reach,
+    };
+  }
   const reach =
     ((h.jumpSpeed * factor(w, s, 2) -
       (dazed ? prey.speed * h.slowed : flee ? prey.speed : prey.speed * 0.48)) *
@@ -244,6 +278,7 @@ export class Hunt {
   private track = -1;
   private mark = -1;
   private thermal = -1;
+  private shelf = -1;
   private shell = -1;
   private route: { x: number; z: number }[] = [];
   private shellDelay = 0;
@@ -283,6 +318,7 @@ export class Hunt {
     this.s = clone(saved.state);
     this.heading = this.yaw = this.s.yaw;
     if (this.s.water) this.pitch = this.s.y < -0.43 ? -0.14 : -0.31;
+    if (this.s.cat) this.pitch = -0.351;
     if (this.s.air) this.pitch = this.s.air.flying ? -0.35 : -0.545;
     this.track = closest(v, this.s);
     this.publish();
@@ -320,6 +356,14 @@ export class Hunt {
   }
   private publish() {
     const sign = track(this.v, this.s, this.track);
+    if (this.s.cat && sign?.leap && this.v.data.cat) {
+      const { aim, near } = this.v.data.cat;
+      const cone = this.options.assist && this.sniff ? 1.34 : aim;
+      if (sign.distance >= near && Math.abs(angle(sign.heading - this.yaw)) >= cone) {
+        sign.leap = false;
+        sign.status = '转向猎物';
+      }
+    }
     const busy = !!(this.pending || this.inflight?.learn != null || this.inflight?.travel != null);
     this.state = {
       ready: this.ready,
@@ -330,6 +374,7 @@ export class Hunt {
       revision: this.saved.revision,
       wolf: {
         ...this.s,
+        ...(this.s.cat ? { cat: { ...this.s.cat, prints: this.s.cat.prints.slice() } } : {}),
         ...(this.s.pack ? { pack: { ...this.s.pack, kin: this.s.pack.kin.slice() } } : {}),
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
@@ -348,6 +393,7 @@ export class Hunt {
       quarry: this.quarry,
       mark: this.mark,
       thermal: this.thermal,
+      shelf: this.shelf,
       shell: this.shell,
       route: this.route.slice(),
       mode: this.mode,
@@ -399,15 +445,19 @@ export class Hunt {
     if (!this.ready) return;
     this.active = true;
     this.sound();
-    if (this.s.water && this.v.data.hunt.story[this.s.chapter]?.field === 'shells') this.toShell();
+    if (this.s.cat && ['chain', 'prints'].includes(this.v.data.hunt.story[this.s.chapter]?.field))
+      this.locateShelf();
+    else if (this.s.water && this.v.data.hunt.story[this.s.chapter]?.field === 'shells') this.toShell();
     else if (this.s.air && this.v.data.hunt.story[this.s.chapter]?.field === 'soar') this.findThermal();
     else if (!this.s.leaps)
       this.hint(
-        this.s.water
-          ? '前面有银鲫 · 亮起时点突进'
-          : this.s.air
-            ? '瞄准坡下草兔 · 点俯冲出巢'
-            : '沿金色足迹靠近 · 亮起时扑跃',
+        this.s.cat
+          ? '朝坡下山兔点跃扑 · 高处有额外奖励'
+          : this.s.water
+            ? '前面有银鲫 · 亮起时点突进'
+            : this.s.air
+              ? '瞄准坡下草兔 · 点俯冲出巢'
+              : '沿金色足迹靠近 · 亮起时扑跃',
         5.5,
       );
     this.publish();
@@ -464,7 +514,7 @@ export class Hunt {
     this.publish();
   }
   private lock() {
-    this.thermal = this.mark = this.shell = -1;
+    this.shelf = this.thermal = this.mark = this.shell = -1;
     this.route = [];
     this.track = this.quarry >= 0 ? this.quarry : closest(this.v, this.s, this.filter);
     const signal = track(this.v, this.s, this.track);
@@ -553,7 +603,47 @@ export class Hunt {
     this.hint('跟随气泡 · 下潜贴近河蚌');
     this.publish();
   }
+  private locateShelf() {
+    const s = this.s,
+      c = this.v.data.cat;
+    if (!c || !s.cat) return;
+    const i = ledge(this.v, s, false);
+    if (i < 0) return;
+    this.shelf = i;
+    this.mark = this.quarry = -1;
+    this.sniff = false;
+    const [x, z] = c.shelves[i];
+    this.yaw = Math.atan2(x - s.x, s.z - z);
+    this.pitch = -0.27;
+  }
+  findShelf() {
+    this.locateShelf();
+    this.panel = this.back = null;
+    this.sound();
+    this.hint('跟随岩台标记 · 按钮亮起时跃台');
+    this.publish();
+  }
+  climb() {
+    if (this.blocked()) return;
+    const s = this.s,
+      c = this.v.data.cat;
+    if (!c || !s.cat || s.leap) return;
+    const i = ledge(this.v, s);
+    if (i < 0) {
+      this.findShelf();
+      return;
+    }
+    if (s.ready > s.tick + 1) this.hint('落稳后再跳', 0.85);
+    else if (s.energy < c.cost) this.hint('先停下来恢复体力', 1.4);
+    else if (!arc(this.v, s, this.yaw, i)) this.hint('岩壁挡住了去路 · 换个角度', 1.3);
+    else {
+      this.howl = true;
+      this.jump = false;
+    }
+    this.publish();
+  }
   markSite(index: number) {
+    this.shelf = -1;
     this.thermal = -1;
     this.mark = index;
     this.shell = -1;
@@ -628,7 +718,8 @@ export class Hunt {
         this.stance(2);
         break;
       case 'g':
-        this.callPack();
+        if (this.s.cat) this.climb();
+        else this.callPack();
         break;
       case 'f':
         this.scent();
@@ -678,7 +769,7 @@ export class Hunt {
     this.yaw = angle(this.yaw + (2.3 * q) / r.rate);
     if (q) this.cooldown = this.clock + 1;
     const k = 100 / Math.max(1, Math.hypot(dx, dz));
-    const diving = p.water ?? p.air;
+    const diving = p.water ?? p.air ?? p.cat;
     this.track =
       p.pack && p.pack.target >= 0
         ? p.pack.target
@@ -787,7 +878,7 @@ export class Hunt {
     }
     let ax = Math.round((dx * Math.cos(aim) - dz * Math.sin(aim)) * k);
     let az = Math.round((dx * Math.sin(aim) + dz * Math.cos(aim)) * k);
-    const leap = this.jump && this.canLeap();
+    const leap = this.jump && this.canLeap() && !(p.cat && this.howl);
     const howl = this.howl;
     this.howl = false;
     const pack = p.pack,
@@ -797,7 +888,7 @@ export class Hunt {
       assisted = pack?.helped,
       caught = pack?.caught;
     // 驻足长嗥时朝镜头转身，以小幅度的合法轴输入同步朝向。
-    if (howl && !ax && !az && !leap) {
+    if (howl && pack && !ax && !az && !leap) {
       ax = Math.round(10 * Math.sin(this.yaw));
       az = -Math.round(10 * Math.cos(this.yaw));
     }
@@ -842,7 +933,44 @@ export class Hunt {
     const alert = signal ? p.beasts[signal.index].flight > p.tick : false;
     const priorPhase = Math.floor(timeOfDay(w, p));
     const trophies = p.cycle.marks.length;
+    const cat = p.cat,
+      c = w.data.cat;
+    const prints = cat?.prints.length,
+      drops = cat?.drops,
+      previousShelf = cat?.shelf ?? -1;
     step(w, p, ax, az, flags);
+    if (cat && c) {
+      if ((howl || leap) && !p.leap) this.hint('前方地形挡住了落点', 1.3);
+      if (howl && p.leap) this.emit('jump');
+      if (p.leap && cat.shelf >= 0 && !this.pointer) {
+        this.yaw = angle(this.yaw + 0.29 * angle(p.yaw - this.yaw));
+        this.pitch += (-0.33 - this.pitch) * 0.14;
+      }
+      if (previousShelf >= 0 && !p.leap) {
+        const linked = cat.streak > 1;
+        this.hint(
+          (linked
+            ? '连跳 ×' + cat.streak + ' · 体力 +' + c.refund
+            : prints === cat.prints.length
+              ? '抵达岩台'
+              : '经验 +' + c.prints) +
+            '　足迹 ' +
+            cat.prints.length +
+            '/' +
+            c.shelves.length,
+          2,
+        );
+        this.emit(linked ? 'reunion' : 'talent');
+        this.shelf = -1;
+        this.mode = 0;
+        if (['prints', 'chain'].includes(h.story[p.chapter]?.field)) this.locateShelf();
+        else {
+          this.sniff = true;
+          this.quarry = -1;
+          this.filter = -1;
+        }
+      }
+    }
     const phase = Math.floor(timeOfDay(w, p));
     if (phase !== priorPhase || trophies !== p.cycle.marks.length) this.quarry = -1;
     if (pack && family) {
@@ -910,23 +1038,34 @@ export class Hunt {
       const name = kind >= 0 ? w.data.species[w.data.spawns[kind][0]].name : '猎物';
       const gain = p.stock - stock + p.carry - carry;
       this.hint(
-        (assisted !== pack?.helped ? '协作捕获' : '捕获') +
+        (drops !== cat?.drops ? '高处伏击 · ' : assisted !== pack?.helped ? '协作捕获' : '捕获') +
           name +
           '　口粮 +' +
           gain +
-          (p.chapter === 1 ? (diver ? ' · 跟随气泡采贝' : air ? ' · 前往风线' : ' · 可回巢交粮') : ''),
+          (p.chapter === 1
+            ? cat
+              ? ' · 点跃台找足迹'
+              : diver
+                ? ' · 跟随气泡采贝'
+                : air
+                  ? ' · 前往风线'
+                  : ' · 可回巢交粮'
+            : ''),
         3.2,
       );
       this.emit('catch');
       this.mode = 0;
       this.track = this.quarry >= 0 ? this.quarry : closest(w, p, this.filter);
+      if (cat && p.chapter !== chapter && h.story[p.chapter]?.field === 'prints') this.locateShelf();
       if (diver && p.chapter !== chapter && h.story[p.chapter]?.field === 'shells') this.toShell();
       if (air && p.chapter !== chapter && h.story[p.chapter]?.field === 'soar') this.findThermal();
     } else if (!hit && p.hit) {
       this.hint('猎物已减速 · 再扑一次', 2.3);
       this.emit('hit');
     } else if (
-      diving ? hadDive && !p.leap && !p.hit : p.leaps && p.tick === p.ready - h.cooldown + h.leap && !p.hit
+      diving
+        ? hadDive && previousShelf < 0 && !p.leap && !p.hit
+        : p.leaps && p.tick === p.ready - h.cooldown + h.leap && !p.hit
     )
       this.hint(
         diver ? '突进落空 · 留意深度差' : air ? '俯冲落空 · 亮起时再试' : '扑空了 · 靠近后再试',
@@ -1020,7 +1159,7 @@ export class Hunt {
     const yaw = title ? angle(p.yaw + (p.air ? 2.54 : 2.17) + Math.sin(this.clock * 0.13) * 0.28) : this.yaw;
     const submerged = !!p.water && p.y < (this.v.data.water?.breath ?? -0.43);
     const pitch = title ? (p.water ? (submerged ? -0.089 : -0.166) : p.air ? -0.112 : -0.072) : this.pitch;
-    const sign = track(this.v, p, this.track);
+    const sign = p.cat ? this.state.signal : track(this.v, p, this.track);
     const h = this.v.data.hunt;
     const jump = p.leap ? Math.sin(Math.PI * (1 - p.leap / h.leap)) : 0;
     const crouch = p.stealth ? 0.216 : 0;
@@ -1058,14 +1197,15 @@ export class Hunt {
             }
           : {
               anchor: 0.765 - crouch,
-              distance: aspect < 1 ? 4.7 : 3.89,
-              lift: 0.746 - crouch * 0.52 + Math.min(0.48, p.speed * 0.032),
-              shoulder: aspect < 1 ? 0 : 0.47,
+              distance: aspect < 1 ? 4.7 : p.cat ? 4.27 : 3.89,
+              lift: (p.cat ? 1.16 : 0.746) - crouch * 0.52 + Math.min(0.48, p.speed * 0.032),
+              shoulder: aspect < 1 ? 0 : p.cat ? 0.923 : 0.47,
               eyes: this.v.rules.eyes - crouch + 0.23 * jump,
             };
     return {
       wolf: p,
       marked: marked(this.v, p),
+      landing: !title && p.cat && !p.leap && this.state.canLeap && sign?.leap ? sign.landing : undefined,
       light: daylight(timeOfDay(this.v, p), this.art.sun),
       trip: { x: p.x, y: p.y, z: p.z, meters: p.meters, yaw: p.yaw, tick: p.tick, vy: 0 },
       lens: { yaw, pitch, zoom: 1, aspect },
@@ -1147,10 +1287,10 @@ export class Hunt {
         this.s = replay(this.v, save.state, this.queue);
         if (cmd.travel != null) {
           this.heading = this.yaw = this.s.yaw;
-          this.pitch = this.s.water ? -0.31 : this.s.air ? -0.545 : -0.13;
-          this.thermal = this.mark = this.shell = -1;
+          this.pitch = this.s.water ? -0.31 : this.s.air ? -0.545 : this.s.cat ? -0.351 : -0.13;
+          this.shelf = this.thermal = this.mark = this.shell = -1;
           this.route = [];
-          if (this.s.air || this.s.water) this.sniff = true;
+          if (this.s.air || this.s.water || this.s.cat) this.sniff = true;
           this.mode = 0;
           this.launched = this.s.meters;
           this.quarry = -1;

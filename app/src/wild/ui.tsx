@@ -8,7 +8,7 @@ import type { Hunt, Snapshot } from './hunt';
 import { rank } from './sim';
 
 export type Glyph = React.ComponentProps<typeof Ionicons>['name'];
-export type Animal = 'wolf' | 'eagle' | 'otter';
+export type Animal = 'wolf' | 'eagle' | 'otter' | 'leopard';
 export type ChangeAnimal = (animal: Animal) => void;
 export interface Layout {
   change: ChangeAnimal;
@@ -106,7 +106,7 @@ export function Meter({ value, color, height = 5 }: { value: number; color: stri
   );
 }
 
-export const animalName = { wolf: '灰狼', eagle: '金雕', otter: '水獭' };
+export const animalName = { wolf: '灰狼', eagle: '金雕', otter: '水獭', leopard: '雪豹' };
 export function SwitchAnimal({
   animal,
   change,
@@ -120,7 +120,7 @@ export function SwitchAnimal({
 }) {
   return (
     <View style={[s.row, { justifyContent: 'center' }]}>
-      {(['wolf', 'eagle', 'otter'] as const)
+      {(['wolf', 'eagle', 'otter', 'leopard'] as const)
         .filter((k) => k !== animal)
         .map((k) => (
           <Pressable
@@ -135,13 +135,14 @@ export function SwitchAnimal({
               s.key,
               {
                 backgroundColor: c.glass,
-                paddingHorizontal: small ? 7 : 12,
+                paddingHorizontal: small ? 6 : 10,
+                minWidth: 44,
                 gap: small ? 4 : 7,
                 opacity: disabled ? 0.5 : pressed ? 0.72 : 1,
               },
             ]}
           >
-            {k === 'eagle' ? (
+            {small ? null : k === 'eagle' ? (
               <Svg width={small ? 21 : 26} height={23} viewBox="0 0 32 24">
                 <Path
                   d="M1 2Q9 4 14 10L16 8L19 8L21 10L18 10Q23 6 31 2L28 7L25 8L28 8L24 12L20 13L17 16L19 21L16 22L13 21L15 16L11 13L7 12L4 8L8 9L4 7Z"
@@ -149,7 +150,11 @@ export function SwitchAnimal({
                 />
               </Svg>
             ) : (
-              <Ionicons name={k === 'wolf' ? 'paw' : 'water-outline'} size={19} color={c.honey} />
+              <Ionicons
+                name={k === 'leopard' ? 'snow-outline' : k === 'wolf' ? 'paw' : 'water-outline'}
+                size={19}
+                color={c.honey}
+              />
             )}
             <Text numberOfLines={1} maxFontSizeMultiplier={1.04} style={[s.label, { color: c.honey }]}>
               {(small ? '' : '切换') + animalName[k]}
@@ -164,10 +169,12 @@ export function Loading({
   percent = 0,
   sky = false,
   water = false,
+  snow = false,
 }: {
   percent?: number;
   sky?: boolean;
   water?: boolean;
+  snow?: boolean;
 }) {
   return (
     <View testID="wild-loading" style={[s.fill, s.center, { gap: 16, backgroundColor: c.deep }]}>
@@ -177,23 +184,29 @@ export function Loading({
         <Meter value={Math.max(3, percent) / 100} color={c.honey} height={3} />
       </View>
       <Text numberOfLines={1} style={[s.desc, s.num]}>
-        {water
+        {snow
           ? percent < 29
-            ? '游向碧流湖'
+            ? '登上云脊雪岭'
             : percent < 80
-              ? '寻找湖底水草'
-              : '跟上鱼群'
-          : sky
+              ? '穿过冰川'
+              : '寻找岩台'
+          : water
             ? percent < 29
-              ? '飞往台地'
+              ? '游向碧流湖'
               : percent < 80
-                ? '铺展峡江'
-                : '寻找风向'
-            : percent < 29
-              ? '走进河谷'
-              : percent < 80
-                ? '铺展山林'
-                : '寻找足迹'}
+                ? '寻找湖底水草'
+                : '跟上鱼群'
+            : sky
+              ? percent < 29
+                ? '飞往台地'
+                : percent < 80
+                  ? '铺展峡江'
+                  : '寻找风向'
+              : percent < 29
+                ? '走进河谷'
+                : percent < 80
+                  ? '铺展山林'
+                  : '寻找足迹'}
         　{percent}%
       </Text>
     </View>
@@ -207,7 +220,15 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
     existing = !!state.revision;
   const sky = !!p.air,
     water = !!p.water;
-  const begin = existing ? '继续追踪' : water ? '游入碧流湖' : sky ? '展翅出巢' : '踏入野境';
+  const begin = existing
+    ? '继续追踪'
+    : p.cat
+      ? '走入雪岭'
+      : water
+        ? '游入碧流湖'
+        : sky
+          ? '展翅出巢'
+          : '踏入野境';
   const size = tall ? 40 : compact ? 34 : Math.min(55, Math.round(width * 0.061));
   const pad = tall ? 24 : Math.max(26, Math.min(91, width * 0.066));
   return (
@@ -251,7 +272,13 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
             <Path d="M0 19 9 4 12 9 6 19H0ZM10 19 17 6 25 19H10Z" fill={c.honey} />
           </Svg>
           <Text style={[s.label, s.shadow, { letterSpacing: 3, fontSize: 12, color: c.honey }]}>
-            {water ? '碧流湖　/　水獭' : sky ? '风蚀台地　/　金雕' : '秋日河谷　/　灰狼'}
+            {p.cat
+              ? '云脊雪岭　/　雪豹'
+              : water
+                ? '碧流湖　/　水獭'
+                : sky
+                  ? '风蚀台地　/　金雕'
+                  : '秋日河谷　/　灰狼'}
           </Text>
         </View>
         <Text
@@ -265,11 +292,13 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
           <Text style={[s.label, s.shadow, { color: c.bone, letterSpacing: 1 }]}>
             {existing
               ? '等级 ' + rank(game.v, p) + '　·　巢穴 ' + p.found.length + ' / ' + game.v.data.places.length
-              : water
-                ? '潜进碧色的深水，寻找同伴的记号'
-                : sky
-                  ? '乘热风越过峡江，寻找失散的幼雕'
-                  : '沿气味追猎，循足迹与族群重聚'}
+              : p.cat
+                ? '循着岩台的爪印，找回走失的幼崽'
+                : water
+                  ? '潜进碧色的深水，寻找同伴的记号'
+                  : sky
+                    ? '乘热风越过峡江，寻找失散的幼雕'
+                    : '沿气味追猎，循足迹与族群重聚'}
           </Text>
         )}
         {!tall && (
@@ -310,14 +339,18 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
         />
       </View>
       <View style={[s.row, { position: 'absolute', top: 9, right: 12 }]}>
-        <SwitchAnimal animal={water ? 'otter' : sky ? 'eagle' : 'wolf'} small={width < 495} change={change} />
+        <SwitchAnimal
+          animal={p.cat ? 'leopard' : water ? 'otter' : sky ? 'eagle' : 'wolf'}
+          small={width < 622}
+          change={change}
+        />
         {Platform.OS === 'web' && (
           <Key
             id="fullscreen"
             icon={full ? 'contract-outline' : 'expand-outline'}
             label={width < 374 ? '全屏' : full ? '退出全屏' : '全屏'}
             press={fullscreen}
-            style={{ backgroundColor: c.glass, paddingHorizontal: 11 }}
+            style={{ backgroundColor: c.glass, paddingHorizontal: width < 370 ? 5 : 11 }}
           />
         )}
         <Pressable

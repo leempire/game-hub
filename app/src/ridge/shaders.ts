@@ -282,6 +282,10 @@ void main(){
     snowline=224.+(pattern-.5)*63.+(mottled-.5)*15.;
     cliff=max(smoothstep(.094,.49,1.-normal.y+(grit-.5)*.17),smoothstep(123.,192.,h+pattern*17.));
   }
+#ifdef FROST
+  snowline=32.+(pattern-.5)*37.+(mottled-.5)*16.+(grit-.5)*9.;
+  cliff=max(cliff,smoothstep(14.,39.,h+(pattern-.3)*21.));
+#endif
   float ice=smoothstep(snowline-6.,snowline+12.,h)*
     smoothstep(.27,.655,normal.y+(grit-.5)*.34+(h-150.)*.0012);
   vec3 albedo=vec3(.0),bump=vec3(.0);
@@ -296,6 +300,9 @@ void main(){
       float dry=smoothstep(7.,73.,h+(pattern-.5)*31.);
       meadow*=mix(vec3(.85,.942,.941),vec3(1.53,1.111,.814),dry*.73+.24*pattern);
     }
+#ifdef FROST
+    meadow=mix(meadow*vec3(1.32,1.053,.92),vec3(.82,.899,.95),ice);
+#endif
     if(autumn>.5)meadow*=mix(vec3(1.46,1.031,.773),vec3(1.12,.99,.862),mottled);
     float trail=smoothstep(.11,.81,mask.r+(grit-.53)*.41);
     vec3 dirt=texture(pathTex,field*.222).rgb;
@@ -329,6 +336,9 @@ void main(){
     }
     float snowTex=mix(texture(snow,p.xz*.14).r,.62+(pattern-.5)*.296+(mottled-.5)*.13,smoothstep(22.,215.,dist));
     vec3 white=vec3(.92,.973,1.032)*(.62+snowTex*.58);
+#ifdef FROST
+    white=vec3(.774,.816,.894)*(.54+snowTex*.57+(grit-.5)*.11);
+#endif
     normal=normalize(normal+bump*(.81-.52*ice)*cliff*(1.-.99*smoothstep(63.,340.,dist)));
     albedo=mix(albedo,mix(gray,white,ice),cliff);
   }
@@ -515,6 +525,13 @@ void main(){
   if(mirror>.5&&p.y<-.1) discard;
   vec3 color=sampleLeaf()*info.y;
   float f=local.y/info.z;
+#ifdef FROST
+  if(info.x<1.5){
+    float frost=smoothstep(12.,62.,p.y)*smoothstep(.49,.82,f+.14*color.g);
+    color=mix(color*vec3(.86,.92,1.),vec3(.83,.91,.99),.74*frost);
+  }
+  else if(info.x<2.5) color*=vec3(1.31,1.066,.88);
+#endif
   vec3 n;
   float back=.0,ao=1.;
   if(info.x<.5){
@@ -591,6 +608,11 @@ void main(){
   int k=int(material+.5);
   float gloss=.035;
   float spec=32.;
+#ifdef FROST
+  // 躯干环纹以脊线为中线铺开，斑点绑定骨骼局部坐标，转头与腾跃时随皮毛一起运动。
+  int pelage=k;
+  if(k==16||k==17)k=6;
+#endif
   if(k>=1&&k<=6){
     vec2 cloth=vec2(coord.x+coord.z*.72,coord.y+coord.z*.26);
     vec4 detail=texture(noiseTex,cloth*vec2(4.1,1.7));
@@ -611,6 +633,21 @@ void main(){
         color*=.54+.89*fibre;
         normal=normalize(normal+vec3(fibre.r-.51,fibre.b-.47,fibre.g-.49)*.27);
       }
+#ifdef FROST
+      if(pelage==16||pelage==17){
+        bool ring=pelage==16;
+        vec2 st=ring?vec2(coord.z*9.2,atan(coord.x,coord.y-.635)*1.91)
+                    :vec2(coord.x+coord.z*.71,coord.y-coord.z*.54)*18.;
+        st+=vec2(.14*sin(st.y*2.3),.15*sin(st.x*2.7))+.127*(fur.rg-.5);
+        st.x+=.5*mod(floor(st.y),2.);
+        vec2 grain=texture(noiseTex,(floor(st)+.5)/256.).rg;
+        vec2 cell=fract(st)-.5+(grain-.5)*.18;
+        float d=length(cell*vec2(.96,1.12));
+        float mark=1.-smoothstep(.26,.39,d+.095*(grain.y-.58));
+        if(ring)mark*=.24+.76*smoothstep(.065,.24,d+.159*(fur.x-.44));
+        color=mix(color,vec3(.072,.068,.077),.93*mark);
+      }
+#endif
       gloss=.056;
     }
   }else if(k==7){
