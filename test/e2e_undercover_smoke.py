@@ -31,7 +31,7 @@ def serve(port, db_path):
 
 def browser_checks(api):
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get("GAMEHUB_TEST_CHROMIUM"))
         pages, players, errors = [], [], []
         received = [[] for _ in range(4)]
         sent = [[] for _ in range(4)]
@@ -213,10 +213,14 @@ def browser_checks(api):
         def vote(uid, target, phase_id):
             seat = seats[uid]
             page = pages[seat]
-            state(seat, lambda game: game["phase_id"] == phase_id)
+            game = state(seat, lambda game: game["phase_id"] == phase_id)
             expect(page.get_by_test_id(f"undercover-vote-{uid}")).not_to_be_visible()
             before = sum(message["type"] == "undercover_vote" for message in sent[seat])
-            page.get_by_test_id(f"undercover-vote-{target}").click()
+            candidate = page.get_by_test_id(f"undercover-vote-{target}")
+            clue = next(item["text"] for item in game["clues"]
+                        if item["user_id"] == target and item["round"] == game["round"])
+            expect(candidate).to_contain_text(clue)
+            candidate.click()
             assert sum(message["type"] == "undercover_vote" for message in sent[seat]) == before
             page.get_by_test_id("undercover-vote-confirm").click()
             outgoing = [message for message in sent[seat] if message["type"] == "undercover_vote"]
