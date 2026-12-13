@@ -27,6 +27,7 @@ export const enum Material {
   Glow,
   Cascade,
   Foam,
+  Feather,
 }
 export const tint = (color: number, amount: number) => {
   const channel = (s: number) => Math.max(0, Math.min(255, Math.round(((color >> s) & 255) * amount)));

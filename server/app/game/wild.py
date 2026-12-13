@@ -2,33 +2,34 @@
 import math
 
 from .landscape import clamp
-from .wild_world import DENS, HUNT as H, PREY, RULES as R, SPAWNS, Range
+from .wild_world import HUNT as H, RULES as R, Range
 
 
-def _animal(i):
-    _, x, z = SPAWNS[i]
+def _animal(i, spawns):
+    _, x, z = spawns[i]
     return dict(x=x, z=z, yaw=math.sin(i*13.2)*3, flight=0, alarm=-100, daze=0, down=0, speed=0)
 
 
 def start(world: Range):
-    p = DENS[0]
+    p = world.data['places'][0]
+    spawns = world.data['spawns']
     return dict(tick=0, meters=0, x=p['x'], z=p['z'], y=world.ground(p['x'], p['z']), yaw=p['yaw'],
-                energy=100, food=90, carry=0, stock=0, xp=0, talents=[0 for _ in H['talents']],
-                found=[0], kills=[0 for _ in PREY], hidden=0, chapter=0, leaps=0,
+                energy=100, food=90, carry=0, stock=0, xp=0, talents=[0 for _ in world.data['hunt']['talents']],
+                found=[0], kills=[0 for _ in world.data['species']], hidden=0, chapter=0, leaps=0,
                 leap=0, ready=0, hit=False, stealth=False, sprint=False, speed=0,
-                beasts=[_animal(i) for i in range(len(SPAWNS))])
+                beasts=[_animal(i, spawns) for i in range(len(spawns))])
 
 
 def rank(s):
     return sum(s['xp'] >= n for n in H['ranks'])
 
 
-def factor(s, i):
-    return 1 + s['talents'][i] * H['talents'][i]['step'] * .01
+def factor(s, i, book=H):
+    return 1 + s['talents'][i] * book['talents'][i]['step'] * .01
 
 
-def learn(s, i):
-    if not 0 <= i < len(H['talents']) or s['talents'][i] >= H['talents'][i]['cap']:
+def learn(s, i, book=H):
+    if not 0 <= i < len(book['talents']) or s['talents'][i] >= book['talents'][i]['cap']:
         raise ValueError('这项能力不能再提升')
     if rank(s) <= 1 + sum(s['talents']):
         raise ValueError('需要更多天赋点')
@@ -36,18 +37,23 @@ def learn(s, i):
 
 
 def progress(s):
+    if 'air' in s:
+        count = len(s['air']['used'])
+        return dict(hare=s['kills'][0], marmot=s['kills'][1], bird=s['kills'][2],
+                    soar=count, thermals=count, stock=s['stock'],
+                    west=int(1 in s['found']), east=int(2 in s['found']))
     return dict(hare=s['kills'][0], deer=s['kills'][1], goat=s['kills'][2], stock=s['stock'],
                 birch=int(1 in s['found']), bay=int(2 in s['found']))
 
 
-def _story(s):
+def _story(s, book=H):
     values = progress(s)
-    while s['chapter'] < len(H['story']):
-        chapter = H['story'][s['chapter']]
+    while s['chapter'] < len(book['story']):
+        chapter = book['story'][s['chapter']]
         if values[chapter['field']] < chapter['goal']:
             break
         s['chapter'] += 1
-        s['xp'] += H['quest']
+        s['xp'] += book['quest']
 
 
 def _stash(s):
@@ -58,37 +64,39 @@ def _stash(s):
 def travel(w, s, i):
     if i not in s['found']:
         raise ValueError('先亲自发现这座巢穴')
-    d = DENS[i]
+    d = w.data['places'][i]
     _stash(s)
     s.update(x=d['x'], z=d['z'], y=w.ground(d['x'], d['z']), yaw=d['yaw'], leap=0,
              energy=100, speed=0, stealth=False, sprint=False, food=max(55, s['food']))
-    _story(s)
+    _story(s, w.data['hunt'])
 
 
-def _sites(s):
-    for i, d in enumerate(DENS):
-        if abs(d['x'] - s['x']) > R['explore']:
+def _sites(w, s):
+    for i, d in enumerate(w.data['places']):
+        if abs(d['x'] - s['x']) > w.rules['explore']:
             continue
         distance = math.hypot(d['x'] - s['x'], d['z'] - s['z'])
-        if distance <= R['explore'] and i not in s['found']:
+        if 'air' in s:
+            distance = math.hypot(distance, s['y']-w.ground(d['x'], d['z']))
+        if distance <= w.rules['explore'] and i not in s['found']:
             s['found'].append(i)
-            s['xp'] += H['discovery']
-            _story(s)
-        if s['carry'] and distance < H['stash']:
+            s['xp'] += w.data['hunt']['discovery']
+            _story(s, w.data['hunt'])
+        if s['carry'] and distance < w.data['hunt']['stash']:
             _stash(s)
-            _story(s)
+            _story(s, w.data['hunt'])
 
 
-def _capture(s, a, k, surprise):
-    prey = PREY[k]
+def _capture(w, s, a, k, surprise):
+    prey = w.data['species'][k]
     a.update(down=s['tick'] + prey['delay'], speed=0, flight=0, daze=0)
     s['kills'][k] += 1
     s['hidden'] += int(surprise)
     s['carry'] += prey['rations']
-    s['xp'] += prey['xp'] + (H['hiddenBonus'] if surprise else 0)
+    s['xp'] += prey['xp'] + (w.data['hunt']['hiddenBonus'] if surprise else 0)
     s['food'] = min(100, s['food'] + prey['restore'])
-    s['energy'] = min(100, s['energy'] + H['recoverHunt'])
-    _story(s)
+    s['energy'] = min(100, s['energy'] + w.data['hunt']['recoverHunt'])
+    _story(s, w.data['hunt'])
 
 
 def wind(tick):
@@ -99,35 +107,41 @@ def wind(tick):
 
 def _pack(w, s):
     tick = s['tick']
+    spawns, book = w.data['spawns'], w.data['hunt']
+    air = s.get('air')
     scent = (H['stalk'] if s['stealth'] else H['dash'] if s['sprint'] else 1) * factor(s, 1)
+    if air:
+        scent = factor(s, 1, book)
     wx, wz = math.sin(wind(tick)), -math.cos(wind(tick))
     for i, a in enumerate(s['beasts']):
         if a['down']:
             if tick < a['down']:
                 continue
-            a = s['beasts'][i] = _animal(i)
+            a = s['beasts'][i] = _animal(i, spawns)
         dx, dz = a['x']-s['x'], a['z']-s['z']
         dist = math.hypot(dx, dz)
-        if dist > H['view']:
+        if dist > book['view']:
             # 远处结束逃逸后回到各自的活动点。已捕获者保留原有再生时间。
             if a['flight'] and tick > a['flight']:
-                s['beasts'][i] = _animal(i)
+                s['beasts'][i] = _animal(i, spawns)
             continue
-        k, home_x, home_z = SPAWNS[i]
-        prey = PREY[k]
-        if s['leap'] and not s['hit'] and dist <= H['touch'] + prey['size']:
+        k, home_x, home_z = spawns[i]
+        prey = w.data['species'][k]
+        if air:
+            dist = math.hypot(dist, s['y']-w.ground(a['x'],a['z'])-prey['center'])
+        if s['leap'] and not s['hit'] and dist <= book['touch'] + prey['size']:
             if not w.blocked(a['x']-dx*.5, s['y']+.32, a['z']-dz*.5, .07):
-                surprise = a['flight'] <= tick or tick - a['alarm'] <= H['ambush']
+                surprise = a['flight'] <= tick or tick - a['alarm'] <= book['ambush']
                 s['hit'] = True
                 if prey['vigor'] == 1 or surprise or a['daze'] > tick:
-                    _capture(s, a, k, surprise)
+                    _capture(w, s, a, k, surprise)
                     continue
                 a['daze'] = tick + H['daze']
                 a['flight'] = tick + H['aggro']
-                a['alarm'] = tick - H['ambush'] - 1
+                a['alarm'] = tick - book['ambush'] - 1
         exposed = (wx*dx + wz*dz) / max(.001, dist)
         # 扑跃锁定前一刻的姿态，避免潜伏后刚起跳就丢失突袭。
-        if dist < prey['alert'] * scent * (1 + H['wind']*exposed):
+        if dist < prey['alert'] * scent * (1 + book['wind']*exposed):
             if not a['flight'] or a['flight'] < tick:
                 a['alarm'] = tick
             a['flight'] = tick + H['aggro']
@@ -205,7 +219,7 @@ def _step(w, s, ax, az, flags):
         s.update(x=u, z=v, y=w.ground(u, v))
     _pack(w, s)
     if speed:
-        _sites(s)
+        _sites(w, s)
     if s['leap']:
         s['leap'] -= 1
 

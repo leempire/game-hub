@@ -140,6 +140,14 @@ def _create_tables(conn: sqlite3.Connection):
     social_schema.create_schema(conn)
     talent_schema.create_schema(conn)
     isle_logbook.init_schema(conn)
+    conn.execute("""CREATE TABLE IF NOT EXISTS wild_habitats (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        animal TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        state_json TEXT NOT NULL,
+        receipt TEXT NOT NULL,
+        PRIMARY KEY(user_id, animal)
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS wild_tracks (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         revision INTEGER NOT NULL,

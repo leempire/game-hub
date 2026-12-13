@@ -8,7 +8,7 @@ uniform mat4 vp;
 uniform vec3 eye, sun;
 uniform float time, mirror;
 uniform vec2 region;
-uniform float autumn;
+uniform float autumn, plateau;
 uniform sampler2D map, noiseTex, clouds;
 float sat(float x){return clamp(x,0.,1.);}
 vec2 mapUV(vec2 x){return x/region.x+.5;}
@@ -22,6 +22,7 @@ vec3 atmosphere(vec3 col,vec3 p){
   float dist=length(diff);
   vec3 d=diff/max(dist,.0001);
   float fog=.00104*mix(1.19,.69,smoothstep(5.,264.,max(0.,p.y)*.63+max(0.,eye.y)*.37));
+  if(plateau>.5)fog=mix(.00143,.00182,smoothstep(44.,232.,eye.y));
   float t=1.-exp(-pow(dist*fog,1.17));
   vec3 haze=mix(horizon(d),vec3(.52,.691,.818),smoothstep(.04,.6,d.y)*.56);
   return mix(col,haze,t);
@@ -145,6 +146,13 @@ void main(){
   float h=p.y+(grit-.5)*3.+(mottled-.5)*7.;
   float cliff=max(smoothstep(.15,.56,1.-normal.y+(grit-.5)*.14),smoothstep(72.,138.,h+pattern*15.));
   float snowline=118.+(pattern-.5)*53.+(mottled-.5)*23.+(grit-.5)*16.;
+  if(plateau>.5){
+    // 陡壁裸露岩层，峰顶保留较平的草地。高空时压低重复的细碎噪声。
+    float farView=smoothstep(74.,280.,dist);
+    h=mix(h,p.y+(pattern-.5)*11.,farView);
+    snowline=224.+(pattern-.5)*63.+(mottled-.5)*15.;
+    cliff=max(smoothstep(.094,.49,1.-normal.y+(grit-.5)*.17),smoothstep(123.,192.,h+pattern*17.));
+  }
   float ice=smoothstep(snowline-6.,snowline+12.,h)*
     smoothstep(.27,.655,normal.y+(grit-.5)*.34+(h-150.)*.0012);
   vec3 albedo=vec3(.0),bump=vec3(.0);
@@ -155,6 +163,10 @@ void main(){
     meadow=mix(meadow,large,.22+.42*smoothstep(32.,140.,dist));
     vec3 green=mix(vec3(.676,1.057,.738),vec3(1.169,1.172,.743),mottled*.51+pattern*.49);
     meadow*=green*mix(.9,1.135,grit);
+    if(plateau>.5){
+      float dry=smoothstep(7.,73.,h+(pattern-.5)*31.);
+      meadow*=mix(vec3(.85,.942,.941),vec3(1.53,1.111,.814),dry*.73+.24*pattern);
+    }
     if(autumn>.5)meadow*=mix(vec3(1.46,1.031,.773),vec3(1.12,.99,.862),mottled);
     float trail=smoothstep(.11,.81,mask.r+(grit-.53)*.41);
     vec3 dirt=texture(pathTex,field*.222).rgb;
@@ -167,12 +179,25 @@ void main(){
     normal=normalize(normal+vec3(g.x,0.,g.y)*.36*(1.-smoothstep(10.,50.,dist)));
   }
   if(cliff>.001){
-    vec3 gray=stone(p,normal,bump);
+    // 远山用多尺度的坡面和岩层着色，避免近景法线纹理在山脊上形成棋盘格。
+    vec3 gray=vec3(.37,.367,.35);
+    if(plateau<.5||dist<162.)gray=stone(p,normal,bump);
     vec2 fault=vec2(p.x+p.z*.7531,p.y*.875+p.z*.11)*.018;
     vec3 strata=texture(crag,fault).rgb;
     strata=mix(strata,texture(crag,fault*.184).rgb,smoothstep(115.,580.,dist)*.88);
     gray*=mix(vec3(.77),strata*vec3(2.83,3.04,3.57)+.247,.59);
     gray*=mix(.77,1.17,grit);
+    if(plateau>.5){
+      float bed=p.y*.092+pattern*1.43+p.x*.0034-.0047*p.z;
+      vec2 plane=vec2(p.x+p.z*.43,p.y+7.55*mottled);
+      vec3 detail=texture(crag,plane*.023+vec2(pattern,grit*.027)).rgb;
+      float seam=noise(vec2(bed*.094,p.x*.00107+p.z*.00124));
+      vec3 sandstone=mix(vec3(.41,.234,.178),vec3(.779,.613,.438),smoothstep(.1,.87,seam));
+      sandstone=mix(sandstone,vec3(.432,.401,.364),smoothstep(130.,235.,h));
+      sandstone*=.682+.39*pattern+.29*mottled;
+      sandstone*=clamp(detail.g*1.73+.56,.76,1.43);
+      gray=mix(gray*vec3(1.41,1.02,.83),sandstone,.38+.54*smoothstep(24.,157.,dist));
+    }
     float snowTex=mix(texture(snow,p.xz*.14).r,.62+(pattern-.5)*.296+(mottled-.5)*.13,smoothstep(22.,215.,dist));
     vec3 white=vec3(.92,.973,1.032)*(.62+snowTex*.58);
     normal=normalize(normal+bump*(.81-.52*ice)*cliff*(1.-.99*smoothstep(63.,340.,dist)));
@@ -258,7 +283,7 @@ layout(location=2)in vec2 tex;
 layout(location=3)in vec4 props;
 uniform mat4 vp;
 uniform vec3 visitor;
-uniform float range, time, mirror;
+uniform float range, time, mirror, plateau;
 out vec3 p;
 out vec3 local;
 out vec2 uv;
@@ -267,7 +292,7 @@ out float density;
 void main(){
   info=props; uv=tex;local=offset;
   float type=props.x;
-  float d=distance(root.xz,visitor.xz);
+  float d=plateau>.5?distance(root,visitor):distance(root.xz,visitor.xz);
   float wind=sin(time*1.7+root.x*.51+root.z*.34)+.5*sin(time*2.42+root.z*1.34);
   vec3 delta=offset;
   density=1.;
@@ -439,6 +464,14 @@ void main(){
     color*=stone(2.*p,normal,rough);
     normal=normalize(normal+rough*.71);
     ao=smoothstep(-.81,.33,normal.y)*.49+.51;
+  }else if(k==13){
+    // 飞羽两侧都可见。纹路沿飞羽向外展开，掠过光源时边缘略透光。
+    if(dot(normal,toward)<0.)normal=-normal;
+    vec2 strand=vec2((abs(coord.x)+coord.z*.44)*14.3,(coord.z-abs(coord.x)*.38)*.72);
+    vec3 fibre=texture(noiseTex,strand).rgb;
+    color*=.904+.205*fibre.g+.056*(fibre.r-.5);
+    gloss=.073;
+    ao=clamp(.94+normal.y*.129,.64,1.);
   }
   float shade=visibility(p,normal);
   vec3 lit=illuminate(color,normal,p,ao,shade,0.);

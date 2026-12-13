@@ -57,13 +57,14 @@ def main():
         assert '我的' in pa.locator('body').inner_text(), '首次返回后离开了应用'
         ok('主Tab首次返回：提示再按一次，停留在应用内')
 
-        pa.wait_for_timeout(2500)  # 超过 2s 窗口，计数重置
+        # 已超过 2 秒窗口，旧提示正在淡出。迟到的动画完成回调不能清掉下一条。
+        pa.wait_for_timeout(2640)
         pa.go_back()
-        pa.get_by_text('再按一次返回退出 GameHub', exact=False).first.wait_for(timeout=5000)
         pa.wait_for_timeout(400)  # 等 forward() 取消导航落定，模拟真实按键间隔
+        assert pa.get_by_text('再按一次返回退出 GameHub', exact=False).first.is_visible(), '提示在旧动画结束时消失'
         pa.go_back()  # 窗口内第二次 → 离开站点
         pa.wait_for_timeout(800)
-        assert 'localhost:50540' not in pa.url, f'双击返回后未离开站点: {pa.url}'
+        assert not pa.url.startswith(BASE), f'双击返回后未离开站点: {pa.url}'
         ok('窗口内二次返回：离开站点（Web 的退出语义）')
 
         pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()

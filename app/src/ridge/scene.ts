@@ -38,6 +38,7 @@ export interface LandscapeArt {
   textures?: Partial<Record<keyof typeof ids | 'coat' | 'grain', number>>;
   sun?: V3;
   autumn?: boolean;
+  plateau?: boolean;
   meadow?: (x: number, z: number) => boolean;
   cast: (device: Device, v: Valley, high: boolean) => (frame: Frame, eye: V3, hide: boolean) => Actor[];
   // 大片动态地物可合批绘制，和地形共用深度、光照、相机。
@@ -112,6 +113,7 @@ export async function createScene(
     p.pair('region', v.side * v.step, v.step * v.half);
     p.set('pixel', 1 / size);
     p.set('useCoat', images.coat ? 1 : 0);
+    p.set('plateau', art?.plateau ? 1 : 0);
     p.set('autumn', art?.autumn ? 1 : 0);
     p.set('broadleaf', art?.autumn ? 1 : 0);
     return p;
@@ -130,7 +132,7 @@ export async function createScene(
   const hills = mountains(device, v);
   const lake = waterways(device, v);
   await progress(72);
-  const trees = forest(device, v, high, art?.autumn, art?.meadow);
+  const trees = forest(device, v, high, art?.autumn, art?.meadow, art?.plateau);
   await progress(81);
   const buildings = art ? null : places(device, v);
   await progress(85);
@@ -185,12 +187,15 @@ export async function createScene(
       trees.draw(reflected, shadow);
     };
     const actors = cast(frame, main.eye, hide);
+    const airborne = !!art?.plateau && main.eye[1] - v.ground(main.eye[0], main.eye[2]) > light.radius + 22;
     const figures = (shadow: boolean, visible: Visible) => {
       const program = shadow ? figureShadow : figure;
       activate(program);
       program.matrix('bones[0]', identity);
-      buildings?.(visible);
-      rocks(visible, main.eye);
+      if (!shadow || !airborne) {
+        buildings?.(visible);
+        rocks(visible, main.eye);
+      }
       for (const a of actors)
         if ((!reflected || a.reflect !== false) && visible(a.x, a.y, a.z, a.radius)) {
           program.matrix('bones[0]', a.pose);
@@ -202,10 +207,12 @@ export async function createScene(
     device.useTex(units.shadowMap, null);
     device.targetView(shadowMap);
     clear();
-    activate(terrainShadow);
-    hills.draw(shadowVisible, main.eye, 1);
+    if (!airborne) {
+      activate(terrainShadow);
+      hills.draw(shadowVisible, main.eye, 1);
+      plants(true);
+    }
     figures(true, shadowVisible);
-    plants(true);
     device.useTex(units.shadowMap, maps.shadowMap);
     const waterInFrame = lake.visible(mainVisible);
     const aspectWidth = Math.min(width, Math.round(height * aspect)),
@@ -247,12 +254,13 @@ export async function createScene(
       // 以记录倒影时的投影矩阵采样，微小位移不会让岸线和水中倒影错开。
       // 镜头大幅转向、切换焦距、回看照片或临水时更频繁地更新。
       const delta = previous ? sub(main.eye, previous.eye) : null;
-      const threshold = main.eye[1] < 2 ? 0.17 : high ? 0.58 : 0.9;
+      const altitude = art?.plateau ? Math.min(4, Math.max(1, main.eye[1] / 35)) : 1;
+      const threshold = main.eye[1] < 2 ? 0.17 : altitude * (high ? 0.58 : 0.9);
       if (
         !previous ||
         !delta ||
         time < previous.time ||
-        time - previous.time > (high ? 0.09 : 0.16) ||
+        time - previous.time > Math.min(altitude, 2) * (high ? 0.09 : 0.16) ||
         previous.aspect !== aspect ||
         previous.cone !== main.cone ||
         previous.shot !== shot?.no ||

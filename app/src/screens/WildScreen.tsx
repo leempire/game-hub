@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -9,12 +9,14 @@ import { useJourney, WorldView, type SessionAdapter } from '../WorldSession';
 import { wildColors as c } from '../theme';
 import { Hunt, defaults, type Options } from '../wild/hunt';
 import { Habitat, type Save, type WildRegion, type Command } from '../wild/sim';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { skyArt } from '../wild/highlands';
 import { wildArt } from '../wild/art';
 import { soundscape } from '../wild/sound';
 
 import { Controls } from '../wild/Controls';
 import { Panels } from '../wild/Panels';
-import { Trailhead, Key, Loading, s } from '../wild/ui';
+import { Trailhead, Key, Loading, SwitchAnimal, s, type Animal, type ChangeAnimal } from '../wild/ui';
 
 function parse(raw: string | null): Options {
   try {
@@ -32,9 +34,9 @@ function parse(raw: string | null): Options {
   }
 }
 
-type RoamProps = { game: Hunt; exit: () => void; reload: () => void };
+type RoamProps = { change: ChangeAnimal; game: Hunt; exit: () => void; reload: () => void };
 
-function Roam({ game, exit, reload }: RoamProps) {
+function Roam({ game, exit, reload, change }: RoamProps) {
   const state = useSyncExternalStore(game.subscribe, game.get);
   return (
     <WorldView
@@ -44,7 +46,7 @@ function Roam({ game, exit, reload }: RoamProps) {
       background={c.deep}
       failed={(problem, retry) => (
         <View style={[s.fill, s.center, a.message]}>
-          <Text style={s.heading}>无法绘制河谷</Text>
+          <Text style={s.heading}>无法绘制野境</Text>
           <Text selectable numberOfLines={5} style={s.note}>
             {problem}
           </Text>
@@ -63,11 +65,11 @@ function Roam({ game, exit, reload }: RoamProps) {
       )}
     >
       {(layout) => {
-        const props = { ...layout, game, state, exit, reload };
+        const props = { ...layout, game, state, exit, reload, change };
         return (
           <>
             {!state.ready ? (
-              <Loading percent={state.percent} />
+              <Loading sky={!!state.wolf.air} percent={state.percent} />
             ) : !state.active ? (
               <Trailhead {...props} />
             ) : (
@@ -81,25 +83,57 @@ function Roam({ game, exit, reload }: RoamProps) {
   );
 }
 
-const adapter: SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> = {
-  prefs: 'wild.options.v1',
-  path: '/api/wild',
-  create({ world, ...save }, raw, send, remember) {
-    const audio = soundscape();
-    const game = new Hunt(new Habitat(world), save, parse(raw), send, audio, remember, wildArt);
-    return {
-      game,
-      dispose() {
-        game.dispose();
-        audio.dispose();
-      },
-    };
-  },
-};
+function journey(sky: boolean): SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> {
+  return {
+    prefs: sky ? 'wild.eagle.options.v1' : 'wild.options.v1',
+    path: sky ? '/api/wild/eagle' : '/api/wild',
+    create({ world, ...save }, raw, send, remember) {
+      const audio = soundscape(sky);
+      const game = new Hunt(
+        new Habitat(world),
+        save,
+        parse(raw),
+        send,
+        audio,
+        remember,
+        sky ? skyArt : wildArt,
+      );
+      return {
+        game,
+        dispose() {
+          game.dispose();
+          audio.dispose();
+        },
+      };
+    },
+  };
+}
+const adventures = { wolf: journey(false), eagle: journey(true) };
+const lastAnimal = 'wild.animal.v1';
 
 export default function WildScreenWrapper() {
+  const [animal, setAnimal] = useState<Animal | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    void AsyncStorage.getItem(lastAnimal)
+      .catch(() => null)
+      .then((a) => {
+        if (mounted) setAnimal(a === 'eagle' ? 'eagle' : 'wolf');
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const change = useCallback((next: Animal) => {
+    setAnimal(next);
+    void AsyncStorage.setItem(lastAnimal, next).catch(() => {});
+  }, []);
+  return animal ? <WildSession key={animal} animal={animal} change={change} /> : <Loading />;
+}
+
+function WildSession({ animal, change }: { animal: Animal; change: ChangeAnimal }) {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { game, failure, reload } = useJourney(adapter);
+  const { game, failure, reload } = useJourney(adventures[animal]);
   const leaving = useRef(false);
   const exit = useCallback(() => {
     leaving.current = true;
@@ -134,7 +168,7 @@ export default function WildScreenWrapper() {
     <View style={a.screen}>
       <StatusBar hidden />
       {game ? (
-        <Roam game={game} exit={exit} reload={reload} />
+        <Roam change={change} game={game} exit={exit} reload={reload} />
       ) : failure ? (
         <View style={[s.fill, s.center, a.message]}>
           <Text style={s.heading}>暂时无法出发</Text>
@@ -143,9 +177,10 @@ export default function WildScreenWrapper() {
             <Key label="返回游戏库" press={exit} />
             <Key main label="重新连接" press={reload} />
           </View>
+          <SwitchAnimal sky={animal === 'eagle'} change={change} />
         </View>
       ) : (
-        <Loading />
+        <Loading sky={animal === 'eagle'} />
       )}
     </View>
   );

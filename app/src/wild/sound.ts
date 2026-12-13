@@ -14,8 +14,16 @@ const sources = {
   catch: require('../../assets/wild/catch.wav'),
   talent: require('../../assets/wild/talent.wav'),
 };
-export function soundscape(): Audio & { dispose(): void } {
-  const m = mixer(sources);
+const wind = {
+  ...sources,
+  pines: require('../../assets/wild/draft.wav'),
+  step: require('../../assets/wild/sweep.wav'),
+  jump: require('../../assets/wild/swoop.wav'),
+  howl: require('../../assets/wild/eagle.wav'),
+  sniff: sources.talent,
+};
+export function soundscape(sky = false): Audio & { dispose(): void } {
+  const m = mixer(sky ? wind : sources);
   let tick = -8,
     paw = 0;
   return {
@@ -36,6 +44,13 @@ export function soundscape(): Audio & { dispose(): void } {
         );
         m.layer('birds', Math.max(0, 0.11 - s.y * 0.0009), 0.84);
         m.layer('shore', Math.max(0, 0.39 - Math.abs(s.y) * 0.036), 0.93);
+      }
+      if (s.air) {
+        if (s.sprint && (s.tick - paw >= 11 || s.tick < paw)) {
+          paw = s.tick;
+          m.start('step', false, 0.32, 0.93 + 0.06 * (s.tick % 3));
+        }
+        return;
       }
       const foot = Math.floor(s.meters * 0.72);
       if (foot !== paw && s.speed > 0.51 && !s.leap) {

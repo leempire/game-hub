@@ -3,13 +3,14 @@ import hashlib
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
-from app.game import wild
+from app.game import wild, wild_sky
+from app.game.wild_sky_world import Plateau
 from app.game.wild_world import DENS, HUNT, Range
 from app.security import get_current_user_id
 
@@ -22,6 +23,15 @@ Flags = Annotated[StrictInt, Field(ge=0, le=7)]
 @lru_cache(maxsize=1)
 def region():
     return Range(Path(wild.__file__).with_name('wild_land.bin').read_bytes())
+
+
+@lru_cache(maxsize=1)
+def plateau():
+    return Plateau(Path(wild.__file__).with_name('wild_sky_land.bin').read_bytes())
+
+
+Animal = Literal['eagle']
+ENGINES = {None: (wild, region), 'eagle': (wild_sky, plateau)}
 
 
 class Command(BaseModel):
@@ -42,51 +52,83 @@ class Command(BaseModel):
         return self
 
 
-def _load(conn, uid):
-    row = conn.execute('SELECT * FROM wild_tracks WHERE user_id=?', (uid,)).fetchone()
+def _load(conn, uid, animal):
+    if animal is None:
+        row = conn.execute('SELECT * FROM wild_tracks WHERE user_id=?', (uid,)).fetchone()
+    else:
+        row = conn.execute('SELECT * FROM wild_habitats WHERE user_id=? AND animal=?', (uid, animal)).fetchone()
     if not row:
-        return dict(revision=0, state=wild.start(region())), ''
+        engine, world = ENGINES[animal]
+        return dict(revision=0, state=engine.start(world())), ''
     return dict(revision=row['revision'], state=json.loads(row['state_json'])), row['receipt']
 
 
 @router.get('')
 def load(uid: int = Depends(get_current_user_id)):
+    return _read(uid, None)
+
+
+@router.get('/{animal}')
+def habitat(animal: Animal, uid: int = Depends(get_current_user_id)):
+    return _read(uid, animal)
+
+
+def _read(uid, animal):
     conn = get_conn()
     try:
-        return dict(_load(conn, uid)[0], world=region().data)
+        return dict(_load(conn, uid, animal)[0], world=ENGINES[animal][1]().data)
     finally:
         conn.close()
 
 
 @router.post('')
 def command(action: Command, uid: int = Depends(get_current_user_id)):
+    return _apply(action, uid, None)
+
+
+@router.post('/{animal}')
+def act(action: Command, animal: Animal, uid: int = Depends(get_current_user_id)):
+    return _apply(action, uid, animal)
+
+
+def _apply(action, uid, animal):
+    engine, world = ENGINES[animal]
     digest = hashlib.sha256(action.model_dump_json().encode()).hexdigest()
     conn = get_conn()
     try:
-        data, last = _load(conn, uid)
+        data, last = _load(conn, uid, animal)
         if action.revision != data['revision']:
             if last == digest:
                 return data
             raise HTTPException(409, '另一处已更新足迹，请重新载入')
         state = data['state']
-        wild.advance(region(), state, action.orders)
+        engine.advance(world(), state, action.orders)
         try:
             if action.learn is not None:
-                wild.learn(state, action.learn)
+                engine.learn(state, action.learn)
             if action.travel is not None:
-                wild.travel(region(), state, action.travel)
+                engine.travel(world(), state, action.travel)
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
 
         # 确认操作时再获取写锁。两个设备同时恢复相同的存档也只能写入一次。
-        cur = conn.execute("""
-            INSERT INTO wild_tracks (user_id, revision, state_json, receipt)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,
-                state_json=excluded.state_json, receipt=excluded.receipt WHERE wild_tracks.revision=?
-        """, (uid, action.revision + 1, json.dumps(state, separators=(',', ':')), digest, action.revision))
+        values = (uid, action.revision + 1, json.dumps(state, separators=(',', ':')), digest, action.revision)
+        if animal is None:
+            cur = conn.execute("""
+                INSERT INTO wild_tracks (user_id, revision, state_json, receipt)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,
+                    state_json=excluded.state_json, receipt=excluded.receipt WHERE wild_tracks.revision=?
+            """, values)
+        else:
+            cur = conn.execute("""
+                INSERT INTO wild_habitats (animal, user_id, revision, state_json, receipt)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, animal) DO UPDATE SET revision=excluded.revision,
+                    state_json=excluded.state_json, receipt=excluded.receipt WHERE wild_habitats.revision=?
+            """, (animal, *values))
         if cur.rowcount != 1:
-            saved, receipt = _load(conn, uid)
+            saved, receipt = _load(conn, uid, animal)
             if receipt == digest:
                 return saved
             raise HTTPException(409, '另一处已更新足迹，请重新载入')
