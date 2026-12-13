@@ -47,6 +47,7 @@ import { getSocialSummary } from './contacts';
 import useForegroundPolling from './useForegroundPolling';
 import AdminScreen from './screens/AdminScreen';
 import HistoryScreen from './screens/HistoryScreen';
+import RidgeScreenWrapper from './screens/RidgeScreen';
 import CapeScreenWrapper from './screens/CapeScreen';
 import RevolutionScreen from './screens/RevolutionScreen';
 import LighthouseScreen from './screens/LighthouseScreen';
@@ -62,6 +63,7 @@ export type RootStackParamList = {
   Auth: undefined;
   MainTabs: undefined;
   Cape: undefined;
+  Ridge: undefined;
   Revolution: undefined;
   Lighthouse: undefined;
   Room: { code: string };
@@ -601,6 +603,12 @@ export default function AppNavigation() {
       ) : (
         <>
           <Stack.Screen name="MainTabs" component={MainTabs} />
+          <Stack.Screen
+            name="Ridge"
+            component={RidgeScreenWrapper}
+            options={{ headerShown: false, title: '雾岭行记', orientation: 'landscape',
+              navigationBarHidden: true, gestureEnabled: false }}
+          />
           <Stack.Screen
             name="Cape"
             component={CapeScreenWrapper}

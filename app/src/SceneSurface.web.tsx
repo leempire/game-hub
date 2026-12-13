@@ -1,14 +1,14 @@
 import React, { useEffect, useRef } from 'react';
-import { mount, type DisplayProps } from './display';
+import type { SurfaceProps } from './sceneGL';
 
-export default function Surface({ pilot, quality, failed }: DisplayProps) {
+export default function SceneSurface({ attach, high, failed, label }: SurfaceProps) {
   const element = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = element.current;
     if (!canvas) return;
     const gl = canvas.getContext('webgl2', {
       alpha: false,
-      antialias: quality === 'high',
+      antialias: high,
       powerPreference: 'high-performance',
     });
     if (!gl) {
@@ -18,7 +18,7 @@ export default function Surface({ pilot, quality, failed }: DisplayProps) {
     function resize() {
       if (!canvas) return;
       const { width, height } = canvas.getBoundingClientRect();
-      const pixels = quality === 'high' ? 1860000 : 550000;
+      const pixels = high ? 1860000 : 550000;
       const scale = Math.min(Math.sqrt(pixels / Math.max(1, width * height)), devicePixelRatio || 1);
       const w = Math.max(1, Math.round(width * scale)),
         h = Math.max(1, Math.round(height * scale));
@@ -29,9 +29,8 @@ export default function Surface({ pilot, quality, failed }: DisplayProps) {
     const observer = new ResizeObserver(resize);
     observer.observe(canvas);
     let fence: WebGLSync | null = null;
-    const stop = mount(
+    const stop = attach(
       gl,
-      { pilot, quality, failed },
       () => {
         fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
         gl.flush();
@@ -47,7 +46,7 @@ export default function Surface({ pilot, quality, failed }: DisplayProps) {
     function lost(event: Event) {
       event.preventDefault();
       stop();
-      failed('浏览器暂停了图形服务，请重新载入海湾。');
+      failed('浏览器暂停了图形服务，请重新载入场景。');
     }
     canvas.addEventListener('webglcontextlost', lost);
     return () => {
@@ -56,11 +55,11 @@ export default function Surface({ pilot, quality, failed }: DisplayProps) {
       if (fence) gl.deleteSync(fence);
       stop();
     };
-  }, [pilot, quality, failed]);
+  }, [attach, high, failed]);
   return (
     <canvas
       ref={element}
-      aria-label="岬湾立体海景"
+      aria-label={label}
       style={{
         width: '100%',
         height: '100%',

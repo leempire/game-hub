@@ -53,3 +53,16 @@ test('Cape restores a solo voyage link exactly once, including after login', asy
     assert.equal(await entry.takePendingRoute(), null);
   }
 });
+
+test('Ridge restores a solo hike link exactly once, including after login', async () => {
+  for (const path of ['/ridge', 'gamehub://ridge', 'exp://host/--/ridge']) {
+    const entry = {};
+    runInNewContext(code, { exports: entry, URL, require: name => name === 'react-native'
+      ? { Platform: { OS: 'android' } } : { getInitialURL: async () => path } });
+    const target = await entry.takePendingRoute();
+    assert.equal(target.screen, 'Ridge');
+    assert.equal(entry.destinationAlreadyOpen(target, { name: 'Ridge' }), true);
+    assert.equal(entry.destinationAlreadyOpen(target, { name: 'Room' }), false);
+    assert.equal(await entry.takePendingRoute(), null);
+  }
+});

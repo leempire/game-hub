@@ -639,3 +639,15 @@ export const capeColors = {
   island: '#789873', land: '#C1C495', sky: '#64C6E5', sun: '#FFCB72', orange: '#EF702F',
   coral: '#FF9570', red: '#C94A38', moss: '#2D6164', glow:'rgba(108,242,216,.17)', clear:'transparent',
 } as const;
+
+// 雾岭行记。界面采用林墨、暖灰纸色和少量琥珀色。三维材质与光照独立于 UI。
+export const ridgeColors = {
+  ink: '#112621', deep: '#0D201E', surface: '#1B3530', card: '#24443B',
+  green: '#36644F', moss: '#89B993', pine: '#1C4C3E', blue: '#77AEC4', lake: '#759FA7',
+  map: '#DBD9BC', land: '#AEC19C', hill: '#CBC7A8', peak: '#F1EDDC', contour: '#798B74',
+  frost: '#FFF9EC', white: '#FFFFFF', pale: '#D2DFD6', gold: '#FFCB70', orange: '#DF652B',
+  copper: '#B54B28', warn: '#FFAB94', amber: '#F2AC4D', rim: 'rgba(255,253,227,.32)',
+  faint: 'rgba(228,240,218,.14)', glass: 'rgba(10,30,29,.67)', shade: 'rgba(7,24,23,.84)',
+  veil: 'rgba(6,21,20,.74)', thin: 'rgba(9,28,23,.36)', shadow: 'rgba(0,13,10,.8)',
+  line: 'rgba(255,253,227,.8)', clear: 'transparent',
+};

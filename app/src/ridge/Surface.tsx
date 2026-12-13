@@ -1,0 +1,97 @@
+import React, { useCallback } from 'react';
+import SceneSurface from '../SceneSurface';
+import { loadTexture, type SurfaceProps } from '../sceneGL';
+import { Device } from '../cape/gl';
+import { createScene, ids, type Textures } from './scene';
+import type { Quality } from './view';
+import type { Expedition } from './expedition';
+
+interface Props {
+  game: Expedition;
+  quality: Quality;
+  failed: (message: string) => void;
+}
+
+function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
+  return (gl, present, canDraw = () => true) => {
+    const device = new Device(gl);
+    let stopped = false,
+      request = 0;
+    function dispose() {
+      if (stopped) return;
+      stopped = true;
+      cancelAnimationFrame(request);
+      game.setReady(false);
+      device.release();
+    }
+    function fail(e: unknown) {
+      if (stopped) return;
+      dispose();
+      failed(e instanceof Error ? e.message : '绘制山谷失败');
+    }
+    async function init() {
+      if (!gl.createVertexArray) throw Error('此设备需要支持 OpenGL ES 3.0');
+      game.loading(4);
+      let loaded = 0;
+      const entries = Object.entries(ids);
+      const images = Object.fromEntries(
+        await Promise.all(
+          entries.map(async ([name, id]) => {
+            const data = await loadTexture(id);
+            if (!stopped) game.loading(4 + Math.round((22 * ++loaded) / entries.length));
+            return [name, data];
+          }),
+        ),
+      ) as Textures;
+      if (stopped) return;
+      const draw = await createScene(device, game.v, images, quality, async (n) => {
+        if (stopped) throw Error('已离开');
+        game.loading(n);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (stopped) throw Error('已离开');
+      });
+      if (stopped) return;
+      let last = 0,
+        painted = 0,
+        frozen = '';
+      const loop = (now: number) => {
+        if (stopped) return;
+        request = requestAnimationFrame(loop);
+        try {
+          const w = gl.drawingBufferWidth,
+            h = gl.drawingBufferHeight;
+          if (!w || !h) return;
+          const dt = last ? Math.max(0, (now - last) * 0.001) : 0;
+          const { active, panel, ready, shot, revision } = game.get();
+          if (ready && dt < 0.012) return;
+          last = now;
+          const frame = game.tick(dt, w / h);
+          if (!frame) return;
+          // 浏览器慢 GPU 不排帧。等待时仍采样输入，暂停或看相册时只重绘发生变化的画面。
+          const key = panel ? [panel, w, h, shot?.no ?? 0, revision].join('/') : '';
+          if (ready && ((key && key === frozen) || (!active && !panel && now - painted < 51))) return;
+          if (!canDraw()) return;
+          frozen = key;
+          painted = now;
+          draw(frame);
+          present();
+          if (!ready) game.setReady(true);
+        } catch (e) {
+          fail(e);
+        }
+      };
+      game.loading(98);
+      request = requestAnimationFrame(loop);
+    }
+    void init().catch(fail);
+    return dispose;
+  };
+}
+
+export default function Surface({ game, quality, failed }: Props) {
+  const attach = useCallback<SurfaceProps['attach']>(
+    (gl, present, canDraw) => mount({ game, quality, failed })(gl, present, canDraw),
+    [game, quality, failed],
+  );
+  return <SceneSurface label="雾岭行记三维山谷" high={quality === 'high'} attach={attach} failed={failed} />;
+}

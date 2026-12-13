@@ -125,6 +125,14 @@ export class Device {
     gl.bindVertexArray(null);
     return { id, count: data.length / stride, array };
   }
+  indices(buffer: BufferSet, indices: Uint32Array) {
+    const gl = this.gl, elements = handle(gl.createBuffer());
+    this.releaseItems.push(() => gl.deleteBuffer(elements));
+    gl.bindVertexArray(buffer.array);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+  }
   draw(buffer: BufferSet, mode: number = this.gl.TRIANGLES) {
     this.gl.bindVertexArray(buffer.array);
     this.gl.drawArrays(mode, 0, buffer.count);

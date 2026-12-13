@@ -42,6 +42,8 @@ test('the complete catalogue can be found by title, spelling, short name, key an
     '双人 fdst': 'isle_pack',
     'auto battler': 'isle_pack',
     jwhx: 'cape',
+    wlxj: 'ridge',
+    '摄影 开放世界': 'ridge',
     '3D 模拟器': 'cape',
     黄金矿工: 'gold_miner',
     '蜘蛛 接龙': 'spider',
