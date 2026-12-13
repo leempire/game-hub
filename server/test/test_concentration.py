@@ -21,6 +21,25 @@ def test_deal_uses_exactly_two_different_suits_per_rank(card_count):
     assert state["turn_id"] in [11, 22, 33, 44]
 
 
+@pytest.mark.parametrize("pace,expected", [(None, (650, 1500)), ("relaxed", (2000, 5000))])
+@pytest.mark.parametrize("matched", [True, False])
+def test_reveal_pace_controls_both_outcomes_and_old_games_keep_the_standard(pace, expected, matched):
+    state = concentration.create_game([11, 22], 16, "round", random.Random(17),
+                                      reveal_pace=pace or concentration.DEFAULT_REVEAL_PACE)
+    if pace is None:
+        del state["reveal_pace"]
+    actor = state["turn_id"]
+    first_rank = state["deck"][0][0]
+    second = next(i for i, card in enumerate(state["deck"][1:], 1) if (card[0] == first_rank) == matched)
+    concentration.flip(state, actor, 0)
+    concentration.flip(state, actor, second)
+    assert state["phase"] == "revealing"
+    assert state["reveal_ms"] == expected[0 if matched else 1]
+    assert sum(slot["state"] == "revealed" for slot in concentration.view(state)["slots"]) == 2
+    concentration.finish_reveal(state)
+    assert (state["turn_id"] == actor) == matched
+
+
 def test_forfeit_while_revealing_skips_seat_and_cannot_win_with_more_pairs():
     state = concentration.create_game([11, 22, 33], 16, "round", random.Random(17))
     actor = state["turn_id"]

@@ -474,15 +474,25 @@ _GAMES: dict[str, list[Setting]] = {
             ),
         ),
     ],
-    "concentration": [Setting(
-        key="concentration_cards", label="牌数", kind=KIND_CHOICE,
-        store="concentration_cards", default=concentration.DEFAULT_CARD_COUNT,
-        in_summary=True, apply=_apply_concentration_cards,
-        choices=(
-            {"value": 16, "label": "快局 · 16 张", "blurb": "4 列 × 4 行，共 8 对。"},
-            {"value": 24, "label": "标准局 · 24 张", "blurb": "4 列 × 6 行，共 12 对。"},
+    "concentration": [
+        Setting(
+            key="concentration_cards", label="牌数", kind=KIND_CHOICE,
+            store="concentration_cards", default=concentration.DEFAULT_CARD_COUNT,
+            in_summary=True, apply=_apply_concentration_cards,
+            choices=(
+                {"value": 16, "label": "快局 · 16 张", "blurb": "4 列 × 4 行，共 8 对。"},
+                {"value": 24, "label": "标准局 · 24 张", "blurb": "4 列 × 6 行，共 12 对。"},
+            ),
         ),
-    )],
+        Setting(
+            key="concentration_reveal_pace", label="亮牌节奏", kind=KIND_CHOICE,
+            store="concentration_reveal_pace", default=concentration.DEFAULT_REVEAL_PACE, in_summary=True,
+            choices=(
+                {"value": "standard", "label": "标准", "blurb": "配中亮牌约 0.7 秒，失配亮牌 1.5 秒。"},
+                {"value": "relaxed", "label": "舒缓", "blurb": "配中亮牌 2 秒，失配亮牌 5 秒，方便全桌看清牌面。"},
+            ),
+        ),
+    ],
     "gomoku": [*_gomoku_settings(), _clock_setting()],
     "reversi": [_board_sizes("board_size", "reversi_size", 8, (6, 8, 10)), _clock_setting()],
     "dots": [_board_sizes("dots", "dots_count", 5, (4, 5, 6), "点阵")],

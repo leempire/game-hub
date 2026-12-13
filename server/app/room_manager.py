@@ -1885,7 +1885,8 @@ def _start_concentration(room: dict) -> dict:
     if any(not p["connected"] or p.get("is_bot") for p in players):
         raise ValueError("请等待所有真人玩家上线后再开始")
     gs = concentration.create_game([p["id"] for p in players], room["concentration_cards"],
-                                   uuid4().hex, random.SystemRandom())
+                                   uuid4().hex, random.SystemRandom(),
+                                   reveal_pace=room.get("concentration_reveal_pace", concentration.DEFAULT_REVEAL_PACE))
     room["_concentration_roster"] = [
         {"id": p["id"], "username": p["username"], "nickname": p["nickname"]} for p in players
     ]
