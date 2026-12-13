@@ -77,10 +77,11 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'react-native-svg': { __esModule: true, default: host('svg'), ...Object.fromEntries(['Circle', 'Rect', 'Line', 'Path', 'Polygon', 'G', 'Text', 'Defs', 'Ellipse', 'ClipPath', 'LinearGradient', 'Stop'].map(name => [name, host('g')])) },
     auth: { useAuth: () => ({ token: 'test', user: { id: 1 } }) },
-    api: { getRoom: async () => room, leaveRoom: async () => {}, ...api }, socket: { RoomSocket },
+    api: { getRoom: async () => room, leaveRoom: async () => {}, fetchMyStats: async () => ({}), ...api }, socket: { RoomSocket },
     QuickChatControls: { __esModule: true, default: () => null },
     help, backGuard: guards, disconnect: { useDisconnectCountdown: () => 120 },
     games: { gameTitle: value => value }, theme, utils: { notify: (...args) => notices.push(args) },
+    toast: { pushToast: (...args) => notices.push(args) },
     icons: { PlaneGlyph: host('i'), DiceFace: host('i'), UnoColorBadge: host('i'), UnoSymbolGlyph: host('i') },
   };
   const cache = new Map();

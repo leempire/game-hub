@@ -14,6 +14,27 @@ const blank = (rows, cols = rows) => Array.from({ length: rows }, () => Array(co
 const state = (size, extra = {}) => ({ board_size: size, board: blank(size), moves: [], next: 'black', your_color: 'black', winner: null, reason: null, legal: [], ...extra });
 
 for (const os of ['android', 'web']) {
+  test(`${os}: 扫雷快开响应共享旗数，问号不算旗`, () => {
+    const mine = mountGame('Mine', {
+      game: 'minesweeper', width: 3, height: 3, mines: 2, lives: 1, started: true, finished: false,
+      revealed: [[1, 1, 2]], flagged: [[0, 0]], questioned: [[2, 1]],
+      players: { 0: { alive: true, lives_left: 1, revealed_count: 1 } },
+    }, { os, game: 'minesweeper' });
+    assert.equal(mine.count('mine-chord-'), 0);
+    mine.press('mine-cell-1-1');
+    assert.deepEqual(mine.notices.at(-1), ['周围已插 1 / 2 面旗']);
+    assert.equal(mine.calls.length, 0);
+
+    mine.receive('flagged', { x: 0, y: 2, state: 'flag', seat: 1 });
+    assert.ok(mine.get('mine-chord-1-1'));
+    assert.match(mine.get('mine-cell-1-1').accessibilityLabel, /可快开/);
+    mine.press('mine-cell-1-1');
+    assert.equal(JSON.stringify(mine.calls), JSON.stringify([{ type: 'chord', x: 1, y: 1 }]));
+
+    mine.receive('flagged', { x: 0, y: 2, state: 'question', seat: 1 });
+    assert.equal(mine.count('mine-chord-'), 0);
+    assert.match(mine.get('mine-cell-0-2').accessibilityLabel, /问号/);
+  });
   test(`${os}: 19路五子棋和6/10路翻转棋按权威尺寸渲染`, () => {
     const gomoku = mountGame('Gomoku', state(19), { os, game: 'gomoku' });
     assert.equal(gomoku.count('gomoku-cell-'), 361);
