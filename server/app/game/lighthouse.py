@@ -171,10 +171,19 @@ def apply_action(state, action):
 
 
 def view(state, summary, now):
+    now = max(now, state["updated_at"])
+    production = rates(state)
     route = current_route(state)
     window = order_window(state, route)
     next_index = state["completed"] + 1
     upcoming = ROUTES[next_index] if next_index < len(ROUTES) and window is not None else None
+    arrival_outlook = None
+    if upcoming is not None:
+        until_arrival = max(0, state["arrival_at"] - now)
+        covered = min(until_arrival, OFFLINE_CAP)
+        missing = {key: max(0, (getattr(upcoming, key) * SCALE - state[key] - production[key] * covered
+                                + SCALE - 1) // SCALE) for key in ("parts", "tickets")}
+        arrival_outlook = {"missing": missing, "capped": until_arrival > OFFLINE_CAP}
     next_order_at = None
     if window is not None:
         candidate = state["arrival_at"] - route.hours * HOUR + (window + 1) * DAY
@@ -184,15 +193,16 @@ def view(state, summary, now):
         **state,
         "parts": state["parts"] / SCALE,
         "tickets": state["tickets"] / SCALE,
-        "rates": rates(state),
+        "rates": production,
         "offers": offers(state),
         "summary": summary,
-        "now": max(now, state["updated_at"]),
+        "now": now,
         "route": vars(route) if route else None,
         "routes": [item.name for item in ROUTES],
         "offline_cap": OFFLINE_CAP,
         "next_order_at": next_order_at,
         "upcoming": vars(upcoming) if upcoming else None,
+        "arrival_outlook": arrival_outlook,
         "mode": state.get("mode", "balanced"),
         "mode_rates": {mode: rates(state, mode) for mode in MODES} if state["completed"] >= 3 else None,
     }

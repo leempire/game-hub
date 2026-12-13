@@ -90,10 +90,12 @@ def evaluate(board: list[list[int]], me: int) -> int:
     return score
 
 
-def _search(board, heights, color, depth, alpha, beta, deadline, me) -> int:
+def _search(board, heights, color, remaining, depth, alpha, beta, deadline, me) -> int:
     """negamax，返回**当前走子方** `color` 视角的分数。"""
     if time.monotonic() > deadline:
         raise _Timeout
+    if remaining == 0:
+        return 0  # 上一手未连四，盘面填满即和棋。
     if depth == 0:
         return evaluate(board, me) if color == me else -evaluate(board, me)
 
@@ -108,7 +110,7 @@ def _search(board, heights, color, depth, alpha, beta, deadline, me) -> int:
             # 能立刻连成四子：越早赢越好，用 depth 当"剩余深度"给分
             score = _WIN_SCORE + depth
         else:
-            score = -_search(board, heights, _opp(color), depth - 1,
+            score = -_search(board, heights, _opp(color), remaining - 1, depth - 1,
                              -beta, -alpha, deadline, me)
         heights[c] -= 1
         board[row][c] = EMPTY
@@ -124,6 +126,7 @@ def _search(board, heights, color, depth, alpha, beta, deadline, me) -> int:
 def _root_scores(board, heights, player, depth, deadline) -> dict[int, int]:
     """根节点逐列算分（alpha 在根共享，非最优列可能是上界，取 max 仍然正确）。"""
     opp = _opp(player)
+    remaining_after_drop = ROWS * COLS - sum(heights) - 1
     scores: dict[int, int] = {}
     alpha = -_WIN_SCORE * 2
     for c in _ORDER:
@@ -135,7 +138,7 @@ def _root_scores(board, heights, player, depth, deadline) -> dict[int, int]:
         if check_win(board, row, c):
             score = _WIN_SCORE + depth
         else:
-            score = -_search(board, heights, opp, depth - 1,
+            score = -_search(board, heights, opp, remaining_after_drop, depth - 1,
                              -_WIN_SCORE * 2, -alpha, deadline, player)
         heights[c] -= 1
         board[row][c] = EMPTY
@@ -171,9 +174,10 @@ def best_move(board: list[list[int]], player: int, time_budget: float | None = N
     heights = _heights_of(board)
     deadline = time.monotonic() + time_budget
     best = _pick(cols)
+    max_depth = min(13, ROWS * COLS - sum(heights))
 
     # 迭代加深：每层搜完才采纳，超时的那层整层丢弃（拿到的分是残缺的）
-    for depth in range(2, 14):
+    for depth in range(2, max_depth + 1):
         try:
             scores = _root_scores(working, heights, player, depth, deadline)
         except _Timeout:

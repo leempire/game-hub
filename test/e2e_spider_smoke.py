@@ -77,7 +77,7 @@ def run():
 
 def browser_checks(api):
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'))
         pages, latest, errors = [], [{}, {}], []
         for seat in range(2):
             context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
@@ -220,7 +220,12 @@ def browser_checks(api):
         peer.get_by_text("开始游戏", exact=True).click()
         for index in range(2):
             state(index, lambda game: game["completed"] == 7 and not game["finished"])
-        move(1, {"source": 1, "index": 0, "target": 0})
+        peer.get_by_test_id("spider-hint").tap()
+        expect(peer.get_by_test_id("spider-message")).to_contain_text("收齐一组 K 到 A")
+        expect(peer.get_by_test_id("spider-column-0")).to_have_text("1 推荐")
+        expect(peer.get_by_test_id("spider-column-2")).to_have_text("3 可放")
+        assert latest[1]["completed"] == 7 and latest[1]["move_count"] == 0
+        peer.get_by_test_id("spider-column-0").tap()
         state(1, lambda game: game["completed"] == 8 and game["finished"])
         expect(peer.get_by_test_id("spider-win")).to_contain_text("个人通关")
         expect(host.get_by_text("通关 8/8", exact=True)).to_be_visible()

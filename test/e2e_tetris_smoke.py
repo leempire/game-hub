@@ -11,11 +11,13 @@ Web 端浏览器级 E2E：俄罗斯方块对战冒烟。
 
 用法：先启动后端(50541)和前端 web(50540)，然后 python test/e2e_tetris_smoke.py
 """
+import json
+import os
 import re
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://localhost:50540'
 PWD = 'test123456'
@@ -94,12 +96,21 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         ctx_args = {'viewport': {'width': 390, 'height': 844}}
         pa = browser.new_context(**ctx_args).new_page()
         pb = browser.new_context(**ctx_args).new_page()
         pa.set_default_timeout(15000)
         pb.set_default_timeout(15000)
+        sent = []
+
+        def record_actions(payload):
+            message = json.loads(payload)
+            if message.get('type') == 'tetris_actions':
+                sent.append(message['actions'])
+
+        pa.on('websocket', lambda ws: ws.on('framesent', record_actions))
 
         register(pa, UA)
         register(pb, UB)
@@ -135,6 +146,24 @@ def main():
             assert len(cells) == 4, f'{who} 开局应只有 1 个方块（4 格）：{cells}'
             assert all(r <= 3 for r, _ in cells), f'{who} 开局方块应在顶部：{cells}'
         ok('双方各自拿到下落中的方块（同种子公平开局）')
+
+        # 六个独立控件在小屏保留触控面积，双向旋转提交的是不同动作。
+        pa.set_viewport_size({'width': 320, 'height': 640})
+        controls_row = pa.get_by_test_id('t-controls')
+        expect(controls_row).to_be_in_viewport(ratio=1)
+        playfield = pa.get_by_test_id('tetris-board').bounding_box()
+        dock = controls_row.bounding_box()
+        assert playfield and dock and playfield['y'] + playfield['height'] <= dock['y'], (playfield, dock)
+        controls = controls_row.locator('[data-testid]').all()
+        assert len(controls) == 6
+        for control in controls:
+            target = control.bounding_box()
+            assert target and target['width'] >= 44 and target['height'] >= 44, target
+            assert target['x'] >= 0 and target['x'] + target['width'] <= 320, target
+            assert target['y'] >= 0 and target['y'] + target['height'] <= 640, target
+        pa.get_by_role('button', name='逆时针旋转', exact=True).click()
+        pa.get_by_role('button', name='顺时针旋转', exact=True).click()
+        pa.set_viewport_size(ctx_args['viewport'])
 
         # 左右移动：本地预演即时生效（不用等回包），且服务端重放后位置一致
         b0 = read_board(pa)
@@ -201,6 +230,9 @@ def main():
         # 服务端重放后必须回一份**新方块**（每块一次往返），所以顶部还有 4 格
         assert len([1 for r, _ in cells2 if r <= 5]) == 4, f'锁定后没有出下一块：{cells2}'
         assert len([1 for r, _ in cells2 if r >= ROWS - 4]) == 4, f'硬降的块没落到底部：{cells2}'
+        assert any(actions.count('rotate_ccw') == 1 and 'rotate_cw' in actions
+                   and actions.index('rotate_ccw') < actions.index('rotate_cw') for actions in sent), sent
+        ok('320px 屏幕保留六个 44px 触控目标，双向旋转分别进入权威重放')
         ok('硬降：服务端重放并回权威盘面 + 下一块')
 
         # 暂存（v1.18.1）：点一下立刻换块（不锁定），每块限一次，回包前冻结输入

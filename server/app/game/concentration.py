@@ -8,13 +8,17 @@ RANKS = ("A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
 SUITS = ("S", "H", "C", "D")
 MATCH_REVEAL_MS = 650
 MISS_REVEAL_MS = 1500
+DEFAULT_REVEAL_PACE = "standard"
+RELAXED_REVEAL_MS = {"match": 2000, "miss": 5000}
 
 
-def create_game(players: list[int], card_count: int, match_id: str, rng) -> dict:
+def create_game(players: list[int], card_count: int, match_id: str, rng, *, reveal_pace=DEFAULT_REVEAL_PACE) -> dict:
     if not MIN_PLAYERS <= len(players) <= MAX_PLAYERS or len(set(players)) != len(players):
         raise ValueError("「精神衰弱」需要 2–4 名玩家")
     if type(card_count) is not int or card_count not in CARD_COUNTS:
         raise ValueError("牌数只能选择 16 或 24 张")
+    if reveal_pace not in (DEFAULT_REVEAL_PACE, "relaxed"):
+        raise ValueError("亮牌节奏只能选择标准或舒缓")
     deck = [[rank, suit] for rank in rng.sample(RANKS, card_count // 2)
             for suit in rng.sample(SUITS, 2)]
     rng.shuffle(deck)
@@ -22,7 +26,7 @@ def create_game(players: list[int], card_count: int, match_id: str, rng) -> dict
         "match_id": match_id, "revision": 0, "card_count": card_count, "deck": deck,
         "seats": list(players), "turn_id": rng.choice(players),
         "scores": dict.fromkeys(players, 0), "forfeited": set(),
-        "revealed": [], "collected": set(), "phase": "first",
+        "revealed": [], "collected": set(), "phase": "first", "reveal_pace": reveal_pace,
         "outcome": None, "reveal_ms": None,
     }
 
@@ -47,8 +51,11 @@ def flip(state: dict, user_id: int, index: int) -> None:
         return
     first, second = state["revealed"]
     matched = state["deck"][first][0] == state["deck"][second][0]
-    state.update(phase="revealing", outcome="match" if matched else "miss",
-                 reveal_ms=MATCH_REVEAL_MS if matched else MISS_REVEAL_MS)
+    outcome = "match" if matched else "miss"
+    reveal_ms = MATCH_REVEAL_MS if matched else MISS_REVEAL_MS
+    if state.get("reveal_pace") == "relaxed":
+        reveal_ms = RELAXED_REVEAL_MS[outcome]
+    state.update(phase="revealing", outcome=outcome, reveal_ms=reveal_ms)
 
 
 def _advance_turn(state: dict) -> None:

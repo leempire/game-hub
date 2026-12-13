@@ -240,7 +240,8 @@ export default function UndercoverScreen({ code }: { code: string }) {
   const canVote = voting && !eliminated && game.your_vote == null && !!game.candidate_ids.length && !result;
   const clueDisabled = !connected || pending || !draft.trim();
   const voteDisabled = !connected || pending || selected === null;
-  const currentClues = game?.clues.filter(clue => clue.round === game.round) ?? [];
+  const currentClues = new Map(game?.clues.filter(clue => clue.round === game.round)
+    .map(clue => [clue.user_id, clue] as const));
   const previousClues = game?.clues.filter(clue => clue.round < game.round) ?? [];
   const stageNote = !game ? null
     : game.phase === 'clue'
@@ -303,8 +304,11 @@ export default function UndercoverScreen({ code }: { code: string }) {
         {canVote && <Card style={styles.section}>
           <Text accessibilityRole="header" style={styles.title}>选择你怀疑的玩家</Text>
           <View style={styles.candidates}>
-            {game.candidate_ids.map(id =>
-              <TouchableOpacity key={id} testID={`undercover-vote-${id}`} accessibilityRole="button"
+            {game.candidate_ids.map(id => {
+              const clue = currentClues.get(id);
+              const description = clue ? clue.text ?? '超时跳过' : '本轮未发言';
+              return <TouchableOpacity key={id} testID={`undercover-vote-${id}`} accessibilityRole="button"
+                accessibilityLabel={`${name(id)}，${description}${selected === id ? '，已选中' : ''}`}
                 accessibilityState={{ selected: selected === id }} disabled={!connected || pending}
                 onPress={() => {
                   if (!canSend() || !gameRef.current?.candidate_ids.includes(id)) return;
@@ -313,15 +317,19 @@ export default function UndercoverScreen({ code }: { code: string }) {
                   setError('');
                 }}
                 style={[styles.candidate, selected === id && styles.selected]}>
-                <Text style={styles.candidateName}>{name(id)}</Text>
+                <View style={styles.candidateBody}>
+                  <Text style={styles.candidateName}>{name(id)}</Text>
+                  <Text style={clue?.text ? styles.clue : styles.note}>{description}</Text>
+                </View>
                 {selected === id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
-              </TouchableOpacity>)}
+              </TouchableOpacity>;
+            })}
           </View>
         </Card>}
         {game && <Card style={styles.section}>
           <Text accessibilityRole="header" style={styles.title}>本轮线索</Text>
           {game.turn_order.map(id => {
-            const clue = currentClues.find(item => item.user_id === id);
+            const clue = currentClues.get(id);
             const active = game.speaker_id === id;
             return <View key={id} style={styles.clueRow}>
               <Text style={[styles.playerName, active && styles.active]}>{ownName(id)}</Text>
@@ -391,7 +399,8 @@ const styles = StyleSheet.create({
   candidate: { width: '47%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 48,
     paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderWidth: 1, borderColor: colors.borderStrong,
     borderRadius: radius.md, backgroundColor: colors.card },
-  candidateName: { flex: 1, minWidth: 0, color: colors.text, fontSize: fontSize.sm, fontWeight: '700' },
+  candidateBody: { flex: 1, minWidth: 0, gap: 2 },
+  candidateName: { color: colors.text, fontSize: fontSize.sm, fontWeight: '700' },
   selected: { borderColor: colors.primary, borderWidth: 2, backgroundColor: gameSurfaces.selection },
   clueRow: { gap: 2, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.xs },
   playerName: { color: colors.textSecondary, fontSize: fontSize.sm, fontWeight: '700' },

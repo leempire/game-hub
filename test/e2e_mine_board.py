@@ -10,11 +10,13 @@ Web 端扫雷 E2E：格子尺寸 / 双向滑动 / 生命值。
 
 用法：后端 50541、web 50540 均在运行，python test/e2e_mine_board.py
 """
+import os
+from pathlib import Path
 import re
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://localhost:50540'
 PWD = 'test123456'
@@ -71,6 +73,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         page = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         page.set_default_timeout(15000)
@@ -153,6 +156,12 @@ def main():
         page.wait_for_timeout(600)
         assert cell_bg(page, 8, 8) != MINE_RGB, '首翻格不该是雷'
         assert '2/2' in lives.first.inner_text(), '安全格不该扣命'
+        board = page.get_by_test_id('mine-board')
+        numbered = board.get_by_role('button', name=re.compile(r'，[1-8]，周围 0 面旗$')).first
+        numbered.click()
+        expect(page.get_by_text(re.compile(r'^周围已插 0 / [1-8] 面旗$'))).to_be_visible()
+        assert '2/2' in lives.first.inner_text(), '旗数不足的快开不该扣命'
+        ok('快开条件未满足时显示当前旗数')
 
         # 一直翻到踩雷：踩中后只扣命、不淘汰
         hit = None
@@ -198,8 +207,9 @@ def main():
             f'命扣完应淘汰: {body[:300]}'
         ok(f'再踩雷 {hit2} → 生命耗尽淘汰')
 
-        page.screenshot(path='/tmp/mine_board_lives.png')
-        ok('截图已保存至 /tmp/mine_board_lives.png')
+        screenshot = Path(__file__).resolve().parents[1] / 'tmp' / 'e2e-mine' / 'lives.png'
+        page.screenshot(path=screenshot)
+        ok(f'截图已保存至 {screenshot}')
 
         browser.close()
     print(f'\n=== 扫雷格子/滑动/生命值 E2E 全部通过 ({STEP} 步) ===')

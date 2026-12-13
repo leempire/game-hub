@@ -575,9 +575,41 @@ export default function TetrisScreen({ code, onLeave }: Props) {
   const boardW = cols * cell + 4;
   const boardH = rows * cell + 4;
 
+  const controls = !myFinished && <View style={styles.controlDock}>
+    <View style={styles.controls} testID="t-controls">
+      <TouchableOpacity style={styles.ctrlBtn} testID="t-left" accessibilityRole="button"
+        onPress={() => act('left')} accessibilityLabel="左移">
+        <Ionicons name="chevron-back" size={26} color={colors.text} />
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.ctrlBtn} testID="t-rotate-ccw" accessibilityRole="button"
+        onPress={() => act('rotate_ccw')} accessibilityLabel="逆时针旋转">
+        <Ionicons name="refresh" size={24} color={colors.text} style={styles.counterclockwise} />
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.ctrlBtn} testID="t-rotate" accessibilityRole="button"
+        onPress={() => act('rotate_cw')} accessibilityLabel="顺时针旋转">
+        <Ionicons name="refresh" size={24} color={colors.text} />
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.ctrlBtn} testID="t-down" accessibilityRole="button"
+        onPress={() => stepAndMaybeLock()} accessibilityLabel="下移">
+        <Ionicons name="chevron-down" size={26} color={colors.text} />
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.ctrlBtn} testID="t-right" accessibilityRole="button"
+        onPress={() => act('right')} accessibilityLabel="右移">
+        <Ionicons name="chevron-forward" size={26} color={colors.text} />
+      </TouchableOpacity>
+      <TouchableOpacity style={[styles.ctrlBtn, styles.ctrlPrimary]} testID="t-drop" accessibilityRole="button"
+        onPress={() => act('hard_drop')} accessibilityLabel="直接落底">
+        <Ionicons name="play-skip-forward" size={22} color={colors.white} />
+      </TouchableOpacity>
+    </View>
+    <TouchableOpacity style={styles.surrenderBtn} onPress={() => setConfirm('surrender')} testID="t-surrender">
+      <Text style={styles.surrenderText}>认输</Text>
+    </TouchableOpacity>
+  </View>;
+
   return (
-    <GameShell game="tetris" code={code} connected={shellConnected} players={shellPlayers(room, user?.id, game)} style={styles.container}>
-      {/* 顶栏：排行榜胶囊 + 规则入口 */}
+    <GameShell game="tetris" code={code} connected={shellConnected} players={shellPlayers(room, user?.id, game)}
+      style={styles.container} actions={controls || undefined}>
       <View style={styles.topBar}>
         <TouchableOpacity
           style={styles.lbCapsule}
@@ -679,44 +711,6 @@ export default function TetrisScreen({ code, onLeave }: Props) {
           </View>
         </View>
       </View>
-
-      {/* 控制区：主要按钮统一 paddingVertical: spacing.sm + 6（≈47px，HIG ≥44pt） */}
-      <View style={styles.controls}>
-        <TouchableOpacity
-          style={styles.ctrlBtn} testID="t-left"
-          onPress={() => act('left')} accessibilityLabel="左移"
-        >
-          <Ionicons name="chevron-back" size={26} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.ctrlBtn} testID="t-rotate"
-          onPress={() => act('rotate_cw')} accessibilityLabel="旋转"
-        >
-          <Ionicons name="refresh" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.ctrlBtn} testID="t-down"
-          onPress={() => stepAndMaybeLock()} accessibilityLabel="下移"
-        >
-          <Ionicons name="chevron-down" size={26} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.ctrlBtn} testID="t-right"
-          onPress={() => act('right')} accessibilityLabel="右移"
-        >
-          <Ionicons name="chevron-forward" size={26} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.ctrlBtn, styles.ctrlPrimary]} testID="t-drop"
-          onPress={() => act('hard_drop')} accessibilityLabel="直接落底"
-        >
-          <Ionicons name="play-skip-forward" size={22} color={colors.white} />
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity style={styles.surrenderBtn} onPress={() => setConfirm('surrender')} testID="t-surrender">
-        <Text style={styles.surrenderText}>认输</Text>
-      </TouchableOpacity>
 
       {/* 自己已出局、别人还在玩：**必须盖屏**。
           早先这条 bar 挂在页面最底下（认输按钮下面），而 20 行的棋盘很高——
@@ -961,16 +955,17 @@ const styles = StyleSheet.create({
   boardRow: { flexDirection: 'row' },
   cell: { borderWidth: 1 },
 
+  controlDock: { alignItems: 'center', paddingVertical: spacing.xs },
   controls: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    marginTop: spacing.md,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
+    width: '100%', maxWidth: 420, paddingHorizontal: spacing.sm,
   },
   ctrlBtn: {
-    minWidth: 56, alignItems: 'center', justifyContent: 'center',
-    paddingVertical: spacing.sm + 6, paddingHorizontal: spacing.md,
+    flex: 1, minWidth: 44, minHeight: 50, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.card, borderRadius: radius.md,
     borderWidth: 1, borderColor: colors.borderStrong,
   },
+  counterclockwise: { transform: [{ scaleX: -1 }] },
   ctrlPrimary: { backgroundColor: colors.primary, borderColor: colors.primary },
 
   // 认输是破坏性操作，做成描边幽灵按钮（与 UNO 对局屏一致）：它不该和硬降抢注意力

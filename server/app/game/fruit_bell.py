@@ -131,14 +131,14 @@ def _can_ring(gs: dict, uid: int | None) -> bool:
             and gs["now_ms"] < _ring_deadline(gs))
 
 
-def _matching_fruits(gs: dict) -> list[str]:
+def _fruit_totals(gs: dict) -> dict[str, int]:
     totals = dict.fromkeys(FRUITS, 0)
     for uid in gs["active"]:
         opened = gs["piles"][uid]["open"]
         if opened:
             top = opened[-1]
             totals[top["fruit"]] += top["count"]
-    return [fruit for fruit, total in totals.items() if total == 5]
+    return {fruit: total for fruit, total in totals.items() if total}
 
 
 def _collect(gs: dict, uid: int) -> int:
@@ -186,7 +186,8 @@ def ring(gs: dict, uid: int, reveal_id: int) -> str:
         raise ActionError("unavailable", "现在不能抢铃")
 
     last_window = gs["next_flipper"] is None
-    fruits = _matching_fruits(gs)
+    totals = _fruit_totals(gs)
+    fruits = [fruit for fruit, count in totals.items() if count == 5]
     cards_won, penalized_to = 0, []
     if fruits:
         gs["correct"][uid] += 1
@@ -204,7 +205,7 @@ def ring(gs: dict, uid: int, reveal_id: int) -> str:
             gs["eliminated"][seat] = gs["revision"]
     gs["last_result"] = {
         "reveal_id": reveal_id, "kind": "correct" if fruits else "wrong", "actor_id": uid,
-        "cards_won": cards_won, "matching_fruits": fruits, "penalized_to": penalized_to,
+        "cards_won": cards_won, "matching_fruits": fruits, "fruit_counts": totals, "penalized_to": penalized_to,
         "eliminated": uid in gs["eliminated"],
     }
     gs["turn_id"] += 1

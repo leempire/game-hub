@@ -15,6 +15,7 @@ Web E2E: 海战棋 v1.10 玩法增强（命中续射 + 特殊武器）。
 前置：后端 50541 + web 50540 都在跑。
 用法：python test/e2e_battleship_weapons.py
 """
+import os
 import re
 import sys
 import time
@@ -89,7 +90,7 @@ def unfired_cell(page, nth=0):
 def main():
     print('=== Web E2E: 海战棋玩法增强（v1.10）===')
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'))
         pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         pa.set_default_timeout(15000)
@@ -251,6 +252,9 @@ def main():
                 break
             hits_before = shooter.locator('[data-testid$="-hit"]').count()
             cell.click()
+            confirm = shooter.get_by_test_id('bs-confirm-shot')
+            if confirm.count():
+                confirm.click()
             shooter.wait_for_timeout(500)
             hits_now = shooter.locator('[data-testid$="-hit"]').count()
             kept = '轮到你开炮' in body(shooter)

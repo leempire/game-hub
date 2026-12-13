@@ -8,7 +8,7 @@ export type Supply = {
 };
 export type Offer = {
   key: string; label: string; verb: string; batchable: boolean; summary: string; confirm: string; effect: string; enabled: boolean;
-  costs: { art: string; label: string; need: string; have: string; short: boolean }[];
+  costs: { art: string; label: string; need: string; have: string; short: boolean; missing?: string }[];
 };
 export type Price = Offer & {
   revision: number; count: string; amount: string; maximum: string; maxLabel: string;

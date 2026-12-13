@@ -131,6 +131,9 @@ def test_quote_is_read_only_and_confirm_spends_exact_number_once(client, account
     assert start["resources"][0]["compact"] == "10"
     empty = client.get(url+"&step=0", headers=headers).json()
     assert not empty["enabled"] and empty["costs"][1]["short"]
+    assert empty["costs"][1]["missing"] == "1"
+    excess = client.get(url+"&count=2", headers=headers).json()
+    assert excess["excess"] and all(row["need"] == "—" and "missing" not in row for row in excess["costs"])
     assert client.get(url+"&step=500", headers=other).json() == dict(empty, position=500)
     cmd = dict(action="compile:0", operation_id="buy-first", revision=0)
     clock[0] += 1

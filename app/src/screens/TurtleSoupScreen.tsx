@@ -24,6 +24,7 @@ export default function TurtleSoupScreen({ code }: { code: string }) {
   const headerHeight = useHeaderHeight();
   const { bottom } = useSafeAreaInsets();
   const [confirmation, setConfirmation] = useState<'leave' | 'reveal' | null>(null);
+  const [cluesMatch, setCluesMatch] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState('');
   const skipRemove = useRef(false);
@@ -66,6 +67,10 @@ export default function TurtleSoupScreen({ code }: { code: string }) {
   const name = (id: number) => id === user?.id ? '我' : names.get(id) ?? `玩家 ${id}`;
   const disabled = !connected || !game?.can_submit || sending || !draft.trim();
   const maxLength = mode === 'ask' ? game?.question_max_length : game?.guess_max_length;
+  const cluesOnly = game?.match_id === cluesMatch;
+  const clues = game?.requests.filter(request => request.status === 'answered' &&
+    (request.answer === '是' || request.answer === '否' || !!request.hint)) ?? [];
+  const requests = cluesOnly ? clues : game?.requests;
 
   return <KeyboardAvoidingView style={styles.page} behavior="padding" keyboardVerticalOffset={headerHeight}>
     <GameShell game="turtle_soup" code={code} connected={connected}
@@ -118,14 +123,25 @@ export default function TurtleSoupScreen({ code }: { code: string }) {
       </View>}>
       <View style={styles.content}>
         {game && <Card style={styles.surface}>
-          <Text style={styles.eyebrow}>汤面 · {game.requests.length} / {game.request_limit} 次提交</Text>
+          <View style={styles.surfaceHeader}>
+            <Text style={styles.eyebrow}>汤面 · {game.requests.length} / {game.request_limit} 次提交</Text>
+            {game.requests.length > 0 && <TouchableOpacity testID="soup-clue-filter"
+              accessibilityRole="switch" accessibilityLabel="只看已确认线索" aria-checked={cluesOnly}
+              onPress={() => setCluesMatch(cluesOnly ? null : game.match_id)}
+              style={[styles.clueToggle, cluesOnly && styles.selected]}>
+              <Text style={[styles.modeText, cluesOnly && styles.modeActive]}>
+                {cluesOnly ? '看全部问答' : `只看线索 ${clues.length}`}
+              </Text>
+            </TouchableOpacity>}
+          </View>
           <Text style={styles.title}>{game.title}</Text>
           <Text testID="soup-surface" style={styles.story} selectable>{game.surface}</Text>
         </Card>}
         <ScrollView ref={scroll} style={styles.history} keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.historyContent} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
           {game?.requests.length === 0 && <Text style={styles.note}>从人物、时间或反常细节开始提问。猜出经过后切换「猜汤底」。</Text>}
-          {game?.requests.map(request => <Card key={`${request.user_id}-${request.id}`} style={styles.message}>
+          {cluesOnly && clues.length === 0 && <Text style={styles.note}>主持人答「是」「否」或给出提示后，线索会出现在这里。</Text>}
+          {requests?.map(request => <Card key={`${request.user_id}-${request.id}`} style={styles.message}>
             <Text style={styles.eyebrow}>{name(request.user_id)} · {request.kind === 'ask' ? '提问' : '猜汤底'}</Text>
             <Text style={styles.story} selectable>{request.text}</Text>
             <Text style={[styles.answer, request.status === 'failed' && styles.error]}>
@@ -163,6 +179,9 @@ const styles = StyleSheet.create({
   page: { flex: 1, minHeight: 0 },
   content: { flex: 1, minHeight: 0, alignSelf: 'center', width: '100%', maxWidth: 720, padding: spacing.sm, gap: spacing.sm },
   surface: { gap: spacing.xs, backgroundColor: gameSurfaces.selection },
+  surfaceHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  clueToggle: { minHeight: 44, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center',
+    borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong },
   history: { flex: 1, minHeight: 0 },
   historyContent: { gap: spacing.sm, paddingBottom: spacing.sm },
   title: { color: colors.text, fontSize: fontSize.md, fontWeight: '800' },

@@ -12,7 +12,7 @@ import GameShell, { GameResult } from '../GameShell';
 import { shellPlayers } from '../gamePlayers';
 import { colors, spacing, radius, spiderTable } from '../theme';
 import SpiderBoard, { Spade } from '../SpiderBoard';
-import { SpiderState, spiderProgressLabel } from '../spider';
+import { SpiderState, spiderHint, spiderProgressLabel } from '../spider';
 import { requestLandscapeFullscreen } from '../spiderFullscreen';
 
 const PICK_MESSAGE = '点选明牌后，再点目标列';
@@ -34,7 +34,7 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
   const pendingRevision = useRef<number | null>(null);
   const [connected, setConnected] = useState(false);
   const [pending, setPending] = useState(false);
-  const [selected, setSelected] = useState<{ source: number; index: number } | null>(null);
+  const [selected, setSelected] = useState<{ source: number; index: number; hint?: string; target?: number } | null>(null);
   const [message, setMessage] = useState(PICK_MESSAGE);
   const [confirm, setConfirm] = useState<'leave' | 'end' | 'undo' | 'endRound' | null>(null);
   const leaving = useRef(false);
@@ -92,7 +92,7 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
       // 收掉“保存中”状态，否则按钮会一直停在 pending。
       if (nextRoom?.status === 'waiting') { pendingRevision.current = null; setPending(false); }
     });
-    ws.on('error', msg => { setMessage(String(msg.message)); pendingRevision.current = null; setPending(false); });
+    ws.on('error', msg => { setMessage(String(msg.message)); setSelected(null); pendingRevision.current = null; setPending(false); });
     ws.on('room_closed', () => { setMessage('房间已解散，请返回'); setGame(null); gameRef.current = null; });
     ws.connect(() => setConnected(true), () => { setConnected(false); pendingRevision.current = null; setPending(false); });
     return () => { ws.close(); socket.current = null; };
@@ -114,6 +114,7 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
     if (!connected || !current || pendingRevision.current !== null) { setMessage('正在同步牌局，请稍候'); return; }
     if (current.finished) return;
     setMessage(PICK_MESSAGE);
+    setSelected(null);
     pendingRevision.current = current.revision; setPending(true);
     socket.current?.send({ type: 'spider_action', action, revision: current.revision, ...fields });
   };
@@ -132,12 +133,16 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
     }
   };
   const hint = () => {
-    if (!game) return;
-    const move = game.legal_moves.find(m => game.columns[m.target].length > 0) ?? game.legal_moves[0];
-    if (move) {
-      setSelected({ source: move.source, index: move.index });
-      setMessage(`可以把第 ${move.source + 1} 列的牌组移到第 ${move.target + 1} 列`);
-    } else setMessage(game.can_deal ? '当前没有可移动牌组，可以发下一轮牌' : '暂无合法移动，可尝试撤销或结束自己的牌局');
+    if (!game || !connected || pendingRevision.current !== null) return;
+    const recommendation = spiderHint(game);
+    if (!recommendation) {
+      setSelected(null);
+      setMessage(game.can_deal ? '可以发下一轮牌' : '暂未找到能推进的移动，可尝试撤销');
+      return;
+    }
+    const { move, effect } = recommendation;
+    setMessage(PICK_MESSAGE);
+    setSelected({ ...move, hint: `第 ${move.source + 1} 列 → 第 ${move.target + 1} 列，可${effect}` });
   };
   const backToRoom = () => {
     leaving.current = true; setConfirm(null); socket.current?.close(); onLeave();
@@ -193,7 +198,7 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
       <Text style={styles.stat} testID="spider-moves">{game?.move_count ?? 0} 步</Text>
       <Text style={styles.stat}>{connected ? pending ? '保存中…' : '已自动保存' : '正在连接…'}</Text>
     </View>
-    <Text accessibilityLiveRegion="polite" style={[styles.message, fullscreen && styles.fullscreenMessage]} testID="spider-message">{message}</Text>
+    <Text accessibilityLiveRegion="polite" aria-live="polite" style={[styles.message, fullscreen && styles.fullscreenMessage]} testID="spider-message">{selected?.hint ?? message}</Text>
     <View style={styles.playFrame} testID="spider-play-area">
     <ScrollView style={styles.playArea} contentContainerStyle={styles.playContent} nestedScrollEnabled>
       {!game ? <View style={styles.loading}>{!connected && <ActivityIndicator color={colors.white} />}<Text style={styles.light}>等待房间中的牌局</Text></View> : <>
@@ -206,7 +211,7 @@ export default function SpiderScreen({ code, onLeave }: { code: string; onLeave:
             <Spade size={17} color={i < game.completed ? colors.text : colors.white} />
             <Text style={{ color: i < game.completed ? colors.text : colors.white, fontSize: 11 }}>{i < game.completed ? 'K—A' : `${i + 1}`}</Text>
           </View>)}</View>}
-        <SpiderBoard game={game} selected={selected} onPick={pick} />
+        <SpiderBoard game={game} selected={selected} recommendedTarget={selected?.target} onPick={pick} />
       </>}
     </ScrollView>
       {!inactive && <TouchableOpacity style={styles.fullscreenButton} testID="spider-fullscreen" accessibilityRole="button"

@@ -44,7 +44,8 @@ def _offer(gs, r, recipe, batch, q=None):
     if q is None:
         q = game.quote(gs, recipe, batch)
     a = gs["amounts"]
-    costs = [dict(label=_label(k), art=RESOURCE_ART.get(k, k), need=fmt(v), have=fmt(a[k]), short=a[k] < v)
+    costs = [dict(label=_label(k), art=RESOURCE_ART.get(k, k), need=fmt(v), have=fmt(a[k]), short=a[k] < v,
+                  missing=fmt(max(D(0), v - a[k])))
              for k, v in q.costs.items()]
     action, _, index = recipe.key.partition(":")
     verb = label = "制造" if action == "build" else recipe.label
@@ -101,6 +102,8 @@ def selection(gs, panel, action, step, count):
         # Never show the price or reward of a smaller batch beside an invalid input.
         for row in offer["costs"]:
             row["need"] = "—"
+            row["short"] = False
+            row.pop("missing")
         offer.update(label=offer["verb"], effect="超过当前可用次数", summary="超过当前可用次数")
     return dict(offer, maximum=game.count_text(most.count), maxLabel=fmt(most.count),
                 count=game.count_text(n), amount=fmt(n), position=step, excess=excess)

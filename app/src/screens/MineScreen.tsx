@@ -39,6 +39,21 @@ interface CellState {
   questioned?: boolean;
 }
 
+// 统计玩家已看到的邻格状态，用于提示快开。实际翻格仍由服务端判定。
+function chordNeighbors(grid: CellState[][], x: number, y: number) {
+  let flags = 0;
+  let covered = 0;
+  for (let row = y - 1; row <= y + 1; row++) {
+    for (let col = x - 1; col <= x + 1; col++) {
+      if (row === y && col === x) continue;
+      const cell = grid[row]?.[col];
+      if (cell?.flagged) flags++;
+      else if (cell?.value === null) covered++;
+    }
+  }
+  return { flags, covered };
+}
+
 /** 问号笔记的颜色：压在未翻开格上要够清楚，与旗子的红刻意区分开。 */
 const MINE_QUESTION = gameSurfaces.mineQuestion;
 
@@ -424,11 +439,13 @@ export default function MineScreen({ code, onLeave }: Props) {
     if (isEliminated) return;
     if (!grid || !grid[y] || !grid[y][x]) return;
     const cell = grid[y][x];
-    // 已翻开的数字格：翻开模式下触发 chord（周围旗数与数字相符时一次揭开其余邻格）。
-    // 条件不满足由服务端静默忽略，这里不做前端判定，保持单一裁决源。
+    // 已翻开的数字格：先解释当前公开的旗数，否则快开交服务端裁决。
     if (cell.value !== null) {
       if (!flagMode && cell.value > 0) {
-        socketRef.current?.send({ type: 'chord', x, y });
+        const { flags, covered } = chordNeighbors(grid, x, y);
+        if (covered === 0) pushToast('周围没有可快开的格子');
+        else if (flags !== cell.value) pushToast(`周围已插 ${flags} / ${cell.value} 面旗`);
+        else socketRef.current?.send({ type: 'chord', x, y });
       }
       return;
     }
@@ -630,6 +647,15 @@ export default function MineScreen({ code, onLeave }: Props) {
     const isMine = cell.value === -1;
     const first = room?.challenge?.first_reveal;
     const firstTarget = !game?.started && first?.x === x && first?.y === y;
+    const number = cell.value ?? 0;
+    const neighbors = number > 0 && !flagMode && !isEliminated && !game?.finished
+      ? chordNeighbors(grid, x, y) : null;
+    const chordReady = !!neighbors && neighbors.flags === number && neighbors.covered > 0;
+    const numberLabel = neighbors?.covered
+      ? `${number}，周围 ${neighbors.flags} 面旗${chordReady ? '，可快开' : ''}` : `${number}`;
+    const label = isRevealed
+      ? (isMine ? '地雷' : number === 0 ? '空白' : numberLabel)
+      : (firstTarget ? '每日挑战首翻' : cell.flagged ? '已插旗' : cell.questioned ? '问号' : '未翻开');
     const bgColor = isRevealed
       ? (isMine ? MINE_CELL : gameSurfaces.mineRevealed)
       : colors.card;
@@ -638,6 +664,8 @@ export default function MineScreen({ code, onLeave }: Props) {
       <TouchableOpacity
         key={`c-${x}-${y}`}
         testID={`mine-cell-${x}-${y}`}
+        accessibilityRole="button"
+        accessibilityLabel={`第 ${y + 1} 行，第 ${x + 1} 列，${label}`}
         style={[
           styles.cell,
           {
@@ -664,6 +692,9 @@ export default function MineScreen({ code, onLeave }: Props) {
         activeOpacity={isRevealed ? 1 : 0.7}
       >
         {firstTarget ? <Text style={{ color: colors.primary, fontWeight: '700' }}>首翻</Text> : renderCellContent(cell, isRevealed)}
+        {chordReady && <View testID={`mine-chord-${x}-${y}`} pointerEvents="none" style={styles.chordBadge}>
+          <Ionicons name="flash" size={11} color={colors.primary} />
+        </View>}
       </TouchableOpacity>
     );
   };
@@ -810,7 +841,7 @@ export default function MineScreen({ code, onLeave }: Props) {
         )}
         {gameStarted && !isFinished && !isEliminated && myRevealedCount > 0 && (
           <Text style={styles.hintText}>
-            长按{Platform.OS === 'web' ? '/右键' : ''}插旗 · 点数字格快开
+            长按{Platform.OS === 'web' ? '/右键' : ''}插旗 · 闪电格可快开
           </Text>
         )}
       </View>
@@ -1180,6 +1211,7 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: gameSurfaces.mineLine,
   },
+  chordBadge: { position: 'absolute', top: 2, right: 2 },
   cellUnrevealed: {
     backgroundColor: gameSurfaces.mineCover,
     borderTopWidth: 2,

@@ -5,6 +5,8 @@ export type FishPlayer = {
   id: number; name: string; x: number; y: number; r: number; facing: number;
   lives: number; score: number; immune: number; boost: boolean; shield: boolean;
   tier?: number; growth_from?: number; growth_to?: number | null; speed?: number;
+  dash?: [dx: number, dy: number, frames: number, speed: number] | null;
+  dash_cooldown?: number;
 };
 export type FishState = {
   game: 'fish'; frame: number; width: number; height: number; remaining: number;

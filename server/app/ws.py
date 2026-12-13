@@ -492,6 +492,9 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
     elif msg_type == "fish_move":
         if room["game"] == "fish" and rm.user_in_game(room, user_id):
             fish.move(room["game_state"], user_id, data.get("dx"), data.get("dy"))
+    elif msg_type == "fish_dash":
+        if room["game"] == "fish" and rm.user_in_game(room, user_id):
+            fish.dash(room["game_state"], user_id, data.get("dx"), data.get("dy"))
     elif msg_type == "abyss_stream":
         if room["game"] == "abyss" and data.get("version") == 1:
             connection = _connections.get(code, {}).get(user_id)
@@ -1739,12 +1742,18 @@ async def _handle_doudizhu_action(code: str, room: dict, user_id: int, data: dic
         await _send_error(code, user_id, "当前房间不是斗地主")
         return
     try:
-        hint = rm.doudizhu_action(room, user_id, data)
+        reply = rm.doudizhu_action(room, user_id, data)
     except ValueError as error:
-        await _send_error(code, user_id, str(error))
+        if data.get("action") != "preview":
+            await _send_error(code, user_id, str(error))
         return
-    if hint is not None:
-        await _send_to(code, user_id, {"type": "doudizhu_hint", "cards": hint,
+    if isinstance(reply, dict):
+        cards = data.get("cards")
+        if isinstance(cards, list) and len(cards) <= 20 and all(isinstance(card, str) and len(card) <= 3 for card in cards):
+            await _send_to(code, user_id, {"type": "doudizhu_preview", "cards": cards,
+                                          "match_id": data["match_id"], "revision": data["revision"], **reply})
+    elif reply is not None:
+        await _send_to(code, user_id, {"type": "doudizhu_hint", "cards": reply,
                                       "match_id": data["match_id"], "revision": data["revision"]})
     else:
         _send_doudizhu_update(room)

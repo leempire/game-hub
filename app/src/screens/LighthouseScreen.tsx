@@ -25,6 +25,7 @@ type Save = Resources & {
   salvage_on: boolean; signal_on: boolean; salvage_level: number; signal_level: number;
   completed: number; arrival_at: number | null; completed_at: number | null;
   route: Route | null; upcoming: Route | null; routes: string[];
+  arrival_outlook?: { missing: Resources; capped: boolean } | null;
   mode: PortMode; mode_rates: Record<PortMode, Resources> | null;
   now: number; revision: number; offline_cap: number; next_order_at: number | null;
   summary: { seconds: number; gains: Resources; arrived: string | null; capped: boolean };
@@ -150,6 +151,9 @@ export default function LighthouseScreen() {
   const primary = !data.started_at ? 'start' : !data.lit ? 'light' : !data.battery ? 'battery'
     : !data.dock ? 'dock' : 'dispatch';
   const routeName = data.route?.name;
+  const outlook = data.arrival_outlook;
+  const missingAtArrival = outlook ? [outlook.missing.parts && `${number(outlook.missing.parts)} 零件`,
+    outlook.missing.tickets && `${number(outlook.missing.tickets)} 航运券`].filter(Boolean).join(' · ') : '';
   const voyageProgress = data.arrival_at !== null && data.route
     ? Math.max(0, Math.min(100, 100 * (1 - (data.arrival_at - now) / (data.route.hours * 3600)))) : 0;
   const tabs = ['目标', ...(data.lit ? ['设施'] : []),
@@ -258,6 +262,10 @@ export default function LighthouseScreen() {
                 <Text style={styles.muted}>
                   备货到 {number(data.upcoming.parts)} 零件 / {number(data.upcoming.tickets)} 航运券
                 </Text>
+                {outlook && <Text testID="lighthouse-arrival-outlook" style={styles.muted}>
+                  {missingAtArrival ? `到港预计还缺 ${missingAtArrival}` : '到港预计已备齐补给'}
+                  {outlook.capped ? '（按一次离线结算）' : '（按当前产量）'}
+                </Text>}
               </View>}
             </>
           ) : data.completed_at !== null ? (

@@ -73,6 +73,15 @@ export interface LzqBattle {
   flag_captured?: boolean;
 }
 
+/** 只出现在终局战绩快照里的完整着法。 */
+export interface LzqRecordedMove {
+  from: number[];
+  to: number[];
+  piece: string;
+  captured: string | null;
+  outcome: LzqBattle['outcome'] | null;
+}
+
 export interface LzqView {
   rows: number;
   cols: number;

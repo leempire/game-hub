@@ -650,6 +650,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
   const [shotFx, setShotFx] = useState<ShotFx | null>(null);
   const [viewTab, setViewTab] = useState<'own' | 'attack'>('own');
   const [unseenIncoming, setUnseenIncoming] = useState(0);
+  const [aimedCell, setAimedCell] = useState<[x: number, y: number] | null>(null);
 
   // --- v1.10 特殊武器 ---
   // 布阵期的挂靠选择（本地，随 placement 一起提交）
@@ -666,6 +667,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
   const boardEdge = Math.min(winWidth - spacing.sm * 2, 460);
   const cellSize = Math.floor(boardEdge / boardSize);
   const boardPixelSize = cellSize * boardSize;
+  const shotNeedsConfirmation = cellSize < 44;
 
   const phase = game?.phase || 'placing';
 
@@ -716,6 +718,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     socketRef.current = ws;
 
     const receiveGame = (g: GameSync) => {
+      setAimedCell(null);
       // 尺寸与舰队必须同批更新，避免用默认 10×10 布阵渲染 6×6/12×12 牌面。
       if (placementSizeRef.current !== g.board_size) {
         placementSizeRef.current = g.board_size;
@@ -787,6 +790,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     const handleShot = (msg: SocketMessage) => {
       const g = msg.game as GameSync;
       if (!g) return;
+      setAimedCell(null);
       setGame(g);
       const sx = msg.x as number;
       const sy = msg.y as number;
@@ -811,6 +815,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     const handleWeaponUsed = (msg: SocketMessage) => {
       const g = msg.game as GameSync;
       if (!g) return;
+      setAimedCell(null);
       setGame(g);
       const weapon = msg.weapon as WeaponKey;
       const mine = msg.shooter_color === g.your_color;
@@ -852,6 +857,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     };
 
     const handleGameOver = (msg: SocketMessage) => {
+      setAimedCell(null);
       const winner = msg.winner as string;
       const reason = msg.reason as string;
       setGame((prev) => prev ? {
@@ -889,7 +895,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     ws.on('player_reconnected', handlePlayerReconnected);
     ws.on('room_closed', handleRoomClosed);
     ws.on('error', handleError);
-    ws.connect(() => setShellConnected(true), () => setShellConnected(false));
+    ws.connect(() => setShellConnected(true), () => { setShellConnected(false); setAimedCell(null); });
     return () => { ws.close(); };
   }, [token, code, user?.id, onLeave]);
 
@@ -998,14 +1004,12 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     [game],
   );
 
+  const canFire = shellConnected && !!user && game?.phase === 'battle' && game.next === game.your_color && !game.winner;
   const handleFirePress = useCallback((x: number, y: number) => {
-    if (!game || !user || game.winner) return;
-    if (game.phase !== 'battle') return;
-    if (game.next !== game.your_color) return;
-    if (game.own_attack_board[y][x] !== 0) return;
+    if (!canFire || game?.own_attack_board[y]?.[x] !== 0) return;
     if (Platform.OS !== 'web') Vibration.vibrate(10);
-    socketRef.current?.send({ type: 'fire', x, y });
-  }, [game, user]);
+    if (socketRef.current?.send({ type: 'fire', x, y })) setAimedCell(null);
+  }, [canFire, game?.own_attack_board]);
 
   // 进入瞄准：雷达/空袭各选 1 格，齐射选 3 格。
   // **顺手切到「敌方海域」**：三件武器的目标都在敌方海域上，武器条又挂在分段 Tab
@@ -1015,6 +1019,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     if (game.next !== game.your_color) return;
     if (!myWeapons[weapon]?.available) return;
     if (Platform.OS !== 'web') Vibration.vibrate(10);
+    setAimedCell(null);
     setViewTab('attack');
     setWeaponMode({ weapon, cells: [] });
   }, [game, myWeapons]);
@@ -1024,6 +1029,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
   // 分段切换：切到己方海域就**放弃瞄准**。瞄准只对攻击面板生效，留着的话提示条
   // 写着「点击要探测的海域中心」而点哪都没反应——比报错更让人以为游戏坏了。
   const handleTabChange = useCallback((tab: 'own' | 'attack') => {
+    if (tab === 'own') setAimedCell(null);
     if (tab === 'own' && weaponMode) {
       setWeaponMode(null);
       notify('已取消瞄准', '武器目标只能选在「敌方海域」');
@@ -1057,7 +1063,13 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
 
   // 盘上点击：瞄准中点格 → 攒齐目标发武器，否则是普通开炮
   const handleBoardPress = useCallback((x: number, y: number) => {
-    if (!weaponMode) { handleFirePress(x, y); return; }
+    if (!weaponMode) {
+      if (!shotNeedsConfirmation) handleFirePress(x, y);
+      else if (canFire && game?.own_attack_board[y]?.[x] === 0) {
+        setAimedCell(previous => previous?.[0] === x && previous[1] === y ? null : [x, y]);
+      }
+      return;
+    }
     const { weapon, cells } = weaponMode;
     if (weapon === 'radar') { sendWeapon(weapon, [[x, y]]); return; }
     if (weapon === 'strike') { sendWeapon(weapon, [[x, y]]); return; }
@@ -1069,7 +1081,7 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
     const next = [...cells, [x, y]];
     if (next.length >= SALVO_SHOTS) { sendWeapon(weapon, next); return; }
     setWeaponMode({ weapon, cells: next });
-  }, [weaponMode, handleFirePress, sendWeapon]);
+  }, [weaponMode, handleFirePress, sendWeapon, shotNeedsConfirmation, canFire, game?.own_attack_board]);
 
   const handleSurrender = () => setConfirm('surrender');
   const doSurrender = () => { setConfirm(null); socketRef.current?.surrender(); };
@@ -1191,6 +1203,9 @@ export default function BattleshipScreen({ code, onLeave }: Props) {
             targetingHint={targetingHint}
             scanMarks={scanMarks}
             targetMarks={targetMarks}
+            aimedCell={shotNeedsConfirmation && canFire && !weaponMode ? aimedCell : null}
+            onConfirmShot={shotNeedsConfirmation && !weaponMode && phase === 'battle' ?
+              () => { if (aimedCell) handleFirePress(...aimedCell); } : undefined}
             onStartWeapon={startWeapon}
             onCancelWeapon={cancelWeapon}
           />
@@ -1373,7 +1388,7 @@ function BattleView({
   game, cellSize, boardPixelSize, boardSize, isMyTurn, lastShot, shotFx,
   viewTab, onTabChange, unseenIncoming, onFirePress, onOwnBoardPress,
   weaponMode, targetingHint, scanMarks, targetMarks,
-  onStartWeapon, onCancelWeapon,
+  aimedCell, onConfirmShot, onStartWeapon, onCancelWeapon,
 }: {
   game: GameSync; cellSize: number; boardPixelSize: number;
   /** 棋盘边长（v13）：坐标刻度与放大镜跨度都按它算。 */
@@ -1388,6 +1403,8 @@ function BattleView({
   targetingHint: string | null;
   scanMarks: ScanMark[];
   targetMarks: number[][];
+  aimedCell: [number, number] | null;
+  onConfirmShot?: () => void;
   onStartWeapon: (w: WeaponKey) => void;
   onCancelWeapon: () => void;
 }) {
@@ -1431,6 +1448,16 @@ function BattleView({
           {/* attack 模式的 CellContent 读的是 attackBoard（atkVal），早先传 null 导致
               命中/未命中标识永远不渲染——炮打完了面板还是空白 */}
           <Text style={styles.boardLabel}>攻击面板</Text>
+          {onConfirmShot && <View style={styles.shotConfirmBar}>
+            <Text style={styles.aimText} accessibilityLiveRegion="polite">
+              {aimedCell ? `目标 第 ${aimedCell[1] + 1} 行，第 ${aimedCell[0] + 1} 列` : isMyTurn ? '点选目标后开炮' : '等待对方开炮'}
+            </Text>
+            <TouchableOpacity testID="bs-confirm-shot" accessibilityRole="button"
+              disabled={!aimedCell} onPress={onConfirmShot}
+              style={[styles.shotConfirm, !aimedCell && styles.shotConfirmDisabled]}>
+              <Text style={styles.shotConfirmText}>开炮</Text>
+            </TouchableOpacity>
+          </View>}
           <GridBoard board={game.own_attack_board} cellSize={cellSize}
             boardPixelSize={boardPixelSize} boardSize={boardSize}
             onPress={onFirePress} mode="attack"
@@ -1438,6 +1465,7 @@ function BattleView({
             lastShot={lastShot && lastShot.mine ? lastShot : null}
             shotEffect={shotFx && shotFx.mine ? shotFx : null}
             scanMarks={scanMarks} targetMarks={targetMarks}
+            aimedCell={aimedCell}
             disabled={(!isMyTurn && !aiming) || isFinished} />
         </>
       ) : (
@@ -1551,7 +1579,7 @@ function WeaponBar({
 function GridBoard({
   board, cellSize, boardPixelSize, boardSize, onPress, mode, attackBoard,
   oppShips, lastShot, disabled, panHandlers, containerRef, shotEffect,
-  scanMarks, targetMarks,
+  scanMarks, targetMarks, aimedCell,
 }: {
   board: number[][]; cellSize: number; boardPixelSize: number;
   /** 棋盘边长（v13：坐标刻度与放大镜的跨度都按它算，不再写死 10）。 */
@@ -1570,6 +1598,7 @@ function GridBoard({
   scanMarks?: ScanMark[];
   /** 瞄准中已选的格子（齐射用） */
   targetMarks?: number[][];
+  aimedCell?: [number, number] | null;
 }) {
   // Build sunk cells set for rendering
   const sunkCells = useMemo(() => {
@@ -1608,6 +1637,7 @@ function GridBoard({
           const atkVal = attackBoard ? attackBoard[y][x] : 0;
           const key = `${x},${y}`;
           const isLast = lastShot?.x === x && lastShot?.y === y;
+          const isAimed = aimedCell?.[0] === x && aimedCell[1] === y;
           const cellStyle = [styles.gridCell, { left: cellSize * x, top: cellSize * y,
             width: cellSize, height: cellSize }];
           const content = (
@@ -1631,10 +1661,14 @@ function GridBoard({
               testID={`bs-${mode}-${x}-${y}`}
               style={cellStyle}
               onPress={() => onPress(x, y)}
+              accessibilityRole={mode === 'attack' ? 'button' : undefined}
+              accessibilityLabel={mode === 'attack' ? `第 ${y + 1} 行，第 ${x + 1} 列${isAimed ? '，已选为目标' : sunkCells.has(key) ? '，已击沉' : atkVal === -2 ? '，命中' : atkVal === -1 ? '，未命中' : ''}` : undefined}
+              accessibilityState={mode === 'attack' ? { selected: isAimed, disabled } : undefined}
               disabled={disabled}
               activeOpacity={disabled ? 1 : 0.7}
             >
               {content}
+              {isAimed && <View pointerEvents="none" style={styles.shotTarget} />}
             </TouchableOpacity>
           );
         }),
@@ -1986,6 +2020,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.borderStrong,
   },
   aimCancelText: { fontSize: fontSize.sm, color: colors.text, fontWeight: '600' },
+  shotConfirmBar: { width: '100%', minHeight: 44, flexDirection: 'row', alignItems: 'center',
+    gap: spacing.sm, paddingHorizontal: spacing.sm },
+  shotConfirm: { minHeight: 44, minWidth: 72, alignItems: 'center', justifyContent: 'center',
+    borderRadius: radius.md, backgroundColor: colors.primary },
+  shotConfirmDisabled: { backgroundColor: colors.textMuted },
+  shotConfirmText: { color: colors.white, fontSize: fontSize.sm, fontWeight: '700' },
+  shotTarget: { ...StyleSheet.absoluteFill, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.white,
+    backgroundColor: 'rgba(79,70,229,0.25)' },
   // 事件提示条：命中续射 / 击沉 / 武器结果
   noticeBar: {
     minHeight: 34, marginTop: spacing.sm, paddingHorizontal: spacing.md,

@@ -587,9 +587,11 @@ export default function LudoScreen({ code, onLeave }: Props) {
   // ── Derived state ───────────────────────────────────
   const isMyTurn = mySeat >= 0 && gameState?.current_seat === mySeat;
   const myColor = gameState?.players?.[String(mySeat)]?.color;
+  const myPieces: number[] = gameState?.players?.[String(mySeat)]?.pieces ?? [];
   const myFinished = gameState?.players?.[String(mySeat)]?.finished_count || 0;
   // 掷骰要同时满足「轮到我」「处于掷骰阶段」「动画闸门已放行」
   const canRoll = isMyTurn && phase === 'roll' && !dieBusy;
+  const canMove = shellConnected && isMyTurn && phase === 'move' && !dieBusy && !showGameOver;
   // 危险格：对手任一飞机在它身后 1~6 步内 → 掷任意点数都可能正好踩上来。
   // 只在自己回合显示（别人回合标红没有决策价值，只会让棋盘更花）。
   // 与引擎 _threat_count 同口径：对手走到赛道尽头就拐进自己的航道，不再撞人。
@@ -626,10 +628,9 @@ export default function LudoScreen({ code, onLeave }: Props) {
   }, [canRoll, beginDieRoll]);
 
   const handleMovePiece = useCallback((pieceId: number) => {
-    if (phase !== 'move') return;
-    if (!movable.includes(pieceId)) return;
+    if (!canMove || !movable.includes(pieceId)) return;
     socketRef.current?.send({ type: 'move_piece', piece_id: pieceId });
-  }, [phase, movable]);
+  }, [canMove, movable]);
 
   const handleSurrender = useCallback(() => {
     setConfirmSurrender(true);
@@ -674,7 +675,7 @@ export default function LudoScreen({ code, onLeave }: Props) {
       >
         <LudoBoard
           gameState={gameState}
-          movable={isMyTurn && phase === 'move' ? movable : []}
+          movable={canMove ? movable : []}
           dangerCells={dangerCells}
           onPiecePress={handleMovePiece}
           edge={edge}
@@ -747,7 +748,15 @@ export default function LudoScreen({ code, onLeave }: Props) {
           >
             <DiceFace value={dieFace} size={30} border={dieRolling ? colors.primary : DIE_EDGE} />
           </Animated.View>
-          {message ? (
+          {canMove && movable.length ? (
+            <View testID="ludo-move-choices" style={styles.moveChoices}>
+              {movable.map(pieceId => <TouchableOpacity key={pieceId} testID={`ludo-move-${pieceId}`}
+                accessibilityRole="button" accessibilityLabel={`第 ${pieceId + 1} 架飞机，${myPieces[pieceId] === -1 ? '起飞' : '移动'}`}
+                style={styles.moveChoice} onPress={() => handleMovePiece(pieceId)}>
+                <Text style={styles.moveChoiceText}>{pieceId + 1} 号</Text>
+              </TouchableOpacity>)}
+            </View>
+          ) : message ? (
             <Text style={styles.message}>{message}</Text>
           ) : (
             <Text style={styles.turnInfo}>
@@ -762,6 +771,8 @@ export default function LudoScreen({ code, onLeave }: Props) {
               反复出现/消失，拇指位置跟着跳；置灰则位置固定，也一直提示「这里能掷骰」 */}
           <TouchableOpacity
             testID="ludo-roll"
+            accessibilityRole="button"
+            aria-disabled={!canRoll}
             style={[styles.diceBtn, !canRoll && styles.diceBtnIdle]}
             onPress={handleRoll}
             disabled={!canRoll}
@@ -898,8 +909,12 @@ const styles = StyleSheet.create({
   },
   infoRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: spacing.sm, marginBottom: spacing.xs,
+    minHeight: 44, gap: spacing.sm, marginBottom: spacing.xs,
   },
+  moveChoices: { flexDirection: 'row', gap: spacing.xs, flexShrink: 1, flexWrap: 'wrap' },
+  moveChoice: { minWidth: 44, minHeight: 44, paddingHorizontal: spacing.xs, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.primary, borderRadius: radius.md },
+  moveChoiceText: { color: colors.white, fontSize: fontSize.sm, fontWeight: '700' },
   dieWrap: { width: 30, height: 30 },
   turnInfo: { fontSize: fontSize.sm, color: colors.textSecondary, flexShrink: 1 },
   message: { fontSize: fontSize.sm, color: colors.warning, fontWeight: '700', flexShrink: 1 },

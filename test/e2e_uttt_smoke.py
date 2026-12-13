@@ -49,7 +49,7 @@ def serve(port, db_path):
 
 def browser_checks(api):
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'))
         pages, latest, errors, sent = [], [{}, {}], [], [[], []]
         for seat in range(2):
             context = browser.new_context(viewport={"width": 390, "height": 844})
@@ -167,6 +167,23 @@ def browser_checks(api):
         print("PASS 1: 双人开局、预览/取消不发包、单次确认、双向指派、刷新续玩、三视口和44px格", flush=True)
         surrender()
 
+        host.goto(BASE + "/history")
+        host.get_by_test_id(re.compile(r"^history-record-")).first.click()
+        replay = host.get_by_test_id("uttt-history")
+        expect(replay.get_by_test_id("uttt-board-2")).to_contain_text("O")
+        replay.get_by_label("回到开局").click()
+        expect(replay.get_by_test_id("uttt-replay-destination")).to_have_text("开局可在任意小盘落子")
+        expect(replay.get_by_test_id("uttt-board-6")).to_be_empty()
+        replay.get_by_label("下一步").click()
+        expect(replay.get_by_test_id("uttt-replay-destination")).to_have_text("下一手在右上小盘")
+        expect(replay.get_by_test_id("uttt-board-6")).to_contain_text("X")
+        replay.get_by_label("回到最新").click()
+        expect(replay.get_by_test_id("uttt-replay-destination")).to_have_count(0)
+        expect(replay.get_by_test_id("uttt-board-2")).to_contain_text("O")
+        host.goto(BASE + f"/room/{code}")
+        host.get_by_text("房间号", exact=True).wait_for()
+        print("PASS replay: 战绩返回开局、还原首手指派和真实终局", flush=True)
+
         base = start()["revision"]
         select(0, 4, 2)
         expect(host.get_by_test_id("uttt-destination")).to_contain_text("任意未结束的小盘")
@@ -192,6 +209,8 @@ def browser_checks(api):
         host.goto(BASE + "/history")
         host.get_by_text("终极井字棋", exact=True).first.click()
         host.get_by_test_id("uttt-history").wait_for()
+        expect(host.get_by_test_id("uttt-history").get_by_label("回到开局")).to_have_count(0)
+        expect(host.get_by_test_id("uttt-board-2")).to_contain_text("X")
         host.screenshot(path=str(OUT / "uttt-history.png"))
         peer.get_by_text("退出房间", exact=True).click()
         host.goto(BASE + f"/room/{code}")

@@ -21,18 +21,18 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import RecordShareActions from '../RecordShareActions';
 import { useAuth } from '../auth';
-import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot } from '../api';
+import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot, XiangqiSnapshot } from '../api';
 import { replayStepCount, snapshotAtStep } from '../replay';
 import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
 import LuzhanqiBoardView from './LuzhanqiBoardView';
-import { LzqView } from '../luzhanqi';
+import { LzqView, pieceName as luzhanqiPieceName, sideName as luzhanqiSideName } from '../luzhanqi';
 import { makeLayout } from '../luzhanqiBoard';
 import {
   abyssColors, colors, spacing, radius, fontSize, g2048Tile, ludoColors, gameSurfaces, shadow,
   playerColors, battleshipShipColors, battleshipWater, withAlpha,
   reversiBoard, dotsInk,
-  xiangqiBoard, xiangqiLine, xiangqiFace, xiangqiRed, xiangqiBlack,
+  xiangqiBoard, xiangqiLine, xiangqiFace, xiangqiRed, xiangqiBlack, lastMoveMark, lastMoveMarkEdge,
   connect4Frame, connect4Slot, connect4Black, connect4White, connect4DiscEdge,
   tetrisBoard, tetrisSlot, tetrisEdge, tetrisPieceColors, tetrisGarbage,
 } from '../theme';
@@ -46,6 +46,8 @@ import { notify, formatDate } from '../utils';
 import { gameTitle } from '../games';
 import SpiderBoard from '../SpiderBoard';
 import UtttBoard from '../UtttBoard';
+import { UTTT_BOARD_NAMES } from '../uttt';
+import XiangqiReplayMoves from '../XiangqiReplayMoves';
 
 const PAGE_SIZE = 20;
 
@@ -160,14 +162,10 @@ export default function HistoryScreen() {
         const resultKey = mr?.result || 'draw';
         const expanded = expandedId === rec.id;
         return (
-          <TouchableOpacity
-            key={rec.id}
-            testID={`history-record-${rec.id}`}
-            style={styles.card}
-            onPress={() => handleToggle(rec.id)}
-            activeOpacity={0.8}
-          >
-            <View style={styles.row}>
+          <View key={rec.id} style={styles.card}>
+            <TouchableOpacity testID={`history-record-${rec.id}`} style={styles.row}
+              onPress={() => handleToggle(rec.id)} activeOpacity={0.8}
+              accessibilityRole="button" aria-expanded={expanded}>
               <View style={styles.iconWrap}>{renderGameIcon(rec.game)}</View>
               <View style={styles.info}>
                 <View style={styles.topLine}>
@@ -188,7 +186,7 @@ export default function HistoryScreen() {
                 </Text>
               </View>
               <Text style={styles.arrow}>{expanded ? '∨' : '›'}</Text>
-            </View>
+            </TouchableOpacity>
             {expanded && (
               <View style={styles.detail}>
                 {rec.game !== 'guandan' && rec.game !== 'gold_miner' && (
@@ -208,7 +206,7 @@ export default function HistoryScreen() {
                   resultOnly={rec.game === 'undercover' || rec.game === 'concentration' || rec.game === 'fruit_bell' ? rec.game : undefined} />}
               </View>
             )}
-          </TouchableOpacity>
+          </View>
         );
       })}
       {records.length > 0 && records.length < total && (
@@ -285,7 +283,12 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     );
   }
   if (view.game === 'xiangqi') {
-    return <View><XiangqiBoard snap={view} /><Text style={{ color: colors.textSecondary, marginTop: spacing.sm }} testID="xiangqi-history-notation">{(view.moves || []).map((move: any, index: number) => move.notation ? `${index + 1}. ${move.notation}` : '').filter(Boolean).join(' · ')}</Text></View>;
+    const record = snap as XiangqiSnapshot;
+    return <View>
+      <XiangqiBoard snap={view} />
+      {controls}
+      {totalSteps > 0 && record.moves && <XiangqiReplayMoves moves={record.moves} step={step} onChange={setStep} />}
+    </View>;
   }
   if (view.game === 'battleship') {
     return <BattleshipSnapshot snap={view} players={rec.players} />;
@@ -399,9 +402,16 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     </View>;
   }
   if (view.game === 'uttt') {
+    const destination: number | null = view.active_board;
+    const prompt = destination != null ? `下一手在${UTTT_BOARD_NAMES[destination]}小盘`
+      : step === 0 ? '开局可在任意小盘落子' : '下一手可任选未结束小盘';
     return <View testID="uttt-history" style={{ alignItems: 'center' }}>
+      {controls}
+      {totalSteps > 0 && !atEnd && <Text testID="uttt-replay-destination" aria-live="polite"
+        style={styles.replayDestination}>{prompt}</Text>}
       <UtttBoard boards={view.boards} local_results={view.local_results}
-        lastMove={view.moves?.[view.moves.length - 1]} size={Math.min(300, width - 80)} />
+        activeBoard={totalSteps > 0 && !atEnd ? destination : null}
+        lastMove={view.moves?.at(-1)} size={Math.min(300, width - 80)} />
     </View>;
   }
   if (view.game === 'connect4') {
@@ -413,7 +423,10 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     );
   }
   if (view.game === 'luzhanqi') {
-    return <LuzhanqiBoardSnap snap={view as LuzhanqiSnapshot} />;
+    return <View testID="luzhanqi-history">
+      {controls}
+      <LuzhanqiBoardSnap snap={view as LuzhanqiSnapshot} showStep={totalSteps > 0} />
+    </View>;
   }
   if (view.game === 'spider') {
     return <View style={{ gap: 12 }}><Text style={{ color: colors.textSecondary }}>
@@ -896,7 +909,7 @@ function ReversiBoard({ board, size }: { board: number[][]; size: number }) {
  * 画法与对局屏一致（棋子落在交叉点上、外圈留 0.6 单位给边缘棋子出界），
  * 只是尺寸固定小一号——回放只要看清局面，不需要点。
  */
-function XiangqiBoard({ snap }: { snap: any }) {
+function XiangqiBoard({ snap }: { snap: XiangqiSnapshot }) {
   const cell = 20;
   const pad = cell * 0.6;
   const rows = snap.rows || XIANGQI_ROWS;
@@ -905,6 +918,7 @@ function XiangqiBoard({ snap }: { snap: any }) {
   const h = (rows - 1) * cell + 2 * pad;
   const pieceSize = cell * 0.86;
   const board: (string | null)[][] = snap.board || [];
+  const last = snap.moves?.at(-1)?.to;
   return (
     <ScrollView horizontal style={styles.boardScroll}>
       <View style={[styles.xqWrap, { width: w, height: h, backgroundColor: xiangqiBoard }]}>
@@ -942,6 +956,7 @@ function XiangqiBoard({ snap }: { snap: any }) {
           return (
             <View
               key={`p${r}-${c}`}
+              testID={`xiangqi-replay-piece-${r}-${c}`}
               style={[styles.xqPiece, {
                 left: pad + c * cell - pieceSize / 2,
                 top: pad + r * cell - pieceSize / 2,
@@ -952,6 +967,7 @@ function XiangqiBoard({ snap }: { snap: any }) {
               <Text style={{ color: ink, fontSize: Math.round(pieceSize * 0.56), fontWeight: '700' }}>
                 {pieceGlyph(piece)}
               </Text>
+              {last?.[0] === r && last[1] === c && <View style={styles.xqReplayMark} />}
             </View>
           );
         }))}
@@ -965,10 +981,21 @@ function XiangqiBoard({ snap }: { snap: any }) {
  * 所以只需要把快照拼成一个只读的 `LzqView`。地形随快照一起存下来了，
  * 不必在客户端再写一份拓扑（同「几何只有一份实现」）。
  */
-function LuzhanqiBoardSnap({ snap }: { snap: LuzhanqiSnapshot }) {
+function LuzhanqiBoardSnap({ snap, showStep }: { snap: LuzhanqiSnapshot; showStep: boolean }) {
   const cellW = 26;
   const cellH = 17;
   const layout = makeLayout(snap.topology, cellW, cellH, cellH * 0.5);
+  const move = showStep ? snap.moves?.at(-1) : undefined;
+  const side = (snap.moves?.length ?? 0) % 2 === 1 ? 'red' : 'black';
+  const stepLabel = (() => {
+    if (!move) return '开局阵型';
+    const attacker = `${luzhanqiSideName(side)}${luzhanqiPieceName(move.piece)}`;
+    if (!move.captured) return `${attacker}移动`;
+    const defender = `${luzhanqiSideName(side === 'red' ? 'black' : 'red')}${luzhanqiPieceName(move.captured)}`;
+    if (move.outcome === 'attacker_dies') return `${attacker}进攻${defender}时阵亡`;
+    if (move.outcome === 'both_die') return `${attacker}与${defender}同归于尽`;
+    return `${attacker}吃掉${defender}`;
+  })();
   const view: LzqView = {
     rows: snap.rows,
     cols: snap.cols,
@@ -982,7 +1009,7 @@ function LuzhanqiBoardSnap({ snap }: { snap: LuzhanqiSnapshot }) {
     winner: snap.winner,
     reason: snap.reason,
     finished: true,
-    last_move: null,
+    last_move: move ? { from: move.from, to: move.to, by: side } : null,
     flag_revealed: {},
     ready: {},
     alive: {},
@@ -990,9 +1017,14 @@ function LuzhanqiBoardSnap({ snap }: { snap: LuzhanqiSnapshot }) {
     legal: [],
   };
   return (
-    <ScrollView horizontal style={styles.boardScroll}>
-      <LuzhanqiBoardView view={view} layout={layout} flipped={false} interactive={false} />
-    </ScrollView>
+    <View>
+      <ScrollView horizontal style={styles.boardScroll}>
+        <LuzhanqiBoardView view={view} layout={layout} flipped={false} interactive={false} />
+      </ScrollView>
+      {showStep && <Text style={styles.replayDestination} testID="luzhanqi-replay-step" aria-live="polite">
+        {snap.mode === 'hidden' ? '赛后亮牌 · ' : ''}{stepLabel}
+      </Text>}
+    </View>
   );
 }
 
@@ -1471,6 +1503,7 @@ const styles = StyleSheet.create({
   resultName: { fontSize: fontSize.sm, color: colors.textSecondary, marginBottom: 2 },
   resultValue: { fontSize: fontSize.lg, fontWeight: '700' },
   boardScroll: { marginTop: spacing.sm },
+  replayDestination: { marginBottom: spacing.sm, color: colors.textSecondary, fontSize: fontSize.sm },
   gomokuWrap: { position: 'relative', backgroundColor: colors.boardBg, borderRadius: radius.sm, overflow: 'hidden' },
   boardBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.boardBg },
   cell: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
@@ -1488,6 +1521,8 @@ const styles = StyleSheet.create({
   revCell: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   revStone: { zIndex: 1 },
   xqWrap: { position: 'relative', borderRadius: radius.sm },
+  xqReplayMark: { position: 'absolute', top: -1, right: -1, width: 6, height: 6,
+    backgroundColor: lastMoveMark, borderWidth: 1, borderColor: lastMoveMarkEdge },
   xqLine: { position: 'absolute', backgroundColor: xiangqiLine },
   xqPiece: {
     position: 'absolute', alignItems: 'center', justifyContent: 'center',

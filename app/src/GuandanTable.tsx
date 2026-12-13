@@ -17,6 +17,7 @@ const stackedSuitSize = 11;
 const markerHeight = 10;
 const rankScaleLimit = 1.15;
 const markerScaleLimit = 1.12;
+const suitOrder: Record<string, number> = { S: 0, H: 1, C: 2, D: 3 };
 
 function cardLabel(card: GuandanCard, level: string) {
   const { label } = describeGuandanCard(card);
@@ -209,6 +210,7 @@ export default function GuandanTable({
   const { left = 0, right = 0, top = 0, bottom = 0 } = useSafeAreaInsets();
   const [space, setSpace] = useState({ width: 0, height: 0 });
   const [focus, setFocus] = useState('');
+  const [bySuit, setBySuit] = useState(false);
   const [exchangeDeal, setExchangeDeal] = useState<number | null>(null);
   const tableWidth = Math.min(tableMax, width - left - right, space.width || tableMax);
   const usableHeight = Math.min(height - top - bottom, space.height || height);
@@ -216,7 +218,8 @@ export default function GuandanTable({
   const returning = game.phase === 'returning';
   const showHand = game.phase === 'playing' || returning;
   const wide = tableWidth >= 580;
-  const { rows, cardWidth, step } = layoutGuandanHand(game.hand, tableWidth - 2 * edge);
+  const hand = bySuit ? [...game.hand].sort((a, b) => (suitOrder[a.suit] ?? 4) - (suitOrder[b.suit] ?? 4)) : game.hand;
+  const { rows, cardWidth, step } = layoutGuandanHand(hand, tableWidth - 2 * edge);
   const stacked = rows.length > 1;
   const handHeight = compact ? 44 : wide || !stacked ? 70 : 56;
   // The next row can rise to its hit area's top. Leave room for the complete corner above it.
@@ -330,11 +333,15 @@ export default function GuandanTable({
             <Text accessibilityRole="header" style={styles.pickerTitle}>放大选牌</Text>
             <Text accessibilityLiveRegion="polite" style={styles.pickerCount}>已选 {selected.length} 张</Text>
           </View>
+          <Pressable testID="guandan-sort-suit" accessibilityRole="switch" accessibilityLabel="按花色整理手牌"
+            aria-checked={bySuit} style={styles.pickerClose} onPress={() => setBySuit(previous => !previous)}>
+            <Text style={styles.pickerCloseLabel}>{bySuit ? '按点数' : '按花色'}</Text>
+          </Pressable>
           <Pressable testID="guandan-picker-close" accessibilityRole="button" accessibilityLabel="关闭放大选牌"
             style={styles.pickerClose} onPress={() => onPicker(false)}><Text style={styles.pickerCloseLabel}>关闭</Text></Pressable>
         </View>
         <ScrollView style={styles.pickerScroll} contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled">
-          {game.hand.map(card => {
+          {hand.map(card => {
             const key = `guandan-large-card-${card.id}`;
             return <Pressable key={key} {...cardProps(card, key)} style={focus === key && styles.focus}>
               <View accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden aria-hidden>

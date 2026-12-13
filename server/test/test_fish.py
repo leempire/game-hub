@@ -1,5 +1,7 @@
 from contextlib import ExitStack
 
+import pytest
+
 from app import database, room_manager as rm
 from app.game import fish
 from test_ws_uttt import client, recv, user  # shared isolated HTTP and WebSocket fixtures
@@ -48,6 +50,41 @@ def test_house_rules_and_input_lease():
         assert bool(gs["items"]) == enabled
         assert gs["event"] == ("school" if enabled else None)
         assert gs["width"] == 1600
+
+
+def test_dash_locks_heading_uses_one_cooldown_and_keeps_collision_rules():
+    gs = fish.create([{"id": 1, "username": "Diver"}], 11, "small", False, False)
+    gs.update(fish=[], population=0)
+    p = gs["players"][1]
+    p.update(x=300, y=300, facing=-1, immune=0, boost=150)
+    assert fish.snapshot(gs)["players"][0]["dash_cooldown"] == 0
+
+    fish.dash(gs, 1, True, 1)
+    assert fish.snapshot(gs)["players"][0]["dash"] is None
+    fish.dash(gs, 1, 1, 1)
+    fish.dash(gs, 1, -1, 0)
+    fish.move(gs, 1, -1, 0)
+    dx, dy, frames, speed = fish.snapshot(gs)["players"][0]["dash"]
+    assert (dx, dy) == pytest.approx((2 ** -.5, 2 ** -.5))
+    assert (frames, speed) == pytest.approx((9, 174 * 1.8))
+    for _ in range(frames):
+        fish.advance(gs, {1})
+    assert (p["x"], p["y"]) == pytest.approx((300 + dx * speed * .3, 300 + dy * speed * .3))
+    assert fish.snapshot(gs)["players"][0]["dash"] is None
+    old_x = p["x"]
+    fish.advance(gs, {1})
+    assert p["x"] == pytest.approx(old_x - 174 * 1.4 / fish.HZ)
+
+    fish.dash(gs, 1, 1, 0)
+    assert fish.snapshot(gs)["players"][0]["dash"] is None
+    while gs["frame"] < fish.DASH_COOLDOWN:
+        fish.advance(gs, {1})
+    fish.dash(gs, 1, 0, 0)
+    assert fish.snapshot(gs)["players"][0]["dash"][:2] == [-1, 0]
+    gs["fish"] = [{"id": 99, "x": p["x"], "y": p["y"], "r": 69, "vx": 0, "vy": 0}]
+    fish.advance(gs, {1})
+    state = fish.snapshot(gs)["players"][0]
+    assert state["lives"] == 2 and state["dash"] is None and state["dash_cooldown"] == fish.DASH_COOLDOWN - 1
 
 
 def test_two_socket_round_movement_reconnect_and_history(client):

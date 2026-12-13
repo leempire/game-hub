@@ -307,8 +307,32 @@ def main():
             expect(player.page.get_by_text("房间号", exact=True)).to_be_visible()
         change_card_count(host, 16)
         expect(peer.page.get_by_test_id("room-settings-row")).to_contain_text("16")
+        host.page.get_by_test_id("room-settings-row").click()
+        relaxed = host.page.get_by_test_id("room-settings-concentration_reveal_pace-relaxed")
+        relaxed.click()
+        expect(relaxed).to_have_attribute("aria-label", re.compile("当前"))
+        host.page.get_by_test_id("room-settings-close").click()
+        expect(peer.page.get_by_test_id("room-settings-row")).to_contain_text("舒缓")
         quick = start_round(host, [peer], 16, finished["match_id"])
         print("PASS 4: 查看结算战绩、返回房间、切换 16 张并按新房规重新开局", flush=True)
+
+        active = host if quick["turn_id"] == host.uid else peer
+        active.flip(0)
+        active.game("concentration_state", lambda state: state["match_id"] == quick["match_id"]
+                    and state["phase"] == "second")
+        active.flip(1)
+        reveal = active.game("concentration_state", lambda state: state["match_id"] == quick["match_id"]
+                             and state["phase"] == "revealing")
+        matched = reveal["outcome"] == "match"
+        active.page.wait_for_timeout(900 if matched else 1650)
+        for player in (host, peer):
+            expect(player.status).to_contain_text("配对成功" if matched else "未配对")
+            for index in (0, 1):
+                expect(player.card(index)).not_to_have_attribute("aria-label", re.compile("暗牌|空位"))
+        for player in (host, peer):
+            player.game("concentration_state", lambda state: state["match_id"] == quick["match_id"]
+                        and state["revision"] > reveal["revision"] and state["phase"] == "first")
+        print("PASS 5: 舒缓房规同步到双方，亮牌超过标准等待后再收牌或盖回", flush=True)
 
         peer.page.get_by_test_id("concentration-leave").click()
         peer.page.get_by_test_id("concentration-confirm-leave").click()
@@ -327,7 +351,7 @@ def main():
         assert boxes[0]["y"] == boxes[1]["y"] < boxes[2]["y"] == boxes[3]["y"], boxes
         expect(scores.last).to_be_in_viewport(ratio=0.99)
         host.page.screenshot(path=OUT / "concentration-phone-four.png")
-        print("PASS 5: 对局确认离开、重新入房、四人标准局手机双列比分", flush=True)
+        print("PASS 6: 对局确认离开、重新入房、四人标准局手机双列比分", flush=True)
         assert not errors, errors
         browser.close()
 

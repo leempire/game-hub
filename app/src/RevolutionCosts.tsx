@@ -13,12 +13,14 @@ export function Costs({ costs, stale, compact }: { costs: Offer['costs']; stale?
       <Readout text="材料" color={c.mist} size={12} style={s.material} bold={false} />
       <Readout text="本次消耗" color={c.mist} size={12} style={s.number} align="right" bold={false} />
       <Readout text="持有" color={c.mist} size={12} style={s.number} align="right" bold={false} />
+      <Readout text="还差" color={c.mist} size={12} style={s.number} align="right" bold={false} />
     </View>
     {costs.map((cost, index) => {
       const short = !stale && cost.short;
+      const missing = short ? cost.missing : undefined;
       return <View key={cost.label} style={[s.row, s.entry, compact && s.dense]} testID={'evo-cost-'+index}
         accessible accessibilityLabel={cost.label + (stale ? '，等待报价' :
-          '，需要' + cost.need + '，持有' + cost.have + (short ? '，不足' : ''))}>
+          '，需要' + cost.need + '，持有' + cost.have + (missing ? '，还差' + missing : short ? '，不足' : ''))}>
         <View style={[s.material, s.name]}>
           {short ? <Ionicons size={20} name="alert-circle-outline" color={c.red} /> :
             <Illustration name={cost.art} size={20} />}
@@ -28,6 +30,8 @@ export function Costs({ costs, stale, compact }: { costs: Offer['costs']; stale?
           color={short ? c.red : c.ink} style={s.number} align="right" />
         <Readout text={cost.have} testID={'evo-have-'+index}
           color={short ? c.red : c.mist} bold={false} style={s.number} align="right" />
+        <Readout text={missing ?? '—'} testID={'evo-missing-'+index}
+          color={missing ? c.red : c.mist} style={s.number} align="right" />
       </View>;
     })}
   </View>;

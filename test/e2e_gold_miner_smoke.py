@@ -94,6 +94,7 @@ def main():
 
         for page, filename in [(a, "gold-miner-wide.png"), (b, "gold-miner-320x568.png")]:
             expect(page.get_by_test_id("gold-miner-board")).to_be_visible()
+            expect(page.get_by_test_id("gold-miner-goal")).to_have_count(0)
             expect(page.get_by_test_id("gold-miner-mouse")).to_be_visible()
             expect(page.get_by_test_id("gold-miner-barrel")).to_be_visible()
             expect(page.get_by_test_id("gold-miner-cast")).to_be_in_viewport(ratio=0.95)
@@ -161,6 +162,31 @@ def main():
         assert {row["ai_difficulty"] for row in retry["standings"] if row["is_bot"]} == {"easy", "hard"}
         host.message("gold_miner_state", lambda msg: msg["game"]["match_id"] == retry["match_id"]
                      and any(row["is_bot"] and row["score"] > 0 for row in msg["game"]["standings"]))
+
+        solo = Player(browser, errors, 320, 568, touch=True)
+        solo.open_lobby()
+        page = solo.page
+        page.get_by_text("开始游戏", exact=True).click()
+        opening = solo.message("game_start")["game"]
+        target = opening["target"]
+        goal = page.get_by_test_id("gold-miner-goal")
+        layer_score = page.get_by_test_id("gold-miner-stage-score")
+        expect(goal).to_be_in_viewport(ratio=1)
+        expect(goal).to_have_text(f"还差 {target} 分")
+        expect(layer_score).to_have_text(f"本层 0/{target}")
+        mining = solo.message("gold_miner_state", lambda msg: msg["game"]["can_cast"])["game"]
+        # The first layer has a small nugget right below the pivot in both mirrors.
+        # At half a sweep cycle the claw points down again.
+        turn = mining["hook"]["started_ms"] + mining["sweep_period_ms"] // 2
+        page.wait_for_timeout(turn - mining["elapsed_ms"])
+        page.get_by_test_id("gold-miner-cast").tap()
+        cargo = solo.message("gold_miner_state", lambda msg: msg["game"]["hook"]["cargo"])["game"]
+        value = cargo["hook"]["cargo"]["value"]
+        expect(page.get_by_test_id("gold-miner-status")).to_contain_text(f"价值 {value} 分")
+        expect(layer_score).to_have_text(f"本层 0/{target}")
+        expect(goal).to_have_text(f"还差 {target - value} 分")
+        expect(layer_score).to_have_text(f"本层 {value}/{target}")
+        print("单人小屏检查通过：钩上矿物先显示价值，归位后更新本层分和目标差额")
         assert not errors, errors
         browser.close()
     print("矿脉竞速通过：短屏、触控、键盘、三人同井、钩爪昵称、刷新保座、自然结算、战绩、人机和续开")

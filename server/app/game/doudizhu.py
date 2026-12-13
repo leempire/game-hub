@@ -250,7 +250,7 @@ def _beats(kind, rank, size, previous, previous_rank):
     return kind == earlier_kind and size == len(previous["cards"]) and rank > previous_rank
 
 
-def play(gs, user_id, cards):
+def _validated_play(gs, user_id, cards):
     _require_turn(gs, user_id, "playing")
     hand = gs["hands"][user_id]
     if not isinstance(cards, list) or not 1 <= len(cards) <= len(hand):
@@ -264,11 +264,23 @@ def play(gs, user_id, cards):
     previous = _active_play(gs)
     if previous is not None and not _beats(kind, rank, len(cards), previous, gs["last_rank"]):
         raise ValueError(f"需要能压过「{previous['label']}」的牌")
+    return {"cards": ordered, "kind": kind, "label": "王炸" if kind == "rocket" else _PATTERNS[kind].label}, rank
 
+
+def preview(gs, user_id, cards) -> dict:
+    try:
+        selected, _ = _validated_play(gs, user_id, cards)
+    except ValueError as error:
+        return {"reason": str(error)}
+    return {"label": selected["label"]}
+
+
+def play(gs, user_id, cards):
+    selected, rank = _validated_play(gs, user_id, cards)
+    kind = selected["kind"]
     played = set(cards)
-    gs["hands"][user_id] = [card for card in hand if card not in played]
-    gs["last_play"] = {"player_id": user_id, "cards": ordered, "kind": kind,
-                       "label": "王炸" if kind == "rocket" else _PATTERNS[kind].label}
+    gs["hands"][user_id] = [card for card in gs["hands"][user_id] if card not in played]
+    gs["last_play"] = {"player_id": user_id, **selected}
     gs.setdefault("play_history", []).append({"player_id": user_id, "play": gs["last_play"]})
     gs["last_rank"] = rank
     gs["passes"] = 0
@@ -374,6 +386,7 @@ def view_for(gs, user_id) -> dict:
         "hand": gs["hands"].get(uid, []).copy(),
         "bottom": gs["bottom"].copy() if gs["landlord_id"] is not None else [],
         "available_bids": _available_bids(gs) if active and gs["phase"] == "bidding" else [],
+        "selection_preview": True,
         "can_pass": active and gs["phase"] == "playing" and _active_play(gs) is not None,
         "last_play": deepcopy(_active_play(gs)),
         "play_history": deepcopy(gs.get("play_history", [])),

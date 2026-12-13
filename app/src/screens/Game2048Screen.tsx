@@ -295,6 +295,7 @@ export default function Game2048Screen({ code, onLeave }: Props) {
   const [shellConnected, setShellConnected] = useState(false);
   const [room, setRoom] = useState<Room | null>(null);
   const [game, setGame] = useState<GameState | null>(null);
+  const [scoreGain, setScoreGain] = useState<number | null>(null);
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [showGameOver, setShowGameOver] = useState(false);
   const [confirm, setConfirm] = useState<'surrender' | 'leave' | null>(null);
@@ -424,8 +425,14 @@ export default function Game2048Screen({ code, onLeave }: Props) {
 
     const ws = new RoomSocket(code, token);
     socketRef.current = ws;
+    let scoreGainTimeout: ReturnType<typeof setTimeout> | undefined;
+    const clearScoreGain = () => {
+      clearTimeout(scoreGainTimeout);
+      setScoreGain(null);
+    };
 
     const handleSync = (msg: SocketMessage) => {
+      clearScoreGain();
       const roomData = msg.room as Room;
       if (roomData) setRoom(roomData);
       if (msg.game) {
@@ -445,6 +452,7 @@ export default function Game2048Screen({ code, onLeave }: Props) {
     const handleGameStart = (msg: SocketMessage) => {
       const g = msg.game as GameState;
       if (g) {
+        clearScoreGain();
         if (g.your_color) myColorRef.current = g.your_color;
         setGame(g);
         resetTiles(g.board);
@@ -455,7 +463,15 @@ export default function Game2048Screen({ code, onLeave }: Props) {
 
     const handleMove2048 = (msg: SocketMessage) => {
       const fromMe = (msg.user_id as number) === user?.id;
-      if (fromMe) applyMove(msg);
+      if (fromMe) {
+        applyMove(msg);
+        const earned = msg.score_gained;
+        if (typeof earned === 'number' && Number.isFinite(earned) && earned > 0) {
+          clearTimeout(scoreGainTimeout);
+          setScoreGain(earned);
+          scoreGainTimeout = setTimeout(() => setScoreGain(null), 1000);
+        }
+      }
       setGame((prev) => {
         if (!prev) return prev;
         const next: GameState = {
@@ -485,6 +501,7 @@ export default function Game2048Screen({ code, onLeave }: Props) {
     const handleUndo2048 = (msg: SocketMessage) => {
       const board = msg.board as number[][] | undefined;
       if (!board) return;
+      clearScoreGain();
       flushSettle();
       resetTiles(board);
       setGame((prev) => (prev ? {
@@ -499,6 +516,7 @@ export default function Game2048Screen({ code, onLeave }: Props) {
     };
 
     const handleGameOver = (msg: SocketMessage) => {
+      clearScoreGain();
       const winner = msg.winner as string;
       const reason = msg.reason as string;
       setGame((prev) => prev ? { ...prev, winner, reason } : prev);
@@ -528,9 +546,9 @@ export default function Game2048Screen({ code, onLeave }: Props) {
     ws.on('room_closed', handleRoomClosed);
     ws.on('error', handleError);
 
-    ws.connect(() => setShellConnected(true), () => setShellConnected(false));
+    ws.connect(() => setShellConnected(true), () => { setShellConnected(false); clearScoreGain(); });
 
-    return () => { ws.close(); };
+    return () => { clearTimeout(scoreGainTimeout); ws.close(); };
   }, [token, code, user?.id, onLeave, applyMove, resetTiles, flushSettle]);
 
   const undoMove = useCallback(() => {
@@ -723,15 +741,11 @@ export default function Game2048Screen({ code, onLeave }: Props) {
       </View>}>
       {/* Top info bar */}
       <View style={styles.topBar}>
-        <View style={styles.topLeft}>
-          <Text style={styles.myColor}>2048 竞速</Text>
-          {bestScore != null && (
-            <Text style={styles.bestText}>最佳 {bestScore}</Text>
-          )}
-        </View>
+        {bestScore != null && <Text style={styles.bestText}>最佳 {bestScore}</Text>}
         <View style={styles.topRight}>
-
-
+          {scoreGain != null && <Text testID="g2048-score-gain" style={styles.scoreGain}
+            accessibilityLabel={`本次加 ${scoreGain} 分`} aria-live="polite">+{scoreGain}</Text>}
+          {game && <Text testID="g2048-score" style={styles.currentScore}>分数 {game.score}</Text>}
         </View>
       </View>
 
@@ -988,9 +1002,9 @@ const styles = StyleSheet.create({
     alignItems: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.md,
     backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
-  topLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  topRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  myColor: { fontSize: fontSize.md, fontWeight: '700', color: colors.text },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginLeft: 'auto' },
+  currentScore: { fontSize: fontSize.md, fontWeight: '700', color: colors.text },
+  scoreGain: { fontSize: fontSize.sm, fontWeight: '700', color: colors.success },
   bestText: { fontSize: fontSize.xs, color: colors.textSecondary, fontWeight: '600' },
   recordText: { color: colors.success, fontWeight: '700' },
   roomCode: {

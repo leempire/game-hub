@@ -122,8 +122,18 @@ def main():
         expect(second_row).to_have_attribute("aria-pressed", "false")
         page.get_by_test_id("guandan-expand").click()
         expect(page.get_by_test_id(f"guandan-large-card-{pick}")).to_have_attribute("aria-pressed", "true")
+        suit_order = {"S": 0, "H": 1, "C": 2, "D": 3}
+        expected = [item["id"] for item in sorted(starts[players.index(leader)]["hand"],
+                                                 key=lambda item: suit_order.get(item["suit"], 4))]
+        ordering = page.get_by_test_id("guandan-sort-suit")
+        ordering.click()
+        expect(ordering).to_have_attribute("aria-checked", "true")
+        large_hand = page.locator('[data-testid^="guandan-large-card-"]')
+        assert [int(el.get_attribute("data-testid").rsplit("-", 1)[1]) for el in large_hand.all()] == expected
+        expect(page.get_by_test_id(f"guandan-large-card-{pick}")).to_have_attribute("aria-pressed", "true")
         page.get_by_test_id("guandan-picker-close").click()
         expect(page.get_by_test_id("guandan-picker")).to_have_count(0)
+        assert [int(el.get_attribute("data-testid").rsplit("-", 1)[1]) for el in page.locator(HAND).all()] == expected
         page.set_viewport_size({"width": 667, "height": 375})
         expect(card).to_have_attribute("aria-pressed", "true")
         page.get_by_test_id("guandan-play").click()

@@ -3,11 +3,13 @@
 Web 端浏览器级 E2E：飞行棋冒烟（建房/加入/开始/掷骰/认输弃权/排名结算）。
 用法：先启动后端(50541)和前端web(50540)，然后 python test/e2e_ludo_smoke.py
 """
+import json
+import os
 import re
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://localhost:50540'
 PWD = 'test123456'
@@ -48,11 +50,26 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
-        pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
-        pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
+        pa = browser.new_context(viewport={'width': 320, 'height': 568}, has_touch=True).new_page()
+        pb = browser.new_context(viewport={'width': 320, 'height': 568}, has_touch=True).new_page()
         pa.set_default_timeout(15000)
         pb.set_default_timeout(15000)
+        movements = {page: [] for page in (pa, pb)}
+        rolls = []
+
+        def record(page, payload):
+            if not isinstance(payload, str) or not payload.startswith('{'):
+                return
+            message = json.loads(payload)
+            if message.get('type') == 'piece_moved':
+                movements[page].append(message)
+            if page is pa and message.get('type') == 'dice_rolled':
+                rolls.append((message['seat'], message['dice'], message['movable']))
+
+        for page in (pa, pb):
+            page.on('websocket', lambda ws, page=page: ws.on('framereceived', lambda payload: record(page, payload)))
 
         register(pa, UA)
         register(pb, UB)
@@ -128,6 +145,32 @@ def main():
         rolled = ('骰' in body_a) or ('点击骰子掷骰' in body_b) or ('等待' in body_a)
         assert rolled, f'掷骰后无骰子/回合流转迹象: A={body_a[:150]} B={body_b[:150]}'
         ok('掷骰：按下即起转、落定后骰面显示点数，回合状态已广播')
+
+        choice = None
+        for _ in range(40):
+            actor = next((page for page in (pa, pb) if page.get_by_test_id('ludo-move-choices').is_visible()), None)
+            if actor is not None:
+                choice = actor.get_by_test_id('ludo-move-choices').get_by_role('button', name='第 3 架飞机，起飞')
+                break
+            for page in (pa, pb):
+                roll = page.get_by_test_id('ludo-roll')
+                if roll.is_enabled():
+                    roll.tap()
+                    break
+            pa.wait_for_timeout(740)
+        assert choice is not None, f'始终未出现起飞动作：{rolls}'
+        expect(choice).to_be_in_viewport(ratio=1)
+        bounds = choice.bounding_box()
+        assert bounds['width'] >= 44 and bounds['height'] >= 44
+        seat = 0 if actor is pa else 1
+        expect(actor.get_by_test_id(f'ludo-piece-number-{seat}-2')).to_be_visible()
+        choice.tap()
+        end = time.monotonic() + 5
+        while time.monotonic() < end and not all(movements.values()):
+            pa.wait_for_timeout(40)
+        assert all(frames and frames[-1]['seat'] == seat and frames[-1]['piece_id'] == 2
+                   for frames in movements.values()), movements
+        ok('320px 触屏用编号按钮起飞 3 号机，双方看到同一步')
 
         # A 认输（弃权）：二次确认 → 排名结算，B 第 1 名
         pa.get_by_text('认输', exact=True).click()

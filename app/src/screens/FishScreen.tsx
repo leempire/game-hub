@@ -54,6 +54,8 @@ export default function FishScreen({ code, onBack, onExit }: {
   const watched = living.find(p => p.id === watchId) ?? living[0];
   const live = focused && foreground && connected && !game?.finished;
   const canSwim = live && !!me?.lives && !confirm;
+  const dashCooldown = me?.dash_cooldown;
+  const canDash = canSwim && dashCooldown === 0;
   const audio = useFishAudio(game, user?.id, focused && foreground);
 
   const send = useCallback((next: FishDirection, immediate = false) => {
@@ -167,7 +169,16 @@ export default function FishScreen({ code, onBack, onExit }: {
     }
     send(swimDirection(x, y), x === 0 && y === 0);
   }
+  function dash() {
+    if (!canDash) return;
+    const [dx, dy] = input.current;
+    socket.current?.send({ type: 'fish_dash', dx, dy });
+  }
   useWebHeldKeys((key, repeated) => {
+    if (key === 'shift') {
+      if (!repeated) dash();
+      return true;
+    }
     if (!isSwimKey(key)) return false;
     if (!repeated && !origin.current) { held.current.add(key); updateKeys(); }
     return true;
@@ -300,9 +311,25 @@ export default function FishScreen({ code, onBack, onExit }: {
       </View>}
     </View>
     <View style={styles.legend}>
-      <Text style={[styles.legendText, { color: c.green }]}>绿圈可吃</Text>
-      <Text style={[styles.legendText, { color: c.coral }]}>红圈危险</Text>
-      <Text style={styles.legendText}>{Platform.OS === 'web' ? '拖动 / WASD / 方向键' : '拖动水域游动'}</Text>
+      <View style={styles.legendLabels}>
+        <Text style={[styles.legendText, { color: c.green }]}>绿圈可吃</Text>
+        <Text style={[styles.legendText, { color: c.coral }]}>红圈危险</Text>
+        <Text style={styles.legendText}>{Platform.OS === 'web' ? '拖动 / WASD / 方向键' : '拖动水域游动'}</Text>
+      </View>
+      {showHud && !!me?.lives && dashCooldown != null && (
+        <Pressable testID="fish-dash" accessibilityRole="button" disabled={!canDash}
+          accessibilityLabel={dashCooldown > 0 ? `冲刺冷却，剩余 ${Math.ceil(dashCooldown / 30)} 秒` : '冲刺'}
+          onPointerDown={Platform.OS === 'web' ? event => {
+            if (event.nativeEvent.pointerType === 'touch' && origin.current) dash();
+          } : undefined}
+          onTouchStart={Platform.OS !== 'web' ? () => { if (origin.current) dash(); } : undefined}
+          onPress={dash} style={({ pressed }) => [styles.dash, canDash && styles.dashReady, pressed && styles.dashPressed]}>
+          <Text style={[styles.dashLabel, canDash && styles.dashReadyLabel]}>
+            {me.dash ? '冲刺中' : dashCooldown > 0 ? `冷却 ${Math.ceil(dashCooldown / 30)} 秒` : '冲刺'}
+          </Text>
+          {Platform.OS === 'web' && dashCooldown === 0 && <Text style={styles.dashKey}>Shift</Text>}
+        </Pressable>
+      )}
     </View>
     <AppModal visible={confirm} onClose={() => { if (!busy) setConfirm(false); }}>
       <Text style={styles.modalTitle}>{game?.finished || closed ? '离开对局' : '退出当前对局？'}</Text>
@@ -344,8 +371,16 @@ const styles = StyleSheet.create({
   event: { color: c.amber },
   stick: { position: 'absolute', borderWidth: 1, borderColor: c.muted, borderRadius: 32, width: 64, height: 64, alignItems: 'center', justifyContent: 'center', backgroundColor: c.glass, opacity: .65 },
   knob: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.cyan },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'center', padding: 12, backgroundColor: c.panel },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: c.panel },
+  legendLabels: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 2, alignItems: 'center' },
   legendText: { fontSize: 13, color: c.muted, fontWeight: '600' },
+  dash: { minHeight: 44, minWidth: 88, paddingHorizontal: 8, borderWidth: 1, borderColor: c.line, borderRadius: 10,
+    flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center' },
+  dashReady: { backgroundColor: c.cyan, borderColor: c.cyan },
+  dashPressed: { opacity: .8 },
+  dashLabel: { color: c.muted, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  dashReadyLabel: { color: c.deep },
+  dashKey: { color: c.deep, fontSize: 11, fontWeight: '700' },
   overlay: { ...StyleSheet.absoluteFill, backgroundColor: c.glass, alignItems: 'center', justifyContent: 'center', padding: 18 },
   result: { width: '100%', maxWidth: 410, backgroundColor: c.panel, borderWidth: 1, borderColor: c.line, borderRadius: 20, padding: 18, gap: 12 },
   title: { color: c.text, fontSize: 24, fontWeight: '800' },

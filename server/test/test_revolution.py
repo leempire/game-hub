@@ -195,6 +195,9 @@ def test_catalog_uses_existing_save_indices_and_authoritative_quotes():
                 assert offers[key]["enabled"] == bool(quote.count)
                 assert bool(offers[key]["confirm"]) == bool(recipe.confirm)
                 assert [cost["need"] for cost in offers[key]["costs"]] == list(map(fmt, quote.costs.values()))
+                assert [cost["missing"] for cost in offers[key]["costs"]] == [
+                    fmt(max(0, need - s["amounts"][resource])) for resource, need in quote.costs.items()
+                ]
         if panel == "items":
             assert len(cards) == 22 and cards["item7"]["title"] == "数据包"
             assert "数据包" in cards["item8"]["status"]

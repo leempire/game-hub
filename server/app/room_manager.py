@@ -1652,7 +1652,7 @@ def _commit_doudizhu(room: dict):
         _notify_game_end(room)
 
 
-def doudizhu_action(room: dict, user_id: int, data: dict) -> list[str] | None:
+def doudizhu_action(room: dict, user_id: int, data: dict) -> list[str] | dict | None:
     if room["status"] != "playing" or not user_in_game(room, user_id):
         raise ValueError("当前没有进行中的斗地主对局")
     gs = room["game_state"]
@@ -1662,6 +1662,8 @@ def doudizhu_action(room: dict, user_id: int, data: dict) -> list[str] | None:
     action = data.get("action")
     if action == "hint":
         return doudizhu.hint(gs, user_id)
+    if action == "preview":
+        return doudizhu.preview(gs, user_id, data.get("cards"))
     if action == "bid":
         doudizhu.bid(gs, user_id, data.get("bid"))
     elif action == "play":
@@ -1895,7 +1897,8 @@ def _start_concentration(room: dict) -> dict:
     if any(not p["connected"] or p.get("is_bot") for p in players):
         raise ValueError("请等待所有真人玩家上线后再开始")
     gs = concentration.create_game([p["id"] for p in players], room["concentration_cards"],
-                                   uuid4().hex, random.SystemRandom())
+                                   uuid4().hex, random.SystemRandom(),
+                                   reveal_pace=room.get("concentration_reveal_pace", concentration.DEFAULT_REVEAL_PACE))
     room["_concentration_roster"] = [
         {"id": p["id"], "username": p["username"], "nickname": p["nickname"]} for p in players
     ]

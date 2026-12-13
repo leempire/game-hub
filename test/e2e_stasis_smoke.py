@@ -24,6 +24,7 @@ Web 端浏览器级 E2E：深空休眠冒烟 v2（2-6 人合作塔防 —— 本
 
 用法：先启动后端(50541)和前端 web(50540)，然后 python test/e2e_stasis_smoke.py
 """
+import os
 import re
 import sys
 import time
@@ -189,6 +190,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         ctx_args = {'viewport': {'width': 390, 'height': 844}}
         pa = browser.new_context(**ctx_args).new_page()
@@ -511,16 +513,20 @@ def main():
             '躺下后不该出现「起身」按钮 —— v4 起躺下不可逆'
         ok(f'点「躺下」开始产生物能（{bio0} → {bio1}），且没有「起身」这条路')
 
-        # ③ 躺着不能移动：推摇杆，角色不动
+        # ③ 躺下后用原摇杆区域查看自己的门，角色留在床上。
         b0 = hero_map_pos(pa)
-        box = pa.locator('[data-testid="stasis-stick"]').bounding_box()
-        cx, cy = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
-        drag(pa, cx, cy, cx, cy + 40, steps=10)
-        pa.wait_for_timeout(700)
+        assert pa.locator('[data-testid="stasis-stick"]').count() == 0
+        home = pa.get_by_test_id('stasis-home-defense')
+        home.wait_for(timeout=5000)
+        assert re.search(r'\d+ / \d+', home.inner_text()), home.inner_text()
+        assert home.bounding_box()['height'] >= 44
+        home.click()
+        pa.get_by_test_id('stasis-door-upgrade').wait_for(timeout=5000)
+        pa.get_by_test_id('stasis-sheet-close').click()
         b1 = hero_map_pos(pa)
         moved_lying = abs(b1[0] - b0[0]) + abs(b1[1] - b0[1]) if b1 else 999
-        assert moved_lying < 6, f'躺下后推摇杆角色动了 {moved_lying:.0f}px —— 躺着不该能动'
-        ok('躺着推摇杆角色纹丝不动（躺下之后整局都不能动）')
+        assert moved_lying < 6, f'打开舱门面板后，角色位置变化 {moved_lying:.0f}px'
+        ok('躺下后原摇杆区域显示舱门耐久、可直接开升级面板，角色留在床上')
 
         # ④ 点头像底下的床也能开面板（**角色不能吃掉点击** —— 人正躺在床上）
         pa.locator(f'[data-testid="stasis-bed-{room_a}"]').click()

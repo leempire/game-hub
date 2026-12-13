@@ -84,7 +84,7 @@ import {
   ON_SPACE, ON_SPACE_SOFT, WEB_TOUCH_NONE, WEB_GPU,
   canStand, clampRatio, fmtClock, AI_PROFILE_NAMES, REASON_LABELS,
 } from '../stasisRules';
-import { TapScale, ResChip, PrimaryButton } from '../stasisWidgets';
+import { TapScale, ResChip, PrimaryButton, HpBar } from '../stasisWidgets';
 import {
   STICK_R, StaticMap, DoorLayer, BuildingLayer, BedLayer, RoomLightLayer, RangeLayer,
   EmptyTileLayer, HeroView, EntityView, Joystick, StickPlaceholder,
@@ -741,10 +741,10 @@ export default function StasisScreen({ code, onLeave }: Props) {
   })();
 
   const myDoor = myRoom ? rooms[myRoom] : null;
-  const myDoorRatio = myDoor
-    ? clampRatio(doorHp[myRoom as string]?.hp ?? myDoor.door_hp,
-                 doorHp[myRoom as string]?.max ?? myDoor.door_max)
-    : 0;
+  const liveDoor = myRoom ? doorHp[myRoom] : null;
+  const doorCurrent = liveDoor?.hp ?? myDoor?.door_hp ?? 0;
+  const doorMax = liveDoor?.max ?? myDoor?.door_max ?? 0;
+  const myDoorRatio = clampRatio(doorCurrent, doorMax);
   const lowDoor = myAlive && myDoorRatio > 0 && myDoorRatio < ALERT_DOOR_RATIO;
   const glow = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -1421,7 +1421,20 @@ export default function StasisScreen({ code, onLeave }: Props) {
       {/* 底部：摇杆 + 操作 */}
       <View style={styles.bottomBar}>
         {/* 摇杆**跑动阶段就要有** —— 那正是最需要移动的时候（30 秒内跑进舱室）。 */}
-        {myAlive ? <Joystick onDir={onDir} /> : <StickPlaceholder />}
+        {myAlive && myLying && myRoom && myDoor ? (
+          <TouchableOpacity testID="stasis-home-defense" accessibilityRole="button"
+            accessibilityLabel={`查看气密门，${myRoom} 舱室耐久 ${Math.ceil(doorCurrent)} / ${doorMax}`}
+            onPress={() => onDoorPress(myRoom)} style={[styles.homeDefense, lowDoor && styles.homeDefenseLow]}>
+            <View style={styles.homeDoorTitle}>
+              <Text style={styles.homeDoorText}>{myRoom} 气密门</Text>
+              <Ionicons name="chevron-forward" size={16} color={ON_SPACE_SOFT} />
+            </View>
+            <HpBar hp={doorCurrent} max={doorMax} height={5} />
+            <Text style={[styles.homeDoorHp, lowDoor && styles.homeDoorLowText]}>
+              {lowDoor ? '耐久告急 · ' : ''}{Math.ceil(doorCurrent)} / {doorMax}
+            </Text>
+          </TouchableOpacity>
+        ) : myAlive ? <Joystick onDir={onDir} /> : <StickPlaceholder />}
 
         {/* 躺下 —— 床边那一颗主按钮。**只有这一颗，躺下之后不再有「起身」**（v4）。
             躺着才产资源、才建得了东西，而「站着也在产」这件事玩家看不出来（用户
@@ -1642,6 +1655,14 @@ const styles = StyleSheet.create({
 
   // 底部
   bottomBar: { height: 132, paddingHorizontal: 16, paddingTop: 8, backgroundColor: stasisSpace },
+  homeDefense: { alignSelf: 'flex-start', minHeight: 76, width: 176, maxWidth: '62%',
+    marginTop: 6, paddingHorizontal: 10, paddingVertical: 8, gap: 5, justifyContent: 'center',
+    borderRadius: 10, borderWidth: 1, borderColor: gameSurfaces.stasisPanelEdge, backgroundColor: gameSurfaces.stasisControl },
+  homeDefenseLow: { borderColor: stasisDoorLow },
+  homeDoorTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  homeDoorText: { color: ON_SPACE, fontSize: 13, fontWeight: '800' },
+  homeDoorHp: { color: ON_SPACE_SOFT, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  homeDoorLowText: { color: stasisDoorLow },
   // 躺下/起身：摇杆右侧的主按钮。底色用 `stasisPod`（休眠舱的亮色），
   // 让它在暗底上抢眼 —— 这是对局里最该被按到的一颗（不按就没有收入）。
   lieBtnWrap: { position: 'absolute', left: 18 + STICK_R * 2 + 12, bottom: 34 },

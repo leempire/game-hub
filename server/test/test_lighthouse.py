@@ -51,6 +51,22 @@ def test_orders_rotate_and_arrival_awards_once():
     assert game.settle(state, state["updated_at"])["arrived"] is None
 
 
+def test_arrival_outlook_projects_next_route_with_current_rates_and_one_offline_cap():
+    state = game.new_save(0)
+    state.update(started_at=0, lit=True, battery=True, dock=True, salvage_on=True, signal_on=True,
+                 completed=3, arrival_at=2 * game.DAY, tickets=1)
+    summary = game.settle(state, 0)
+    before = state.copy()
+    assert game.view(state, summary, 0)["arrival_outlook"] == {
+        "missing": {"parts": 3_360, "tickets": 2_760}, "capped": True,
+    }
+    assert state == before
+    game.apply_action(state, "mode_parts")
+    assert game.view(state, summary, 0)["arrival_outlook"]["missing"] == {"parts": 0, "tickets": 2_760}
+    game.settle(state, 2 * game.DAY)
+    assert game.view(state, summary, 2 * game.DAY)["arrival_outlook"] is None
+
+
 @pytest.mark.parametrize("hours, expect", [(1, (30, 33)), (12, (30, 36)), (24, (30, 40))])
 def test_campaign_pacing(hours, expect):
     """Players take affordable upgrades and sail, then check at a fixed cadence."""

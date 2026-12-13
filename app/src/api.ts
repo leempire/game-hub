@@ -322,7 +322,7 @@ export interface XiangqiSnapshot {
   cols: number;
   /** 10×9，元素是棋子单字符（红大写/黑小写）或 null。 */
   board: (string | null)[][];
-  moves: Array<{ from: number[]; to: number[]; piece: string; captured: string | null; notation?: string }>;
+  moves?: Array<{ from: number[]; to: number[]; piece: string; captured: string | null; notation?: string }>;
   winner: string | null;
   reason: string | null;
 }
@@ -432,7 +432,7 @@ export interface LuzhanqiSnapshot {
   /** 棋盘地形（与服务端 `TOPOLOGY` 同一份），战绩页复用对局屏的画法。 */
   topology: import('./luzhanqi').LzqTopology;
   board: ({ c: string; p: string } | null)[][];
-  moves: Array<{ from: number[]; to: number[]; piece: string; captured: string | null }>;
+  moves?: import('./luzhanqi').LzqRecordedMove[];
   winner: string | null;
   reason: string | null;
 }
@@ -442,7 +442,7 @@ export interface UtttSnapshot {
   boards: number[][];
   local_results: number[];
   active_board: number | null;
-  moves: { board: number; cell: number; color: string }[];
+  moves?: import('./uttt').UtttMove[];
   winner: string | null;
   reason: string | null;
 }

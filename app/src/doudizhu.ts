@@ -29,6 +29,7 @@ export interface DoudizhuView {
   bid: number;
   multiplier: number;
   available_bids: number[];
+  selection_preview?: boolean;
   can_pass: boolean;
   last_play: DoudizhuPlay | null;
   play_history?: PokerPlayRecord<DoudizhuPlay>[];

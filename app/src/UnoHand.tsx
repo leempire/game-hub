@@ -22,17 +22,24 @@ interface Props {
 
 export default function UnoHand({ hand, effects, playable, jumpable, isMyTurn, finished, onPlay }: Props) {
   const [preview, setPreview] = useState<{ index: number; card: string; source: PreviewSource } | null>(null);
+  const [inspecting, setInspecting] = useState(false);
   /** 本次按压是否已经触发了长按；松手时即使平台补发 onPress 也不能出牌。 */
   const longPressed = useRef<string | null>(null);
   const effect = preview && hand[preview.index] === preview.card ? effects?.[preview.card] : undefined;
   const mid = (hand.length - 1) / 2;
 
   return <>
-    {effects && hand.length > 0 && <View pointerEvents="none" style={styles.hintSlot}>
+    {effects && hand.length > 0 && <View style={styles.hintSlot}>
       <Text accessibilityLiveRegion="polite" testID={effect ? 'u-hand-effect' : undefined}
         style={[styles.hintText, effect && styles.hintActive]}>
-        {effect || (Platform.OS === 'web' ? '悬停或长按查看牌效' : '长按查看牌效')}
+        {effect || (inspecting ? '点一张手牌查看效果' : Platform.OS === 'web' ? '悬停或长按手牌' : '长按手牌查看效果')}
       </Text>
+      {!finished && <Pressable accessibilityRole="switch" accessibilityLabel="查看牌效模式"
+        aria-checked={inspecting} testID="u-inspect-hand"
+        onPress={() => { setInspecting(previous => !previous); setPreview(null); }}
+        style={[styles.inspectButton, inspecting && styles.inspectButtonActive]}>
+        <Text style={[styles.inspectText, inspecting && styles.inspectTextActive]}>{inspecting ? '恢复出牌' : '查看牌效'}</Text>
+      </Pressable>}
     </View>}
     <ScrollView horizontal style={styles.scroll} contentContainerStyle={styles.content}
       onScrollBeginDrag={() => setPreview(null)} showsHorizontalScrollIndicator={false}>
@@ -69,7 +76,7 @@ export default function UnoHand({ hand, effects, playable, jumpable, isMyTurn, f
                 setPreview(null);
                 return;
               }
-              if (!can) {
+              if (inspecting || !can) {
                 // 不可出的牌也是可点击的 Pressable；点它必须给反馈，不能静默。
                 // 直接把牌效留在提示位，用户能知道这张牌为什么/什么时候能用。
                 showEffect('tap');
@@ -78,9 +85,9 @@ export default function UnoHand({ hand, effects, playable, jumpable, isMyTurn, f
               setPreview(null);
               onPlay(card);
             }}
-            accessibilityRole={can ? 'button' : 'image'}
-            accessibilityState={{ disabled: !can }}
-            accessibilityLabel={`${cardLabel(card)}${canPlay ? '（可出）' : canJump ? '（可以抢出）' : ''}`}
+            accessibilityRole={can || inspecting ? 'button' : 'image'}
+            accessibilityState={{ disabled: !inspecting && !can }}
+            accessibilityLabel={inspecting ? `查看 ${cardLabel(card)}` : `${cardLabel(card)}${canPlay ? '（可出）' : canJump ? '（可以抢出）' : ''}`}
             accessibilityHint={effects?.[card]}
             testID={canPlay ? `u-play-${index}` : canJump ? `u-jump-${index}` : `u-card-${index}`}
             style={({ pressed }) => [styles.item, index > 0 && styles.overlap, {
@@ -105,9 +112,15 @@ export default function UnoHand({ hand, effects, playable, jumpable, isMyTurn, f
 }
 
 const styles = StyleSheet.create({
-  hintSlot: { alignSelf: 'stretch', alignItems: 'center', marginTop: spacing.xs, minHeight: 24, paddingHorizontal: spacing.sm },
-  hintText: { color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: 20, textAlign: 'center', paddingHorizontal: spacing.sm },
+  hintSlot: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
+    marginTop: spacing.xs, minHeight: 28, paddingHorizontal: spacing.sm },
+  hintText: { flex: 1, color: colors.textSecondary, fontSize: fontSize.xs, lineHeight: 20, paddingHorizontal: spacing.sm },
   hintActive: { color: colors.text, backgroundColor: colors.surfaceMuted, borderRadius: radius.sm, fontWeight: '700' },
+  inspectButton: { minHeight: 44, minWidth: 96, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8,
+    borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radius.md },
+  inspectButtonActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  inspectText: { color: colors.text, fontSize: fontSize.sm, fontWeight: '700' },
+  inspectTextActive: { color: colors.white },
   scroll: { width: '100%', maxHeight: UNO_CARD_H + 40 },
   content: { flexGrow: 1, justifyContent: 'center', alignItems: 'flex-end', paddingHorizontal: spacing.md, paddingTop: 30, paddingBottom: 6 },
   item: { justifyContent: 'flex-end', position: 'relative' },

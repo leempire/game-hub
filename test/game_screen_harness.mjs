@@ -28,6 +28,10 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     if (!slots[index] || !deps || deps.some((value, i) => value !== slots[index][i])) { slots[index] = deps; effects.push(callback); }
   };
   const hooks = { ...React, useState, useRef: initial => useState(() => ({ current: initial }))[0],
+    useReducer(reducer, initial) {
+      const [value, setValue] = useState(initial);
+      return [value, action => setValue(previous => reducer(previous, action))];
+    },
     useMemo: memo, useCallback: (callback, deps) => memo(() => callback, deps), useEffect: effect, useLayoutEffect: effect };
   const host = name => props => {
     if (props.testID) nodes.set(props.testID, props);
@@ -43,6 +47,10 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     stopAnimation() {} addListener() { return '0'; } removeListener() {}
     getTranslateTransform() { return [{ translateX: 0 }, { translateY: 0 }]; }
   }
+  class ValueXY {
+    constructor({ x, y }) { this.x = new Value(x); this.y = new Value(y); }
+    setValue({ x, y }) { this.x.setValue(x); this.y.setValue(y); }
+  }
   const animation = (value, config) => { if (config) animations.push(config); return { start() {}, stop() {} }; };
   const rn = { View: host('div'), Text: host('span'), TouchableOpacity: host('button'), Pressable: host('button'),
     ScrollView: host('section'), KeyboardAvoidingView: host('section'), ActivityIndicator: host('i'),
@@ -52,7 +60,7 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     StyleSheet: { create: value => value, absoluteFill: {}, absoluteFillObject: {} },
     Vibration: { vibrate() {} }, useWindowDimensions: () => ({ width, height }),
     PanResponder: { create: handler => ({ panHandlers: { panHarness: handler } }) },
-    Animated: { Value, View: host('div'), Text: host('span'), timing: animation, spring: animation,
+    Animated: { Value, ValueXY, View: host('div'), Text: host('span'), timing: animation, spring: animation,
       sequence: animation, parallel: animation, loop: animation }, Easing: { linear: value => value },
   };
   class RoomSocket {
@@ -63,6 +71,7 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     move(x, y) { calls.push(['move', x, y]); } drop(...args) { calls.push(['drop', ...args]); }
     xiangqiUndo() { calls.push(['undo']); } unoChallengeWild4() { calls.push(['challenge']); }
     unoCatch(target) { calls.push(['catch', target]); }
+    unoPlay(card, color, jump) { calls.push(['unoPlay', card, color, jump]); }
   }
   const room = customRoom ?? { game, status: 'playing', host_id: 1,
     players: [{ id: 1, username: 'human', connected: true, is_host: true }, { id: 2, username: 'opponent', connected: true }], settings: [] };
@@ -77,10 +86,11 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     'react-native-svg': { __esModule: true, default: host('svg'), ...Object.fromEntries(['Circle', 'Rect', 'Line', 'Path', 'Polygon', 'G', 'Text', 'Defs', 'Ellipse', 'ClipPath', 'LinearGradient', 'Stop'].map(name => [name, host('g')])) },
     auth: { useAuth: () => ({ token: 'test', user: { id: 1 } }) },
-    api: { getRoom: async () => room, leaveRoom: async () => {}, ...api }, socket: { RoomSocket },
+    api: { getRoom: async () => room, leaveRoom: async () => {}, fetchMyStats: async () => ({}), ...api }, socket: { RoomSocket },
     QuickChatControls: { __esModule: true, default: () => null },
     help, backGuard: guards, disconnect: { useDisconnectCountdown: () => 120 },
     games: { gameTitle: value => value }, theme, utils: { notify: (...args) => notices.push(args) },
+    toast: { pushToast: (...args) => notices.push(args) },
     icons: { PlaneGlyph: host('i'), DiceFace: host('i'), UnoColorBadge: host('i'), UnoSymbolGlyph: host('i') },
   };
   const cache = new Map();
