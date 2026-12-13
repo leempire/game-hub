@@ -1,6 +1,7 @@
 import type { Beast, Habitat, Wolf } from './sim';
 
 export interface Calendar {
+  trails: import('./trails').Itinerary;
   duration: number;
   xp: number;
   supply: number;

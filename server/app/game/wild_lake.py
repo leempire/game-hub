@@ -212,3 +212,4 @@ def advance(w, s, orders):
     for n, x, z, flags in orders:
         for frame in range(n):
             _step(w, s, x, z, flags if not frame else flags & 3)
+            wild._trail(w, s)

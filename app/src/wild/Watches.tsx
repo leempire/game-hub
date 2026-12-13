@@ -107,7 +107,7 @@ export function Watches({ game, state, width }: Layout) {
           </Text>
         </View>
         <Text style={s.desc}>
-          回到{w.data.places[den].name}交粮，休息至{chosen.name}。
+          回到{w.data.places[den].name}交粮，休息至{chosen.name}。{p.trail?.run ? '选时会放弃本次试炼。' : ''}
           {found
             ? '可以自由活动。'
             : paused

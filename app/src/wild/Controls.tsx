@@ -8,6 +8,7 @@ import { angle, meters, clamp } from '../ridge/world';
 import { ledge } from './climb';
 import { echo } from './pack';
 import { faces } from './Watches';
+import { duration, destination } from './trails';
 import { timeOfDay } from './cycle';
 import { rank, points, progress } from './sim';
 import { s, Meter, type Glyph, type Layout } from './ui';
@@ -20,6 +21,8 @@ function Status({ game, state, width, height }: Layout) {
   const task = w.data.hunt.story[p.chapter];
   const i = Math.floor(timeOfDay(w, p));
   const stage = w.data.cycle.phases[i];
+  const run = p.trail?.run;
+  const next = destination(w, p);
   const n = task ? Math.min(progress(p)[task.field], task.goal) : 0;
   return (
     <View style={{ position: 'absolute', left: 9, top: 8, width: small ? 146 : 178 }}>
@@ -92,24 +95,28 @@ function Status({ game, state, width, height }: Layout) {
       <Pressable
         testID="wild-task"
         accessibilityRole="button"
-        onPress={() => game.open('story')}
+        onPress={() => game.open(run ? 'trials' : 'story')}
         style={[s.row, { height: 44, gap: 5, paddingHorizontal: 4 }]}
       >
-        <Ionicons name={faces[i]} size={16} color={c.honey} style={s.shadow} />
+        <Ionicons name={run ? 'flag' : faces[i]} size={16} color={c.honey} style={s.shadow} />
         <Text
           numberOfLines={1}
           maxFontSizeMultiplier={1.1}
           style={[s.num, s.shadow, { flex: 1, color: c.bone, fontSize: small ? 12 : 13 }]}
         >
-          {state.quarry >= 0
-            ? stage.name + ' · ' + stage.title
-            : task
-              ? task.task + ' ' + n + '/' + task.goal
-              : p.water
-                ? '家族团聚　自由潜游'
-                : p.air
-                  ? '幼雕归巢　自由飞行'
-                  : '族群重聚　自由探索'}
+          {run
+            ? duration(p.tick - run.since, w.rules.rate) +
+              '  ' +
+              (next < 0 ? '捕猎' : w.data.places[next].name)
+            : state.quarry >= 0
+              ? stage.name + ' · ' + stage.title
+              : task
+                ? task.task + ' ' + n + '/' + task.goal
+                : p.water
+                  ? '家族团聚　自由潜游'
+                  : p.air
+                    ? '幼雕归巢　自由飞行'
+                    : '族群重聚　自由探索'}
         </Text>
         <Ionicons name="chevron-forward" size={13} color={c.bone} style={s.shadow} />
       </Pressable>

@@ -3,6 +3,7 @@ import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
 import { approach, arc, ledge } from './climb';
 import { echo } from './pack';
+import { destination, copyTrail, medals, duration } from './trails';
 import { marked, timeOfDay } from './cycle';
 import { daylight } from './daylight';
 import { channel } from './channel';
@@ -48,6 +49,7 @@ export type Panel =
   | 'map'
   | 'story'
   | 'cycle'
+  | 'trials'
   | 'learn'
   | 'sync'
   | 'settings'
@@ -252,6 +254,7 @@ const keys = new Set([
   'b',
   'j',
   't',
+  'h',
   'p',
   'escape',
   'x',
@@ -365,7 +368,12 @@ export class Hunt {
         sign.status = '转向猎物';
       }
     }
-    const busy = !!(this.pending || this.inflight?.learn != null || this.inflight?.travel != null);
+    const busy = !!(
+      this.pending ||
+      this.inflight?.learn != null ||
+      this.inflight?.travel != null ||
+      this.inflight?.trial != null
+    );
     this.state = {
       ready: this.ready,
       percent: this.percent,
@@ -380,6 +388,7 @@ export class Hunt {
         ...(this.s.pack ? { pack: { ...this.s.pack, kin: this.s.pack.kin.slice() } } : {}),
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
+        ...(this.s.trail ? { trail: copyTrail(this.s.trail) } : {}),
         cycle: { offset: this.s.cycle.offset, marks: this.s.cycle.marks.slice() },
         kills: this.s.kills.slice(),
         found: this.s.found.slice(),
@@ -447,7 +456,8 @@ export class Hunt {
     if (!this.ready) return;
     this.active = true;
     this.sound();
-    if (this.s.cat && ['chain', 'prints'].includes(this.v.data.hunt.story[this.s.chapter]?.field))
+    if (this.s.trail?.run) this.followTrial();
+    else if (this.s.cat && ['chain', 'prints'].includes(this.v.data.hunt.story[this.s.chapter]?.field))
       this.locateShelf();
     else if (this.s.water && this.v.data.hunt.story[this.s.chapter]?.field === 'shells') this.toShell();
     else if (this.s.air && this.v.data.hunt.story[this.s.chapter]?.field === 'soar') this.findThermal();
@@ -766,6 +776,9 @@ export class Hunt {
       case 't':
         this.open('cycle');
         break;
+      case 'h':
+        this.open('trials');
+        break;
       case 'j':
         this.open('story');
         break;
@@ -966,6 +979,7 @@ export class Hunt {
       hit = p.hit;
     const alert = signal ? p.beasts[signal.index].flight > p.tick : false;
     const priorPhase = Math.floor(timeOfDay(w, p));
+    const waypoint = destination(w, p);
     const trophies = p.cycle.marks.length;
     const cat = p.cat,
       c = w.data.cat;
@@ -1163,7 +1177,7 @@ export class Hunt {
     if (p.found.length > found) {
       const i = p.found[p.found.length - 1];
       this.hint('发现' + w.data.places[i].name + ' · 已解锁回巢', 3.2);
-      if (this.mark === i) {
+      if (this.mark === i && destination(w, p) !== i) {
         this.mark = -1;
         this.route = [];
       }
@@ -1179,6 +1193,7 @@ export class Hunt {
     }
     if (
       this.mark >= 0 &&
+      this.mark !== destination(w, p) &&
       meters(p, w.data.places[this.mark]) < h.stash &&
       (!air || p.found.includes(this.mark))
     )
@@ -1196,7 +1211,32 @@ export class Hunt {
       );
       this.emit('howl');
     }
+    const next = destination(w, p);
+    if (waypoint !== next) {
+      if (next === -2 && p.trail?.last) {
+        const last = p.trail.last;
+        this.mark = -1;
+        this.route = [];
+        this.hint(
+          medals[last.medal] +
+            ' · ' +
+            duration(last.ticks, w.rules.rate, true) +
+            (last.earned
+              ? ' · 经验 +' + last.earned * w.data.cycle.trails.xp
+              : last.record
+                ? ' · 新纪录'
+                : ''),
+          5,
+        );
+        this.emit('reunion');
+      } else if (next !== -2) {
+        this.followTrial();
+        if (next >= 0)
+          this.hint((waypoint === -1 ? '捕猎成功' : '已到站') + ' · 前往' + w.data.places[next].name, 2.6);
+      }
+    }
     if (
+      waypoint !== next ||
       this.count >= 76 ||
       howl ||
       p.found.length > found ||
@@ -1323,6 +1363,26 @@ export class Hunt {
       this.frames = 0;
     }
   }
+  followTrial() {
+    const i = destination(this.v, this.s);
+    if (i === -2) return;
+    if (i >= 0) this.markSite(i);
+    else {
+      this.sniff = true;
+      this.filter = this.quarry = -1;
+      this.lock();
+      this.panel = this.back = null;
+      this.sound();
+      this.hint('捕到一只猎物 · 自动指向下一站', 3);
+      this.publish();
+    }
+  }
+  trial(index: number) {
+    if (!this.state.busy && this.s.trail) {
+      this.pending = { trial: index };
+      this.flush();
+    }
+  }
   travel(site: number, rest?: number) {
     if (!this.state.busy && this.s.found.includes(site)) {
       this.pending = rest == null ? { travel: site } : { travel: site, rest };
@@ -1363,7 +1423,8 @@ export class Hunt {
         this.saved = save;
         this.inflight = undefined;
         this.s = replay(this.v, save.state, this.queue);
-        if (cmd.travel != null) {
+        const home = cmd.travel ?? (cmd.trial != null && cmd.trial >= 0 ? 0 : undefined);
+        if (home != null) {
           this.heading = this.yaw = this.s.yaw;
           this.pitch = this.s.water ? -0.31 : this.s.air ? -0.545 : this.s.cat ? -0.351 : -0.13;
           this.shelf = this.thermal = this.mark = this.shell = -1;
@@ -1380,9 +1441,10 @@ export class Hunt {
           this.hint(
             pack && f && this.s.stock >= f.need && (!pack.joined || echo(this.v, this.s) >= 0)
               ? '点长嗥 · 呼唤族群'
-              : '回到' + this.v.data.places[cmd.travel].name + ' · 储粮 ' + this.s.stock,
+              : '回到' + this.v.data.places[home].name + ' · 储粮 ' + this.s.stock,
           );
-          if (cmd.rest != null) {
+          if (cmd.trial != null) this.followTrial();
+          else if (cmd.rest != null) {
             const id = marked(this.v, this.s);
             const phase = this.v.data.cycle.phases[cmd.rest];
             if (id >= 0 && !this.s.beasts[id].down) {
@@ -1391,9 +1453,15 @@ export class Hunt {
               this.sniff = true;
               this.lock();
               this.hint(phase.name + ' · 追踪' + phase.title, 2.4);
-            } else this.hint(phase.name + ' · 回到' + this.v.data.places[cmd.travel].name);
+            } else this.hint(phase.name + ' · 回到' + this.v.data.places[home].name);
           }
           this.emit('howl');
+        } else if (cmd.trial === -1) {
+          this.mark = -1;
+          this.route = [];
+          this.panel = this.back = null;
+          this.sound();
+          this.hint('已结束试炼 · 可以自由探索');
         } else if (cmd.learn != null) this.emit('talent');
         if (this.flushNext || this.pending || this.count >= 76) this.flush();
         this.publish();
