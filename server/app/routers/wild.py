@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from app.database import get_conn
 from app.game import wild, wild_sky, wild_lake, wild_pack, wild_cycle
 from app.game import wild_frost, wild_ocean, wild_trails
+from app.game.wild_falcon_world import Isles
 from app.game.wild_ocean_world import Ocean
 from app.game.wild_frost_world import Massif
 from app.game.wild_lake_world import Lake
@@ -49,8 +50,13 @@ def ocean():
     return Ocean(Path(wild.__file__).with_name('wild_ocean_land.bin').read_bytes())
 
 
-Animal = Literal['eagle', 'otter', 'leopard', 'orca']
-ENGINES = {None: (wild, region), 'eagle': (wild_sky, plateau), 'otter': (wild_lake, lake), 'leopard': (wild_frost, massif),
+@lru_cache(maxsize=1)
+def isles():
+    return Isles(Path(wild.__file__).with_name('wild_falcon_land.bin').read_bytes())
+
+
+Animal = Literal['falcon', 'eagle', 'otter', 'leopard', 'orca']
+ENGINES = {None: (wild, region), 'falcon':(wild_sky,isles), 'eagle': (wild_sky, plateau), 'otter': (wild_lake, lake), 'leopard': (wild_frost, massif),
            'orca': (wild_ocean, ocean)}
 
 
@@ -125,7 +131,7 @@ def act(action: Command, animal: Animal, uid: int = Depends(get_current_user_id)
 def _apply(action, uid, animal):
     engine, world = ENGINES[animal]
     if animal in ("eagle", "otter") and any(flags & 8 for _, _, _, flags in action.orders):
-        raise HTTPException(422, '只有灰狼、雪豹和虎鲸可以使用这个动作')
+        raise HTTPException(422, '这种动物不能使用这个动作')
     # 没有选时的旧请求沿用原来的摘要，升级前丢失的回执仍能重试。
     payload = action.model_dump_json(exclude={k for k in ('rest', 'trial') if getattr(action, k) is None})
     digest = hashlib.sha256(payload.encode()).hexdigest()

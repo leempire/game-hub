@@ -33,7 +33,7 @@ function run(factories) {
   window.landscape = async ({ game, world, state, quality, count, step = 0, compare = false, phase = 0 }) => {
     const { createScene, ids } = require('ridge/scene');
     const { Device } = require('cape/gl');
-    const eagle = game === 'eagle';
+    const eagle = game === 'eagle' || game === 'falcon';
     const otter = game === 'otter' || game === 'dive';
     const leopard = game === 'leopard';
     const ocean = game === 'orca' || game === 'pod';
@@ -158,6 +158,7 @@ function run(factories) {
           tick: i,
           air: { ...p.air, bank: 0.46, flying: true, vy: 1.46 },
         });
+        if (game === 'falcon') Object.assign(p, { x: -96 + i * 0.48, y: 68 + i * 0.13, z: 204 - i * 0.64 });
         lens.pitch = -0.455;
         lens.yaw = 1.09 + i * 0.012;
         frame.heading = lens.yaw;

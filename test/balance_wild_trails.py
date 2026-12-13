@@ -38,7 +38,7 @@ def route(key, idx, delay=0):
         n = math.hypot(dx, dz)
         power = 100
         flags = 2
-        if key == "eagle":
+        if key in ("eagle", "falcon"):
             dy = w.ground(d["x"], d["z"]) + 8 - s["y"]
             flags = 2 if dy > 2 else 1 if dy < -max(4, n * 0.33) else 0
             power = min(100, max(56, n * 2))

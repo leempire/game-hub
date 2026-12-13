@@ -1,28 +1,30 @@
-"""金雕飞行。只使用玩家的方向、动作和地图上可观察的猎物状态。"""
+"""金雕和游隼的飞行。只使用玩家的方向、动作和地图上可观察的猎物状态。"""
 
 import math
 
-from . import wild
+from . import wild, wild_falcon
 from .landscape import clamp
-from .wild_sky_world import AIR as R, CHASE as H, FLIGHT as F
-
-DT = 1 / R["rate"]
+from .wild_sky_world import CHASE as H
 
 
-def _spawn(s, used):
+def _spawn(s, used, F):
     s["air"] = dict(vy=0, bank=0, climbing=0, thermal=-1, used=used, target=-1, flying=False, rise=0)
     s["y"] += F["floor"]
 
 
 def start(w):
     s = wild.start(w)
-    _spawn(s, [])
+    _spawn(s, [], w.data["air"])
+    if "ride" in w.data:
+        wild_falcon.hatch(w, s)
     return s
 
 
 def travel(w, s, i):
     wild.travel(w, s, i)
-    _spawn(s, s["air"]["used"])
+    _spawn(s, s["air"]["used"], w.data["air"])
+    if "sail" in s:
+        s["sail"].update(until=0, chain=0, streak=0, high=False)
 
 
 def learn(s, i):
@@ -33,7 +35,7 @@ def _turn(x):
     return (x + math.pi) % math.tau - math.pi
 
 
-def _thermal(s):
+def _thermal(s, F):
     for i, (x, z, r, lift) in enumerate(F["lift"]):
         dx, dz = s["x"] - x, s["z"] - z
         r2 = (dx * dx + dz * dz) / (r * r)
@@ -44,6 +46,7 @@ def _thermal(s):
 
 def _target(w, s, heading):
     # 指令只含朝向。服务器重算视锥和距离，禁止从背后、隔山或高空直接捕获。
+    F = w.data["air"]
     nearest, score = -1, math.inf
     for i, a in enumerate(s["beasts"]):
         if a["down"]:
@@ -52,7 +55,7 @@ def _target(w, s, heading):
         r = math.hypot(dx, dz)
         if r > F["cast"]:
             continue
-        y = s["y"] - w.ground(a["x"], a["z"])
+        y = s["y"] - (a["y"] if "y" in a else w.ground(a["x"], a["z"]))
         yaw = math.atan2(dx, -dz)
         error = abs(_turn(yaw - heading))
         if y < -1 or y > F["cast"] or error > F["focus"] or abs(_turn(yaw - s["yaw"])) > F["lock"]:
@@ -64,11 +67,16 @@ def _target(w, s, heading):
 
 
 def _step(w, s, ax, az, flags):
+    R, F, H = w.rules, w.data["air"], w.data["hunt"]
+    DT = 1 / R["rate"]
     s["tick"] += 1
+    sail = s.get("sail")
+    update_prey = wild_falcon.flock if sail else wild._pack
+    boost = bool(sail and wild_falcon.soar(w, s, flags))
     a = s["air"]
     moving = bool(ax or az)
     if not a["flying"] and not (moving or flags):
-        wild._pack(w, s)
+        update_prey(w, s)
         return
     power = min(1.0, math.hypot(ax, az) / 100)
     heading = math.atan2(ax, -az) if moving else s["yaw"]
@@ -83,11 +91,16 @@ def _step(w, s, ax, az, flags):
         s["ready"] = s["tick"] + H["cooldown"]
         a["target"] = _target(w, s, heading)
         a["rise"] = 0
+        if sail:
+            sail["until"] = 0
+            sail["high"] = (
+                a["target"] >= 0 and s["y"] - s["beasts"][a["target"]]["y"] >= w.data["ride"]["drop"]
+            )
     dive = bool(s["leap"])
     down = not dive and bool(flags & 1)
     flap = bool(flags & 2) and not (dive or down) and s["energy"] >= (H["drain"] if s["sprint"] else 6)
     s["stealth"], s["sprint"] = down, flap
-    index, lift = _thermal(s)
+    index, lift = _thermal(s, F)
     if index != a["thermal"]:
         a["climbing"] = 0
         a["thermal"] = index
@@ -110,7 +123,7 @@ def _step(w, s, ax, az, flags):
             prey = s["beasts"][a["target"]]
             dx, dz = prey["x"] - s["x"], prey["z"] - s["z"]
             length = max(0.01, math.hypot(dx, dz))
-            height = s["y"] - w.ground(prey["x"], prey["z"]) - F["floor"]
+            height = s["y"] - (prey["y"] if sail else w.ground(prey["x"], prey["z"]) + F["floor"])
             lead = min(0.15, length / speed) * prey["speed"]
             heading = math.atan2(dx + math.sin(prey["yaw"]) * lead, -dz + math.cos(prey["yaw"]) * lead)
             speed = min(speed, max(4, length * R["rate"]), max(5, length * F["drop"] / max(1, height)))
@@ -127,6 +140,9 @@ def _step(w, s, ax, az, flags):
         if a["rise"] > 0:
             vy = max(vy, F["pullup"])
             a["rise"] -= 1
+        if boost and not down:
+            vy = max(vy, w.data["ride"]["gain"])
+            speed *= 1.21
         a["vy"] += (vy - a["vy"]) * 0.23
     turn = F["turn"] * DT * (1.55 if dive else 1)
     steer = clamp(_turn(heading - s["yaw"]), -turn, turn)
@@ -149,7 +165,7 @@ def _step(w, s, ax, az, flags):
     a["vy"] = (y - s["y"]) * R["rate"]
     s["meters"] += math.sqrt((x - u) ** 2 + (z - v) ** 2 + (s["y"] - y) ** 2)
     s.update(x=u, z=v, y=y, yaw=yaw, speed=speed)
-    wild._pack(w, s)
+    update_prey(w, s)
     wild._sites(w, s)
     if dive:
         s["leap"] = 0 if s["hit"] else max(0, s["leap"] - 1)

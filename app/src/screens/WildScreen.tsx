@@ -75,6 +75,7 @@ function Roam({ game, exit, reload, change }: RoamProps) {
                 ocean={!!state.wolf.pod}
                 snow={!!state.wolf.cat}
                 water={!!state.wolf.water}
+                falcon={!!state.wolf.sail}
                 sky={!!state.wolf.air}
                 percent={state.percent}
               />
@@ -94,7 +95,8 @@ function Roam({ game, exit, reload, change }: RoamProps) {
 function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> {
   const ocean = animal === 'orca',
     snow = animal === 'leopard',
-    sky = animal === 'eagle',
+    falcon = animal === 'falcon',
+    sky = animal === 'eagle' || falcon,
     water = animal === 'otter';
   return {
     prefs: ocean
@@ -104,7 +106,9 @@ function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, C
         : water
           ? 'wild.otter.options.v1'
           : sky
-            ? 'wild.eagle.options.v1'
+            ? falcon
+              ? 'wild.falcon.options.v1'
+              : 'wild.eagle.options.v1'
             : 'wild.options.v1',
     path: ocean
       ? '/api/wild/orca'
@@ -113,10 +117,12 @@ function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, C
         : water
           ? '/api/wild/otter'
           : sky
-            ? '/api/wild/eagle'
+            ? falcon
+              ? '/api/wild/falcon'
+              : '/api/wild/eagle'
             : '/api/wild',
     create({ world, ...save }, raw, send, remember) {
-      const audio = soundscape(sky, water, snow, ocean);
+      const audio = soundscape(sky, water, snow, ocean, falcon);
       const game = new Hunt(
         new Habitat(world),
         save,
@@ -139,6 +145,7 @@ function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, C
 const adventures = {
   wolf: journey('wolf'),
   eagle: journey('eagle'),
+  falcon: journey('falcon'),
   otter: journey('otter'),
   leopard: journey('leopard'),
   orca: journey('orca'),
@@ -153,7 +160,9 @@ export default function WildScreenWrapper() {
       .catch(() => null)
       .then((a) => {
         if (mounted)
-          setAnimal(a === 'orca' || a === 'leopard' || a === 'otter' || a === 'eagle' ? a : 'wolf');
+          setAnimal(
+            a === 'falcon' || a === 'orca' || a === 'leopard' || a === 'otter' || a === 'eagle' ? a : 'wolf',
+          );
       });
     return () => {
       mounted = false;
@@ -219,6 +228,7 @@ function WildSession({ animal, change }: { animal: Animal; change: ChangeAnimal 
           ocean={animal === 'orca'}
           snow={animal === 'leopard'}
           water={animal === 'otter'}
+          falcon={animal === 'falcon'}
           sky={animal === 'eagle'}
         />
       )}

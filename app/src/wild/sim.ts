@@ -1,5 +1,6 @@
 import type { Pod, PodRules } from './pod';
 import { spring, land, type Leopard, type Crags } from './climb';
+import { flock, type Sail, type Ride } from './flock';
 import { advanceTrail, copyTrail, type Trail } from './trails';
 import { claim, type Calendar, type Cycle } from './cycle';
 import { credit, companion, type Family, type Pack } from './pack';
@@ -48,6 +49,7 @@ export interface HuntRules {
 }
 export interface WildRegion extends Region {
   cycle: Calendar;
+  ride?: Ride;
   cat?: Crags;
   air?: Sky;
   family?: Family;
@@ -72,6 +74,7 @@ export interface Beast {
 }
 export interface Wolf {
   cycle: Cycle;
+  sail?: Sail;
   trail?: Trail;
   cat?: Leopard;
   air?: Flight;
@@ -118,6 +121,7 @@ export interface Command {
 export type Intent = Pick<Command, 'travel' | 'learn' | 'rest' | 'trial'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
+  ...(s.sail ? { sail: { ...s.sail } } : {}),
   ...(s.trail ? { trail: copyTrail(s.trail) } : {}),
   cycle: { offset: s.cycle.offset, marks: s.cycle.marks.slice() },
   ...(s.cat
@@ -147,6 +151,9 @@ export const progress = (s: Wolf): Record<string, number> => ({
   sweeps: s.pod?.sweeps ?? 0,
   ice: Number(s.found.includes(4)),
   prints: s.cat?.prints.length ?? 0,
+  combo: s.sail?.best ?? 0,
+  climbs: s.sail?.climbs ?? 0,
+  moon: Number(s.found.includes(3)),
   chain: s.cat?.best ?? 0,
   south: Number(s.found.includes(5)),
   carp: s.kills[0],
@@ -345,10 +352,12 @@ function move(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
     return;
   }
   if (s.air && w.data.air) {
+    const climbs = s.sail?.climbs;
     const known = s.air.used.length;
     const dive = fly(w, s, ax, az, flags, (i) => factor(w, s, i));
-    if (known !== s.air.used.length) story(w, s);
-    pack(w, s);
+    if (climbs !== s.sail?.climbs || known !== s.air.used.length) story(w, s);
+    if (s.sail) flock(w, s, factor(w, s, 1), (a, k, high) => capture(w, s, a, k, high));
+    else pack(w, s);
     if (s.air.flying) sites(w, s);
     if (dive) {
       s.leap = s.hit ? 0 : Math.max(0, s.leap - 1);

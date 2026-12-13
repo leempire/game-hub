@@ -4,7 +4,7 @@ import { clamp } from '../ridge/world';
 import type { Habitat, Wolf } from './sim';
 
 // 从羽轴向两侧铺不对称的羽片，末端变窄并向上翘。翼梢单独留缝。
-function feather(
+export function feather(
   m: Sculpt,
   base: V3,
   tip: V3,
@@ -346,8 +346,9 @@ export function eagleRig(w: Habitat, s: Wolf, clock: number, heading: number, ga
   const a = s.air!;
   const { put, bones } = skeleton();
   const dive = s.leap > 0 ? clamp((s.tick - (s.ready - w.data.hunt.cooldown)) * 0.18, 0, 1) : 0;
-  const wave = clock * 12.42;
-  const strength = s.sprint ? 0.92 : a.rise ? 0.58 : !a.flying ? 0.024 : 0;
+  const wave = clock * (s.sail ? 18.36 : 12.42);
+  const strength =
+    s.sail && s.sail.until > s.tick ? 0.82 : s.sprint ? 0.92 : a.rise ? 0.58 : !a.flying ? 0.024 : 0;
   const beat = strength * Math.sin(wave) + Math.sin(clock * 2.4) * 0.023;
   const pitch = clamp(Math.atan2(a.vy, Math.max(8, s.speed)) * 0.76, -0.99, 0.68);
   const roll = -a.bank * 0.71;
@@ -398,7 +399,7 @@ export function eagleRig(w: Habitat, s: Wolf, clock: number, heading: number, ga
       8 + i,
       fore,
       [side * 0.302, 0.013, -0.133],
-      side * (0.032 + 0.817 * dive),
+      side * (0.032 + (s.sail ? 1.16 : 0.817) * dive),
       0.055,
       side * (0.113 + strength * 0.351 * Math.sin(wave - 1.79)),
     );

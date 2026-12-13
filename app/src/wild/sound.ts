@@ -23,6 +23,13 @@ const wind = {
   howl: require('../../assets/wild/eagle.wav'),
   sniff: sources.talent,
 };
+const island = {
+  ...wind,
+  pines: require('../../assets/wild/cliffwind.wav'),
+  howl: require('../../assets/wild/falcon.wav'),
+  jump: require('../../assets/wild/rush.wav'),
+  talent: require('../../assets/wild/pullup.wav'),
+};
 const lake = {
   ...sources,
   pines: require('../../assets/wild/lake.wav'),
@@ -52,8 +59,11 @@ export function soundscape(
   water = false,
   snow = false,
   ocean = false,
+  falcon = false,
 ): Audio & { dispose(): void } {
-  const m = mixer(ocean ? oceanSounds : snow ? snowfield : water ? lake : sky ? wind : sources);
+  const m = mixer(
+    falcon ? island : ocean ? oceanSounds : snow ? snowfield : water ? lake : sky ? wind : sources,
+  );
   let tick = -8,
     paw = 0;
   return {

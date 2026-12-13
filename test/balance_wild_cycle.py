@@ -12,8 +12,8 @@ from app.game import wild_cycle as cycle
 def approach(animal, engine, w, s, a):
     dx, dz = a["x"] - s["x"], a["z"] - s["z"]
     length = math.hypot(dx, dz)
-    if animal == "eagle":
-        y = s["y"] - w.ground(a["x"], a["z"])
+    if animal in ("eagle", "falcon"):
+        y = s["y"] - (a["y"] if animal == "falcon" else w.ground(a["x"], a["z"]))
         delta = abs(math.remainder(math.atan2(dx, -dz) - s["yaw"], math.tau))
         flags = 4 if length < 56 and delta < 0.61 and 0 < y < 49 else 2 if y < 9 else 1 if y > 32 else 0
     elif animal == "leopard":

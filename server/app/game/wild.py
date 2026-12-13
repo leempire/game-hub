@@ -56,6 +56,11 @@ def progress(s):
         return dict(carp=s['kills'][0], trout=s['kills'][1], gold=s['kills'][2], stock=s['stock'],
                     west=int(1 in s['found']), twins=int(5 in s['found']), deep=int(s['water']['deep']),
                     shells=len(s['water']['shells']))
+    if 'sail' in s:
+        return dict(hare=s['kills'][0], marmot=s['kills'][1], bird=s['kills'][2],stock=s['stock'],
+                    climbs=s['sail']['climbs'], combo=s['sail']['best'],soar=len(s['air']['used']),
+                    west=int(1 in s['found']), east=int(2 in s['found']),moon=int(3 in s['found']),
+                    ice=int(4 in s['found']),twins=int(5 in s['found']))
     if 'air' in s:
         count = len(s['air']['used'])
         return dict(hare=s['kills'][0], marmot=s['kills'][1], bird=s['kills'][2],

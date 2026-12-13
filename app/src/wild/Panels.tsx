@@ -27,7 +27,9 @@ const titles: Record<Exclude<Panel, null>, string> = {
 
 const lakeTitles = { learn: '水獭的天赋', story: '湖湾的记号', map: '湖湾与河蚌', controls: '潜水指南' };
 const oceanTitles = { learn: '虎鲸的天赋', story: '鲸群迁徙', map: '鲸湾与回声礁', controls: '围猎指南' };
-function titleOf(panel: Exclude<Panel, null>, sky: boolean, water = false, ocean = false) {
+const falconTitles = { learn: '游隼的天赋', story: '海风归航', map: '列岛与风线', controls: '俯冲指南' };
+function titleOf(panel: Exclude<Panel, null>, sky: boolean, water = false, ocean = false, falcon = false) {
+  if (falcon && panel in falconTitles) return falconTitles[panel as keyof typeof falconTitles];
   if (ocean && panel in oceanTitles) return oceanTitles[panel as keyof typeof oceanTitles];
   if (water && panel in lakeTitles) return lakeTitles[panel as keyof typeof lakeTitles];
   return sky && panel in airTitles ? airTitles[panel as keyof typeof airTitles] : titles[panel];
@@ -100,6 +102,8 @@ function Story({ game, state }: Layout) {
     w = game.v;
   const chapters = w.data.hunt.story;
   const task = chapters[p.chapter];
+  const climb = !!p.sail && task?.field === 'climbs';
+  const combo = !!p.sail && task?.field === 'combo';
   const lift = !!p.air && (task?.field === 'soar' || task?.field === 'thermals');
   const shell = !!p.water && task?.field === 'shells';
   const shelf = !!p.cat && (task?.field === 'prints' || task?.field === 'chain');
@@ -113,6 +117,17 @@ function Story({ game, state }: Layout) {
   const goal = task ? Math.min(progress(p)[task.field], task.goal) : 0;
   return (
     <>
+      {p.sail && (
+        <View style={s.surface}>
+          <Text style={[s.num, s.label]} numberOfLines={1} testID="wild-sail">
+            回旋 {p.sail.charges}　高空截获 {p.sail.steep}　最高连击 {p.sail.best}
+          </Text>
+          <Text style={s.desc}>
+            命中后用回旋抢高，体力恢复 {w.data.ride!.recover}。{w.data.ride!.combo / w.rules.rate}{' '}
+            秒内再命中可连击。高出猎物 {w.data.ride!.drop} 米再俯冲有额外经验。
+          </Text>
+        </View>
+      )}
       <WatchKey game={game} state={state} />
       {p.trail && (
         <Key
@@ -136,7 +151,9 @@ function Story({ game, state }: Layout) {
               : p.water
                 ? '终章　/　同伴重聚'
                 : p.air
-                  ? '终章　/　幼雕归巢'
+                  ? p.sail
+                    ? '终章　/　追风归航'
+                    : '终章　/　幼雕归巢'
                   : '终章　/　族群重聚'}
         </Text>
         <Text style={s.heading}>
@@ -148,7 +165,9 @@ function Story({ game, state }: Layout) {
                 : p.water
                   ? '新巢的清晨'
                   : p.air
-                    ? '北风过峡'
+                    ? p.sail
+                      ? '追风列岛'
+                      : '北风过峡'
                     : '一同越冬')}
         </Text>
         <Text style={s.desc}>
@@ -160,7 +179,9 @@ function Story({ game, state }: Layout) {
                 : p.water
                   ? '幼獭们第一次独自游出了小湾。清晨的湖面上出现了许多道并排的水纹。剩下的河蚌和鱼群仍在等你。'
                   : p.air
-                    ? '风暴渐远，两只幼雕沿着你走过的风线上升，飞过了峡江。白石肩仍有风，你可以在整片台地自由滑翔。'
+                    ? p.sail
+                      ? '候鸟在崖上落脚。也许明天会有新的海风，带你们一起飞得更远。'
+                      : '风暴渐远，两只幼雕沿着你走过的风线上升，飞过了峡江。白石肩仍有风，你可以在整片台地自由滑翔。'
                     : '你在河湾留下的气味把族群带了回来。第一场雪来临时，巢中的食物足够大家一起度过寒夜。仍可回到原野，继续追猎。')}
         </Text>
         {task && (
@@ -175,29 +196,37 @@ function Story({ game, state }: Layout) {
             <Key
               id="waypoint"
               label={
-                shelf
-                  ? '寻找岩台'
-                  : shell
-                    ? p.pod
-                      ? '寻找回声礁'
-                      : '寻找最近的河蚌'
-                    : lift
-                      ? '寻找下一处风线'
-                      : target >= 0
-                        ? '追踪' + w.data.species[target].name
-                        : '标记' + w.data.places[task.site].name
+                climb
+                  ? '回旋上升'
+                  : combo
+                    ? '追踪最近的鸟群'
+                    : shelf
+                      ? '寻找岩台'
+                      : shell
+                        ? p.pod
+                          ? '寻找回声礁'
+                          : '寻找最近的河蚌'
+                        : lift
+                          ? '寻找下一处风线'
+                          : target >= 0
+                            ? '追踪' + w.data.species[target].name
+                            : '标记' + w.data.places[task.site].name
               }
               icon="location-outline"
               press={() =>
-                shelf
-                  ? game.findShelf()
-                  : shell
-                    ? game.findShell()
-                    : lift
-                      ? game.markThermal()
-                      : target >= 0
-                        ? game.select(target)
-                        : game.markSite(task.site)
+                climb
+                  ? game.soarFromStory()
+                  : combo
+                    ? game.select(-1)
+                    : shelf
+                      ? game.findShelf()
+                      : shell
+                        ? game.findShell()
+                        : lift
+                          ? game.markThermal()
+                          : target >= 0
+                            ? game.select(target)
+                            : game.markSite(task.site)
               }
               main
             />
@@ -595,17 +624,19 @@ function Pause({ game, state, width, change }: Layout) {
       <Key id="resume" label="继续追踪" icon="play" press={() => game.close()} main />
       <SwitchAnimal
         animal={
-          state.wolf.pod
-            ? 'orca'
-            : state.wolf.cat
-              ? 'leopard'
-              : state.wolf.water
-                ? 'otter'
-                : state.wolf.air
-                  ? 'eagle'
-                  : 'wolf'
+          state.wolf.sail
+            ? 'falcon'
+            : state.wolf.pod
+              ? 'orca'
+              : state.wolf.cat
+                ? 'leopard'
+                : state.wolf.water
+                  ? 'otter'
+                  : state.wolf.air
+                    ? 'eagle'
+                    : 'wolf'
         }
-        small={width < 393}
+        small
         change={change}
         disabled={state.saving}
       />
@@ -617,8 +648,9 @@ function Pause({ game, state, width, change }: Layout) {
               key={k}
               id={'to-' + k}
               label={
-                titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod) !== titles[k]
-                  ? titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod)
+                titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod, !!state.wolf.sail) !==
+                titles[k]
+                  ? titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod, !!state.wolf.sail)
                   : label
               }
               icon={icon}
@@ -652,7 +684,7 @@ export function Panels(props: Layout) {
             size={19}
           />
           <Text numberOfLines={1} style={[s.heading, { fontSize: 18, flex: 1 }]}>
-            {titleOf(panel, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod)}
+            {titleOf(panel, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod, !!state.wolf.sail)}
           </Text>
           {!fixed && (
             <Pressable
@@ -686,17 +718,19 @@ export function Panels(props: Layout) {
             GAME_HELP.wild.sections
               .filter(
                 (t) =>
-                  !/^(灰狼|金雕|水獭|雪豹|虎鲸)/.test(t.heading) ||
+                  !/^(灰狼|金雕|水獭|雪豹|虎鲸|游隼)/.test(t.heading) ||
                   t.heading.startsWith(
-                    state.wolf.pod
-                      ? '虎鲸'
-                      : state.wolf.cat
-                        ? '雪豹'
-                        : state.wolf.water
-                          ? '水獭'
-                          : state.wolf.air
-                            ? '金雕'
-                            : '灰狼',
+                    state.wolf.sail
+                      ? '游隼'
+                      : state.wolf.pod
+                        ? '虎鲸'
+                        : state.wolf.cat
+                          ? '雪豹'
+                          : state.wolf.water
+                            ? '水獭'
+                            : state.wolf.air
+                              ? '金雕'
+                              : '灰狼',
                   ),
               )
               .map((t) => (
