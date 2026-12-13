@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+
+const ts = createRequire(new URL('../app/package.json', import.meta.url))('typescript');
+const modules = new Map();
+function load(name) {
+  if (modules.has(name)) return modules.get(name);
+  const source = readFileSync(new URL('../app/src/' + name + '.ts', import.meta.url), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  modules.set(name, exports);
+  runInNewContext(js, { exports, Error, require: (k) => load(path.posix.join(path.posix.dirname(name), k)) });
+  return exports;
+}
+const { world, initial, cases } = JSON.parse(
+  execFileSync(
+    'python',
+    [
+      '-c',
+      `
+from pathlib import Path
+import copy,math,json,random
+from app.game import wild as g
+from app.game.wild_world import Range,DENS,SPAWNS
+w=Range(Path("app/game/wild_land.bin").read_bytes())
+cases=[]
+def add(s,cmd):
+ old=copy.deepcopy(s)
+ g.advance(w,s,cmd)
+ cases.append(dict(old=old,current=s,cmd=cmd))
+add(g.start(w), [[36,0,-100,1],[8,0,-100,5]])
+add(g.start(w), [[18,0,-100,2],[13,0,-100,6],[41,0,-100,0]])
+add(g.start(w), [[1,0,-100,4],[50,0,-100,2],[200,63,47,0]])
+rng=random.Random(349)
+for i in range(60):
+ s=g.start(w)
+ if i%3==1:
+  j=i%len(SPAWNS)
+  _,x,z=SPAWNS[j]
+  s.update(x=x,y=w.ground(x,z+6.5),z=z+6.5)
+ elif i%3==2:
+  x,z=rng.uniform(-486,486),rng.uniform(-486,486)
+  s.update(x=x,y=w.ground(x,z),z=z)
+ else:
+  s['found']=list(range(len(DENS)))
+  g.travel(w,s,rng.randrange(len(DENS)))
+ s.update(tick=rng.randrange(20000),talents=[rng.randrange(4) for _ in range(4)])
+ orders=[[8,0,-100,5]]+[[rng.randint(1,20),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(8)] for _ in range(13)]
+ add(s,orders)
+print(json.dumps(dict(initial=g.start(w),world=w.data,cases=cases)))
+`,
+    ],
+    { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 5_000_000 },
+  ),
+);
+const { Habitat, clone, step, record, replay, points } = load('wild/sim');
+const w = new Habitat(world);
+function compare(a, b, k = '') {
+  if (typeof b === 'number') assert.ok(Math.abs(a - b) < 1e-6, k + ' ' + a + ' / ' + b);
+  else if (b !== null && typeof b === 'object') {
+    assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort(), k);
+    for (const key of Object.keys(b)) compare(a[key], b[key], k + '.' + key);
+  } else assert.equal(a, b, k);
+}
+test('野境预测对齐服务端的风向、移动、猎物逃逸、扑跃、再生和成长', () => {
+  let hits = 0;
+  for (const [i, c] of cases.entries()) {
+    const result = replay(w, c.old, c.cmd);
+    compare(result, c.current, 'replay ' + i);
+    hits += result.kills.reduce((a, b) => a + b);
+  }
+  assert.ok(hits >= 12);
+  assert.equal(points(w, cases[0].current), 1);
+});
+test('合并输入保留扑跃触发，未确认的进度不写回旧存档', () => {
+  const s = clone(initial);
+  const queue = [];
+  for (let i = 0; i < 190; i++) {
+    const flags = i === 35 || i === 135 ? 5 : 1;
+    record(queue, 0, -100, flags);
+    step(w, s, 0, -100, flags);
+  }
+  compare(replay(w, initial, queue), s);
+  assert.equal(s.leaps, 2);
+  assert.equal(queue.length, 3);
+  assert.equal(initial.kills[0], 0);
+  assert.equal(s.kills[0], 1);
+});
+
+const { Hunt, defaults } = load('wild/hunt');
+const next = () => new Promise((resolve) => setImmediate(resolve));
+function pendingGame() {
+  const requests = [],
+    sound = [];
+  const game = new Hunt(
+    w,
+    { revision: 0, state: initial },
+    defaults,
+    (c) => new Promise((resolve, reject) => requests.push({ c, resolve, reject })),
+    { resume() {}, silence() {}, mix() {}, play: (key) => sound.push(key) },
+    () => {},
+    {},
+  );
+  const run = (frames) => {
+    for (let i = 0; i < frames; i++) game.tick(0.05, 2);
+  };
+  game.setReady(true);
+  game.start();
+  return { game, run, requests, sound };
+}
+test('延迟回执只能重演待发送的操作，暂停后等待最后一批同步', async () => {
+  const { game, run, requests } = pendingGame();
+  game.move(0, -4);
+  assert.equal(game.get().stick[1], -1);
+  run(100);
+  game.move(0, 0);
+  game.open('pause');
+  assert.equal(requests.length, 1);
+  const before = game.get().wolf;
+  const first = requests[0],
+    base = replay(w, initial, first.c.orders);
+  assert.equal(base.tick, 76);
+  first.resolve({ revision: 1, state: base });
+  await next();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].c.revision, 1);
+  const end = replay(w, base, requests[1].c.orders);
+  compare(end, before);
+  compare(game.get().wolf, end);
+  assert.equal(end.tick, 100);
+  requests[1].resolve({ revision: 2, state: end });
+  await next();
+  assert.equal(game.get().saving, false);
+  run(80);
+  compare(game.get().wolf, end);
+  game.dispose();
+});
+test('捕获后掉线，重传原指令，再按顺序处理回巢，未确认前不能重复交粮', async () => {
+  const { game, run, requests, sound } = pendingGame();
+  game.keyDown('c');
+  game.keyDown('w');
+  run(40);
+  game.keyUp('w');
+  game.keyDown(' ');
+  run(10);
+  assert.equal(game.get().wolf.kills[0], 1);
+  assert.ok(sound.includes('catch'));
+  game.open('story');
+  game.travel(0);
+  game.travel(0);
+  assert.equal(requests.length, 1);
+  requests[0].reject(new Error('中断'));
+  await next();
+  assert.equal(game.get().panel, 'sync');
+  assert.equal(game.get().error, '中断');
+  game.close();
+  assert.equal(game.get().panel, 'sync');
+  game.retry();
+  game.retry();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].c, requests[0].c);
+  const base = replay(w, initial, requests[0].c.orders);
+  requests[1].resolve({ revision: 1, state: base });
+  await next();
+  assert.equal(requests.length, 3);
+  const deposit = requests[2];
+  assert.equal(deposit.c.travel, 0);
+  assert.equal(deposit.c.revision, 1);
+  const end = replay(w, base, deposit.c.orders);
+  assert.equal(end.carry, 2);
+  const done = { ...end, carry: 0, stock: end.carry, x: initial.x, z: initial.z, y: initial.y };
+  deposit.resolve({ revision: 2, state: done });
+  await next();
+  assert.equal(game.get().panel, null);
+  assert.equal(game.get().wolf.stock, 2);
+  assert.equal(game.get().saving, false);
+  assert.equal(requests.length, 3);
+  game.dispose();
+});
+test('离开后迟到的同步回执不会重新打开旧页面或提交后续指令', async () => {
+  const { game, run, requests } = pendingGame();
+  run(400);
+  assert.equal(requests.length, 1);
+  game.dispose();
+  requests[0].resolve({ revision: 1, state: initial });
+  await next();
+  assert.equal(requests.length, 1);
+  assert.equal(game.get().revision, 0);
+  assert.equal(game.tick(1, 2), null);
+});

@@ -305,7 +305,13 @@ function fox(m: Sculpt) {
       8,
       0.58,
     );
-    m.triangle([s * 0.045, 0.073, -0.001], [s * 0.081, 0.146, 0.003], [s * 0.098, 0.083, -0.003], cream, M.Fur);
+    m.triangle(
+      [s * 0.045, 0.073, -0.001],
+      [s * 0.081, 0.146, 0.003],
+      [s * 0.098, 0.083, -0.003],
+      cream,
+      M.Fur,
+    );
     m.ellipsoid([s * 0.071, 0.022, -0.093], [0.014, 0.016, 0.017], ink, M.Lens);
     m.tube(
       [
@@ -426,8 +432,8 @@ function bird(m: Sculpt, eagle: boolean) {
   );
 }
 
-export function animalModel(kind: number, female = false) {
-  const m = new Sculpt();
+export function animalModel(kind: number, female = false, detail = true) {
+  const m = new Sculpt(detail);
   if (kind === 0 || kind === 2) hoofed(m, kind === 2, female);
   else if (kind === 1) fox(m);
   else bird(m, kind === 4);

@@ -2,12 +2,20 @@ import React, { useCallback } from 'react';
 import SceneSurface from '../SceneSurface';
 import { loadTexture, type SurfaceProps } from '../sceneGL';
 import { Device } from '../cape/gl';
-import { createScene, ids, type Textures } from './scene';
-import type { Quality } from './view';
-import type { Expedition } from './expedition';
+import { createScene, ids, type Textures, type LandscapeArt } from './scene';
+import type { Quality, Frame } from './view';
+export interface SceneGame {
+  readonly v: import('./world').Valley;
+  readonly art?: LandscapeArt;
+  loading(value: number): void;
+  setReady(ready: boolean): void;
+  tick(dt: number, aspect: number): Frame | null;
+  get(): { active: boolean; panel: string | null; ready: boolean; shot?: { no: number }; revision: number };
+  painted?(now: number): void;
+}
 
 interface Props {
-  game: Expedition;
+  game: SceneGame;
   quality: Quality;
   failed: (message: string) => void;
 }
@@ -33,7 +41,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
       if (!gl.createVertexArray) throw Error('此设备需要支持 OpenGL ES 3.0');
       game.loading(4);
       let loaded = 0;
-      const entries = Object.entries(ids);
+      const entries = Object.entries({ ...ids, ...game.art?.textures });
       const images = Object.fromEntries(
         await Promise.all(
           entries.map(async ([name, id]) => {
@@ -44,12 +52,19 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
         ),
       ) as Textures;
       if (stopped) return;
-      const draw = await createScene(device, game.v, images, quality, async (n) => {
-        if (stopped) throw Error('已离开');
-        game.loading(n);
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        if (stopped) throw Error('已离开');
-      });
+      const draw = await createScene(
+        device,
+        game.v,
+        images,
+        quality,
+        async (n) => {
+          if (stopped) throw Error('已离开');
+          game.loading(n);
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (stopped) throw Error('已离开');
+        },
+        game.art,
+      );
       if (stopped) return;
       let last = 0,
         painted = 0,
@@ -75,6 +90,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
           painted = now;
           draw(frame);
           present();
+          game.painted?.(now);
           if (!ready) game.setReady(true);
         } catch (e) {
           fail(e);
@@ -93,5 +109,12 @@ export default function Surface({ game, quality, failed }: Props) {
     (gl, present, canDraw) => mount({ game, quality, failed })(gl, present, canDraw),
     [game, quality, failed],
   );
-  return <SceneSurface label="雾岭行记三维山谷" high={quality === 'high'} attach={attach} failed={failed} />;
+  return (
+    <SceneSurface
+      label={game.art?.label ?? '雾岭行记三维山谷'}
+      high={quality === 'high'}
+      attach={attach}
+      failed={failed}
+    />
+  );
 }

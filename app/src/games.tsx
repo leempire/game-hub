@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon, RidgeIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon, RidgeIcon, WildIcon,
 } from './icons';
 
 /**
@@ -144,12 +144,14 @@ export const HOME_GAME_CATEGORIES: typeof GAME_CATEGORIES = [
   { key: 'single', name: '单机游戏', blurb: '一个人玩，随时续玩' },
 ];
 
-export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' };
+export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' };
 
 export const HOME_GAMES: HomeGameEntry[] = [
   ...GAMES,
   { key: 'cape', title: '岬湾航线', short: '岬湾航线', desc: '驾驶巡航艇出港、接客与搜救',
     ...playerBadge(1, 1, '3D 驾驶'), category: 'single', ionicon: 'boat-outline', Icon: CapeIcon },
+  { key: 'wild', title: '野境追踪', short: '野境追踪', desc: '化身灰狼，追着气味穿越河谷',
+    ...playerBadge(1, 1, '3D 追猎'), category: 'single', ionicon: 'paw-outline', Icon: WildIcon },
   { key: 'ridge', title: '雾岭行记', short: '雾岭行记', desc: '穿过山林和湖泊，拍下野生动物',
     ...playerBadge(1, 1, '3D 徒步'), category: 'single', ionicon: 'trail-sign-outline', Icon: RidgeIcon },
   { key: 'revolution', title: '数衍', short: '数衍', desc: '从比特走向奇点，离线也能积累资源',

@@ -640,6 +640,18 @@ export const capeColors = {
   coral: '#FF9570', red: '#C94A38', moss: '#2D6164', glow:'rgba(108,242,216,.17)', clear:'transparent',
 } as const;
 
+// 野境追踪。深色林地面板，蜂蜜色突出可触发的动作。
+export const wildColors = {
+  black: '#131918', ink: '#1D231D', deep: '#19251F', bark: '#2B322B', panel: '#26322C',
+  card: '#354337', leaf: '#A4DBA6', moss: '#9AB890', mist: '#D8DFD0',
+  bone: '#FCF6E7', white:'#FFFFFF', stone: '#B2BBAC', honey: '#FFC26B', clay:'#DB7745',
+  rust: '#944F30', ash: '#696F63', copper:'#B76338', danger:'#FF9E82', river: '#8CCEDF',
+  glass:'rgba(18,28,23,.78)', cloud:'rgba(33,44,36,.93)', shade:'rgba(15,24,22,.9)',
+  fog:'rgba(9,15,13,.61)', faint:'rgba(250,241,217,.11)', line:'rgba(249,244,216,.3)',
+  shadow:'rgba(10,14,9,.8)', bright:'rgba(255,247,224,.86)', clear:'transparent',
+  cool:'rgba(84,125,119,.28)', dusk:'rgba(20,28,20,.15)',
+};
+
 // 雾岭行记。界面采用林墨、暖灰纸色和少量琥珀色。三维材质与光照独立于 UI。
 export const ridgeColors = {
   ink: '#112621', deep: '#0D201E', surface: '#1B3530', card: '#24443B',

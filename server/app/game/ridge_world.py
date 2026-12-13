@@ -1,8 +1,7 @@
 """雾岭地形、障碍物和动物居群。只依赖传入的高程网格。"""
-import base64
 import math
 import random
-import struct
+from .landscape import Landscape, clamp
 
 SIDE, STEP, LIMIT = 385, 3, 504
 PLACES = [
@@ -50,70 +49,20 @@ RULES = dict(rate=30, speed=3.7, run=7.8, swim=2.85, jump=6.4, gravity=17,
              lens=[1, 2, 4, 8], fov=.91, album=12)
 
 
-def clamp(v, a, b):
-    return max(a, min(b, v))
-
-
-class World:
+class World(Landscape):
     def __init__(self, land: bytes):
-        assert len(land) == SIDE * SIDE * 3
-        self.heights = struct.unpack_from(f'<{SIDE * SIDE}h', land)
-        self.trails = land[SIDE * SIDE * 2:]
-        self.cells = {}
-        self.objects = self._scatter()
-        self.data = dict(side=SIDE, step=STEP, limit=LIMIT, rules=RULES,
-                         places=PLACES, species=SPECIES, herds=HERDS, huts=HUTS, pier=PIER,
-                         land=base64.b64encode(land).decode(), objects=self.objects)
-
-    def terrain(self, x, z):
-        # 固定沿右上到左下拆三角，和绘制索引相同。
-        a, b = x / STEP + SIDE // 2, z / STEP + SIDE // 2
-        i = int(a) + int(b) * SIDE
-        u, v = a - int(a), b - int(b)
-        h = self.heights
-        if u + v <= 1:
-            return (h[i] * (1 - u - v) + h[i+1] * u + h[i+SIDE] * v) / 16
-        return (h[i+SIDE+1] * (u + v - 1) + h[i+1] * (1 - v) + h[i+SIDE] * (1 - u)) / 16
-
-    def ground(self, x, z):
-        y = self.terrain(x, z)
-        x0, x1, z0, z1, deck = PIER
-        if x0 <= x <= x1 and z0 <= z <= z1:
-            y = max(y, deck)
-        return max(-RULES['depth'], y)
-
-    def footing(self, x, z):
-        # 起跳从侧面越过低矮石块后，必须落到石顶。落回地表会把玩家夹进碰撞圆。
-        y = self.ground(x, z)
-        cx, cz = int(x // 10), int(z // 10)
-        for ix in range(cx-1, cx+2):
-            for iz in range(cz-1, cz+2):
-                for a, b, r, top in self.cells.get((ix, iz), ()):
-                    if (x-a)**2 + (z-b)**2 < (r + RULES['radius'])**2:
-                        y = max(y, top)
-        return y
+        super().__init__(land, SIDE, STEP, LIMIT, RULES, places=PLACES, species=SPECIES,
+                         herds=HERDS, huts=HUTS, pier=PIER)
+        self._scatter()
 
     def _scatter(self):
         rng = random.Random(4183)
-        objects = []
+        place = self.place
         reserved = [(p['x'], p['z'], 5.5) for p in PLACES] + [
             (x, z, max(a, b) + 2) for _, x, z, a, b, _, _, _, fly in HERDS if not fly]
         reserved.extend((h[0], h[1], h[2] + 3) for h in HUTS)
         reserved.extend([(x, 42, 5) for x in range(122, 152, 6)])
         reserved.append((-229, -39, 10))
-
-        def place(kind, x, z, size):
-            # 草木与石块是有体积的。用格网保存局部碰撞候选，移动时无需遍历整片林。
-            r = size * (.018 if kind == 0 else .88)
-            cx, cz = int(x // 10), int(z // 10)
-            for ix in range(cx-1, cx+2):
-                for iz in range(cz-1, cz+2):
-                    if any((x-u)**2 + (z-v)**2 < (r+w+1.3)**2
-                           for u, v, w, *_ in self.cells.get((ix, iz), ())):
-                        return
-            objects.append([kind, x, z, size])
-            y = self.terrain(x, z)
-            self.cells.setdefault((cx, cz), []).append((x, z, r, y + size * (1 if kind == 0 else .82)))
 
         for x, z, h in [(-7, 190, 14), (-9.5, 187, 18), (-13, 192, 12), (9.4, 185, 15.5),
                         (13, 181, 19), (17, 187, 11), (-18, 163, 16), (20, 169, 12),
@@ -138,19 +87,6 @@ class World:
                     cover *= .21
                 if rng.random() < cover * min(1, (117-y) / 43):
                     place(0, x, z, round((6 + rng.random() * 14) * min(1, (136-y) / 48), 1))
-        return objects
-
-    def blocked(self, x, y, z, radius=0):
-        for u, v, a, b, h in HUTS:
-            if abs(u - x) < a + radius and abs(v - z) < b + radius and y < self.terrain(u, v) + h:
-                return True
-        cx, cz = int(x // 10), int(z // 10)
-        for ix in range(cx-1, cx+2):
-            for iz in range(cz-1, cz+2):
-                for a, b, r, top in self.cells.get((ix, iz), ()):
-                    if y < top and (x-a)**2 + (z-b)**2 < (r + radius)**2:
-                        return True
-        return False
 
     def animal(self, herd, tick):
         kind, a, b, rx, rz, speed, phase, scale, fly = herd

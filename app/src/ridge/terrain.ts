@@ -31,7 +31,9 @@ function relief(x: number, z: number) {
   const f = (m: number) => {
     const a = x / m,
       b = z / m;
-    return Math.sin(a + b * 0.35) * 0.53 + Math.cos(b * 1.26 - a * 0.36) * 0.36 + Math.sin(a * 0.7 - b) * 0.35;
+    return (
+      Math.sin(a + b * 0.35) * 0.53 + Math.cos(b * 1.26 - a * 0.36) * 0.36 + Math.sin(a * 0.7 - b) * 0.35
+    );
   };
   const rough = 44 * f(105) - 35 * Math.abs(f(49)) + 17 * f(23) - 12 * Math.abs(f(13)) + 5 * f(5.5);
   return 56 + Math.max(0, h * 0.572 + rough);
@@ -42,8 +44,11 @@ interface Tile {
   y: number;
   z: number;
   r: number;
-  start: number;
-  count: number;
+  dx: number;
+  dz: number;
+  outside: boolean;
+  distance: number;
+  lod: { count: number; offset: number }[];
 }
 export function mountains(device: Device, valley: Valley) {
   const s = valley.side,
@@ -84,37 +89,126 @@ export function mountains(device: Device, valley: Valley) {
     }
   const gl = device.gl;
   const mesh = device.buffer(grid, [3, 3]);
-  const indices = new Uint32Array((n - 1) ** 2 * 6);
+  // 遥远山坡沿用同一份顶点和法线。各级索引都保留分块边界的每个点，连接时没有裂缝。
+  const indices = new Uint32Array((n - 1) ** 2 * 9);
   let k = 0;
+  const levels = [1, 2, 4, 8];
+  const push = (a: number, b: number, c: number) => {
+    indices[k++] = a;
+    indices[k++] = b;
+    indices[k++] = c;
+  };
+  const fan = (a: number, dir: number, span: number, edge: boolean, pivot: number) => {
+    const step = edge ? 1 : span;
+    for (let t = 0; t < span; t += step) push(a + t * dir, a + (t + step) * dir, pivot);
+  };
   for (let j = 0; j < n - 1; j += 48)
     for (let i = 0; i < n - 1; i += 48) {
-      const start = k,
-        x = (local(i) + local(i + 48)) * 0.5,
+      const x = (local(i) + local(i + 48)) * 0.5,
         z = (local(j) + local(j + 48)) * 0.5;
       let lo = 1e6,
         hi = -1e6;
-      for (let b = j; b < j + 48; b++)
-        for (let a = i; a < i + 48; a++) {
-          const p = b * n + a;
-          indices[k++] = p;
-          indices[k++] = p + n;
-          indices[k++] = p + 1;
-          indices[k++] = p + 1;
-          indices[k++] = p + n;
-          indices[k++] = p + n + 1;
-          lo = Math.min(lo, grid[p * 6 + 1]);
-          hi = Math.max(hi, grid[p * 6 + 1]);
+      for (let b = j; b <= j + 48; b++)
+        for (let a = i; a <= i + 48; a++) {
+          const h = grid[(b * n + a) * 6 + 1];
+          lo = Math.min(lo, h);
+          hi = Math.max(hi, h);
         }
+      const lod = levels.map((d) => {
+        const start = k;
+        for (let b = j; b < j + 48; b += d)
+          for (let a = i; a < i + 48; a += d) {
+            const p = b * n + a,
+              right = p + d,
+              bottom = p + d * n,
+              end = bottom + d;
+            if (d === 1 || (a !== i && b !== j && a + d !== i + 48 && b + d !== j + 48)) {
+              push(p, bottom, right);
+              push(right, bottom, end);
+            } else {
+              const pivot = p + ((n + 1) * d) / 2;
+              fan(p, n, d, a === i, pivot);
+              fan(bottom, 1, d, b + d === j + 48, pivot);
+              fan(end, -n, d, a + d === i + 48, pivot);
+              fan(right, -1, d, b === j, pivot);
+            }
+          }
+        return { offset: start * 4, count: k - start };
+      });
       const y = (lo + hi) / 2;
-      tiles.push({ x, y, z, r: Math.hypot(x - local(i), z - local(j), y - lo) + 5, start, count: k - start });
+      tiles.push({
+        x,
+        y,
+        z,
+        r: Math.hypot(x - local(i), z - local(j), y - lo) + 5,
+        lod,
+        dx: x - local(i),
+        dz: z - local(j),
+        distance: 0,
+        outside: i === 0 || j === 0 || i === n - 49 || j === n - 49,
+      });
     }
-  device.indices(mesh, indices);
+  device.indices(mesh, indices.subarray(0, k));
+  const ordered: Tile[] = [];
   return {
-    draw(visible: Visible) {
+    draw(visible: Visible, eye: V3, detail: number) {
       gl.bindVertexArray(mesh.array);
-      for (const t of tiles)
-        if (visible(t.x, t.y, t.z, t.r)) gl.drawElements(gl.TRIANGLES, t.count, gl.UNSIGNED_INT, t.start * 4);
+      // 优先写入近山深度，让后方被遮挡的远景尽早退出片元处理。
+      ordered.length = 0;
+      for (const t of tiles) {
+        if (!visible(t.x, t.y, t.z, t.r)) continue;
+        const x = Math.max(0, Math.abs(t.x - eye[0]) - t.dx);
+        const z = Math.max(0, Math.abs(t.z - eye[2]) - t.dz);
+        t.distance = x * x + z * z;
+        ordered.push(t);
+      }
+      ordered.sort((a, b) => a.distance - b.distance);
+      for (const t of ordered) {
+        const d2 = t.distance / (detail * detail);
+        // 最外圈已经逐渐加宽网格间距，保留天际线轮廓。
+        const level = t.outside
+          ? detail >= 1
+            ? 1
+            : 2
+          : d2 < 95 ** 2
+            ? 0
+            : d2 < 265 ** 2
+              ? 1
+              : d2 < 470 ** 2
+                ? 2
+                : 3;
+        const lod = t.lod[level];
+        gl.drawElements(gl.TRIANGLES, lod.count, gl.UNSIGNED_INT, lod.offset);
+      }
     },
+  };
+}
+
+// 只在可能有水的网格上方提交水面。岸线仍由全精度地形的深度测试裁剪。
+export function waterways(device: Device, v: Valley) {
+  const regions: [number, number][] = [];
+  const water: number[] = [];
+  const cells = 12;
+  const width = cells * v.step;
+  for (let i = 0; i < v.side - 1; i += cells)
+    for (let j = 0; j < v.side - 1; j += cells) {
+      let wet = false;
+      for (let z = j; z <= j + cells && !wet; z++)
+        for (let x = i; x <= i + cells; x++)
+          if (v.heights[z * v.side + x] <= 0.2) {
+            wet = true;
+            break;
+          }
+      if (!wet) continue;
+      const a = (i - v.half) * v.step,
+        b = (j - v.half) * v.step;
+      regions.push([a + width * 0.5, b + width * 0.5]);
+      water.push(a, b, a + width, b, a, b + width, a + width, b, a + width, b + width, a, b + width);
+    }
+  const patch = device.buffer(new Float32Array(water), [2]);
+  return {
+    visible: (test: Visible) => regions.some(([x, z]) => test(x, 0, z, width * 0.71)),
+    draw: () => device.draw(patch),
   };
 }
 

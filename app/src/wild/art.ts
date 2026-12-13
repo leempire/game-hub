@@ -1,0 +1,137 @@
+import type { BufferSet } from '../cape/gl';
+import { identity, norm, pose, seeded, type V3 } from '../cape/space';
+import { animalModel } from '../ridge/animals';
+import { Material as M, Sculpt, skeleton } from '../ridge/sculpt';
+import type { Actor, LandscapeArt } from '../ridge/scene';
+import type { Frame } from '../ridge/view';
+import { clamp } from '../ridge/world';
+import { hareModel, preyRig } from './fauna';
+import { type Wolf, type Habitat, wind } from './sim';
+import { wolfModel, wolfRig } from './wolf';
+
+export type WildFrame = Frame & { wolf: Wolf; gaze: number; track: number; scent: boolean };
+function nest(w: Habitat, x: number, z: number) {
+  const m = new Sculpt();
+  const r = seeded(201);
+  for (let i = 0; i < 70; i++) {
+    const a = r() * 6.283;
+    const p: V3 = [Math.sin(a) * (1.03 + 0.39 * r()), 0, Math.cos(a) * (1.03 + 0.39 * r())];
+    const q: V3 = [p[0] + Math.cos(a) * 0.49, 0, p[2] - Math.sin(a) * 0.49];
+    p[1] = w.ground(x + p[0], z + p[2]) - w.ground(x, z);
+    q[1] = w.ground(x + q[0], z + q[2]) - w.ground(x, z) + r() * 0.064;
+    m.rod(p, q, 0.034, 0.011, i % 2 ? 0xb78f5b : 0x826140, M.Timber, 5);
+  }
+  return m;
+}
+
+function paw() {
+  const m = new Sculpt(false);
+  m.ellipsoid([0, 0, 0.033], [0.052, 0.014, 0.046], 0xffce69, M.Glow, 7);
+  for (const u of [-1, 1])
+    for (const j of [0, 1]) {
+      m.ellipsoid(
+        [u * (0.018 + 0.037 * j), 0, -0.038 + 0.022 * j],
+        [0.014, 0.011, 0.023],
+        0xffe498,
+        M.Glow,
+        7,
+      );
+    }
+  return m;
+}
+
+function trace(w: Habitat, f: WildFrame, shape: BufferSet): Actor | null {
+  const p = f.wolf,
+    a = p.beasts[f.track];
+  if (!f.scent || !a || a.down) return null;
+  const len = Math.hypot(a.x - p.x, a.z - p.z);
+  if (len < 2) return null;
+  const heading = Math.atan2(a.x - p.x, p.z - a.z);
+  const base = wind(w, p.tick);
+  const trail = skeleton();
+  for (let i = 0; i < 18; i++) {
+    const t = (i + 0.15) * 0.055;
+    const flutter = (i % 2 === 0 ? 0.16 : -0.16) + Math.sin(f.clock + i * 0.28) * 0.17;
+    const distance = 0.62 + t * Math.min(24, len - 1);
+    const x = p.x + Math.sin(heading) * distance + Math.cos(heading) * flutter;
+    const z = p.z - Math.cos(heading) * distance + Math.sin(heading) * flutter;
+    const spark = (i + 18 - ((f.clock * 5) % 18)) % 18;
+    const y = Math.max(0.11, w.ground(x, z)) + 0.12 + 0.105 * Math.cos(f.clock * 3 - i);
+    const lift = clamp(1 - Math.abs(9 - spark) * 0.29, 0, 1);
+    trail.put(
+      i,
+      identity,
+      [x + 0.145 * lift * Math.sin(base), y + lift * 0.28, z - 0.145 * lift * Math.cos(base)],
+      heading,
+      -0.59,
+      0,
+      1.08 + t * 1.39 + 0.44 * lift,
+    );
+  }
+  return { x: p.x, y: p.y, z: p.z, radius: 33, shape, pose: trail.bones, reflect: false };
+}
+
+export const wildArt: LandscapeArt = {
+  label: '野境追踪三维河谷',
+  textures: { trees: require('../../assets/wild/birches.png'), coat: require('../../assets/wild/pelt.png') },
+  autumn: true,
+  sun: norm([-0.74, 0.42, -0.66]),
+  cast(device, valley, high) {
+    const w = valley as Habitat;
+    const wolf = wolfModel(high).upload(device);
+    const models = (detail: boolean) =>
+      [hareModel(detail), animalModel(0, false, detail), animalModel(2, false, detail)].map((m) =>
+        m.upload(device),
+      );
+    const near = models(true),
+      far = models(false);
+    const homes = w.data.places.map((site) => {
+      const x = site.x - Math.sin(site.yaw) * 4.7,
+        z = site.z + Math.cos(site.yaw) * 4.7;
+      const y = w.ground(x, z) + 0.036;
+      return { x, y, z, radius: 2, shape: nest(w, x, z).upload(device), pose: pose([x, y, z]) };
+    });
+    const tracks = paw();
+    const data = tracks.vertices,
+      reduced = new Float32Array(data.length * 18);
+    for (let i = 0; i < 18; i++) {
+      reduced.set(data, data.length * i);
+      for (let j = 10 + i * data.length; j < (i + 1) * data.length; j += 11) reduced[j] = i;
+    }
+    const path = device.buffer(reduced, [3, 3, 3, 2]);
+    return (frame, eye, hide) => {
+      const f = frame as WildFrame;
+      const s = f.wolf;
+      const actors: Actor[] = [];
+      if (!hide)
+        actors.push({
+          x: s.x,
+          y: s.y + 0.52,
+          z: s.z,
+          radius: 2.6,
+          shape: wolf,
+          pose: wolfRig(w, s, f.clock, f.heading, f.gaze),
+        });
+      for (const home of homes) if (Math.hypot(home.x - eye[0], home.z - eye[2]) <= 53) actors.push(home);
+      for (let i = 0; i < s.beasts.length; i++) {
+        const a = s.beasts[i];
+        if (a.down && a.down - s.tick <= w.data.species[w.data.spawns[i][0]].delay - 7) continue;
+        const dist = Math.hypot(a.x - eye[0], a.z - eye[2]);
+        if (dist > (high ? 127 : 94)) continue;
+        const k = w.data.spawns[i][0];
+        actors.push({
+          x: a.x,
+          y: w.height(a.x, a.z) + 0.8,
+          z: a.z,
+          radius: 2.4,
+          shape: (dist < (high ? 31 : 18) ? near : far)[k],
+          pose: preyRig(w, a, k, s.tick, i, f.clock),
+          reflect: dist < 55,
+        });
+      }
+      const marker = trace(w, f, path);
+      if (marker) actors.push(marker);
+      return actors;
+    };
+  },
+};

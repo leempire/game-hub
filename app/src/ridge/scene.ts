@@ -1,7 +1,7 @@
-import type { Device, MapSource, Program } from '../cape/gl';
-import { identity, type Mat } from '../cape/space';
+import type { Device, MapSource, Program, BufferSet } from '../cape/gl';
+import { identity, dot, sub, type Mat, type V3 } from '../cape/space';
 import { camera, lightCamera, sunlight, type Frame, type Quality } from './view';
-import { landMap, mountains, breeze, frustum, type Visible } from './terrain';
+import { landMap, mountains, waterways, breeze, frustum, type Visible } from './terrain';
 import type { Valley } from './world';
 import { places, boulders } from './places';
 import { animalModel, animalRig } from './animals';
@@ -22,7 +22,60 @@ export const ids = {
   flora: require('../../assets/ridge/flora.png'),
   clouds: require('../../assets/cape/clouds.jpg'),
 };
-export type Textures = Record<keyof typeof ids, MapSource>;
+export type Textures = Record<keyof typeof ids, MapSource> & { coat?: MapSource };
+export interface Actor {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  shape: BufferSet;
+  pose: Mat;
+  // 近处角色可省去倒影，在主要镜头和光照中保持相同位置。
+  reflect?: boolean;
+}
+export interface LandscapeArt {
+  label: string;
+  textures?: Partial<Record<keyof typeof ids | 'coat', number>>;
+  sun?: V3;
+  autumn?: boolean;
+  meadow?: (x: number, z: number) => boolean;
+  cast: (device: Device, v: Valley, high: boolean) => (frame: Frame, eye: V3, hide: boolean) => Actor[];
+  // 大片动态地物可合批绘制，和地形共用深度、光照、相机。
+  field?: (
+    device: Device,
+    v: Valley,
+    high: boolean,
+  ) => (vp: Mat, eye: V3, frame: Frame, visible: Visible, sun: V3) => void;
+}
+
+function hikers(device: Device, v: Valley): ReturnType<LandscapeArt['cast']> {
+  const hiker = ranger().upload(device);
+  const species = v.data.species.map((_, kind) => animalModel(kind).upload(device));
+  const doe = animalModel(0, true).upload(device);
+  return (frame, eye, hide) => {
+    const actors: Actor[] = [];
+    const p = frame.trip;
+    if (!hide) actors.push({ x: p.x, y: p.y + 1, z: p.z, radius: 2, shape: hiker, pose: stride(v, frame) });
+    const tick = frame.shot?.tick ?? p.tick;
+    for (const herd of v.data.herds) {
+      const {
+        pos: [x, y, z],
+        kind,
+        size,
+      } = v.animal(herd, tick);
+      if (Math.hypot(x - eye[0], z - eye[2]) > v.rules.reach + 42) continue;
+      actors.push({
+        x,
+        y,
+        z,
+        radius: 3,
+        shape: kind === 0 && size < 0.9 ? doe : species[kind],
+        pose: animalRig(v, herd, tick),
+      });
+    }
+    return actors;
+  };
+}
 
 export async function createScene(
   device: Device,
@@ -30,13 +83,14 @@ export async function createScene(
   images: Textures,
   quality: Quality,
   progress: (n: number) => Promise<void>,
+  art?: LandscapeArt,
 ) {
   const gl = device.gl,
     high = quality === 'high';
-  const sun = sunlight;
-  const size = high ? 1536 : 768;
+  const sun = art?.sun ?? sunlight;
+  const size = high ? 1280 : 640;
   const shadowMap = device.target(size, size, true);
-  const mirror = device.target(high ? 768 : 384, high ? 432 : 216);
+  const mirror = device.target(high ? 640 : 320, high ? 360 : 180);
   const maps = {
     ...Object.fromEntries(
       Object.entries(images).map(([key, source]) => [
@@ -56,6 +110,9 @@ export async function createScene(
     p.samplers(units);
     p.pair('region', v.side * v.step, v.step * v.half);
     p.set('pixel', 1 / size);
+    p.set('useCoat', images.coat ? 1 : 0);
+    p.set('autumn', art?.autumn ? 1 : 0);
+    p.set('broadleaf', art?.autumn ? 1 : 0);
     return p;
   };
   await progress(36);
@@ -70,17 +127,20 @@ export async function createScene(
   const quad = device.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), [2]);
   await progress(54);
   const hills = mountains(device, v);
+  const lake = waterways(device, v);
   await progress(72);
-  const trees = forest(device, v, high);
+  const trees = forest(device, v, high, art?.autumn, art?.meadow);
   await progress(81);
-  const buildings = places(device, v);
+  const buildings = art ? null : places(device, v);
   await progress(85);
   const rocks = boulders(device, v);
-  const hiker = ranger().upload(device);
-  const species = v.data.species.map((_, kind) => animalModel(kind).upload(device));
-  const doe = animalModel(0, true).upload(device);
+  const cast = (art?.cast ?? hikers)(device, v, high);
+  const field = art?.field?.(device, v, high);
   await progress(92);
   const bind = () => entries.forEach(([, map], i) => device.useTex(i, map));
+  let previous:
+    | { eye: V3; dir: V3; vp: Mat; aspect: number; cone: number; time: number; shot?: number }
+    | undefined;
   return (frame: Frame) => {
     const width = gl.drawingBufferWidth,
       height = gl.drawingBufferHeight;
@@ -123,31 +183,15 @@ export async function createScene(
       program.set('range', trees.range);
       trees.draw(reflected, shadow);
     };
-    const bones = stride(v, frame);
-    const animals = v.data.herds.flatMap((herd) => {
-      const tick = shot?.tick ?? p.tick;
-      const {
-        pos: [x, y, z],
-        kind,
-        size,
-      } = v.animal(herd, tick);
-      if (Math.hypot(x - main.eye[0], z - main.eye[2]) > v.rules.reach + 42) return [];
-      return [
-        { x, y, z, shape: kind === 0 && size < 0.9 ? doe : species[kind], pose: animalRig(v, herd, tick) },
-      ];
-    });
+    const actors = cast(frame, main.eye, hide);
     const figures = (shadow: boolean, visible: Visible) => {
       const program = shadow ? figureShadow : figure;
       activate(program);
       program.matrix('bones[0]', identity);
-      buildings(visible);
+      buildings?.(visible);
       rocks(visible, main.eye);
-      if (!hide) {
-        program.matrix('bones[0]', bones);
-        device.draw(hiker);
-      }
-      for (const a of animals)
-        if (visible(a.x, a.y, a.z, 3)) {
+      for (const a of actors)
+        if ((!reflected || a.reflect !== false) && visible(a.x, a.y, a.z, a.radius)) {
           program.matrix('bones[0]', a.pose);
           device.draw(a.shape);
         }
@@ -158,11 +202,11 @@ export async function createScene(
     device.targetView(shadowMap);
     clear();
     activate(terrainShadow);
-    hills.draw(shadowVisible);
+    hills.draw(shadowVisible, main.eye, 1);
     figures(true, shadowVisible);
     plants(true);
     device.useTex(units.shadowMap, maps.shadowMap);
-    const waterInFrame = mainVisible(0, 0, 0, 204);
+    const waterInFrame = lake.visible(mainVisible);
     const aspectWidth = Math.min(width, Math.round(height * aspect)),
       aspectHeight = Math.min(height, Math.round(width / aspect));
     function draw(cam: typeof main, visible: Visible, reflect: boolean) {
@@ -187,19 +231,46 @@ export async function createScene(
       gl.depthMask(true);
       activate(ground);
       ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
-      hills.draw(visible);
+      hills.draw(visible, main.eye, reflect ? 0.47 : high ? Math.min(3, frame.lens.zoom) * 1.36 : 1);
       figures(false, visible);
+      if (!reflect && field) field(vp, eye, frame, visible, sun);
       plants(false);
       if (!reflect && waterInFrame) {
         activate(water);
+        water.matrix('reflectedVP', previous?.vp ?? reflection.vp);
         water.four('wake', p.x, p.z, 0, hide || p.y > 0.12 ? 0 : 1);
-        device.draw(quad);
+        lake.draw();
       }
     }
     if (waterInFrame) {
-      device.useTex(units.image, null);
-      draw(reflection, reflectVisible, true);
-      device.useTex(units.image, maps.image);
+      // 以记录倒影时的投影矩阵采样，微小位移不会让岸线和水中倒影错开。
+      // 镜头大幅转向、切换焦距、回看照片或临水时更频繁地更新。
+      const delta = previous ? sub(main.eye, previous.eye) : null;
+      const threshold = main.eye[1] < 2 ? 0.17 : high ? 0.58 : 0.9;
+      if (
+        !previous ||
+        !delta ||
+        time < previous.time ||
+        time - previous.time > (high ? 0.09 : 0.16) ||
+        previous.aspect !== aspect ||
+        previous.cone !== main.cone ||
+        previous.shot !== shot?.no ||
+        dot(delta, delta) > threshold * threshold ||
+        dot(previous.dir, main.dir) < 0.9991
+      ) {
+        device.useTex(units.image, null);
+        draw(reflection, reflectVisible, true);
+        device.useTex(units.image, maps.image);
+        previous = {
+          eye: main.eye,
+          dir: main.dir,
+          vp: reflection.vp,
+          aspect,
+          cone: main.cone,
+          time,
+          shot: shot?.no,
+        };
+      }
     }
     draw(main, mainVisible, false);
     gl.bindVertexArray(null);

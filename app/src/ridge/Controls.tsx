@@ -1,24 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type ViewProps,
-  type GestureResponderEvent,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import React from 'react';
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Circle, Line } from 'react-native-svg';
-import { BattlePad, PadContext } from '../StarfallTouch';
-import { createBattlePads, changedContacts } from '../starfallInput';
+import { BattlePad } from '../StarfallTouch';
+import { WorldPads } from '../WorldPads';
 import { ridgeColors as c } from '../theme';
 import { angle, bearing, clamp, meters } from './world';
 import { s, type Layout, type Glyph } from './ui';
 
-const padStyle = { position: 'absolute', touchAction: 'none', userSelect: 'none' } as const;
 const degrees = (v: number) => (v * 180) / Math.PI;
 const heading = (v: number) => String(Math.round((degrees(v) + 360) % 360) % 360).padStart(3, '0') + '°';
 
@@ -132,38 +121,6 @@ function Compass({ game, state, width }: Layout) {
         </View>
       )}
     </View>
-  );
-}
-
-function Stick({ state, game, width, height }: Layout) {
-  const r = clamp(Math.min(width * 0.153, height * 0.166), 49, 79);
-  const [x, y] = state.stick;
-  return (
-    <BattlePad
-      testID="ridge-stick"
-      accessibilityRole="adjustable"
-      accessibilityLabel="拖动摇杆行走"
-      style={[a.stick, { width: r * 2, height: r * 2, borderRadius: r, opacity: state.photo ? 0.53 : 1 }]}
-      drag={(pos) => game.move(pos ? (pos[0] - r) / (r * 0.694) : 0, pos ? (pos[1] - r) / (r * 0.694) : 0)}
-    >
-      <Svg pointerEvents="none" width={2 * r} height={2 * r} viewBox="-60 -60 120 120">
-        <Circle cx={0} cy={0} r={58} fill={c.thin} stroke={c.rim} strokeWidth={1.4} />
-        <Circle cx={0} cy={0} r={39} fill="none" stroke={c.rim} strokeWidth={1.1} strokeDasharray="3 5" />
-        {[0, 90, 180, 270].map((a) => (
-          <Path
-            key={a}
-            d="M-4 -46L0 -51L4 -46"
-            fill="none"
-            stroke={c.line}
-            strokeWidth={2}
-            strokeLinecap="round"
-            transform={'rotate(' + a + ')'}
-          />
-        ))}
-        <Circle cx={x * 37} cy={y * 37} r={20} fill={c.glass} stroke={c.line} strokeWidth={1.8} />
-        <Circle cx={x * 37} cy={y * 37} r={13.5} fill={x || y ? c.gold : c.line} />
-      </Svg>
-    </BattlePad>
   );
 }
 
@@ -331,31 +288,7 @@ function Hike(props: Layout) {
 }
 
 export function Controls(props: Layout) {
-  const { game, state, width, height } = props;
-  const [layer] = useState(createBattlePads);
-  useEffect(() => () => layer.clear(), [layer]);
-  function native(kind: 'start' | 'move' | 'end' | 'cancel', e: GestureResponderEvent) {
-    for (const { id, x, y } of changedContacts(e.nativeEvent)) {
-      if (kind === 'start') {
-        const pad = layer.hit(x, y);
-        if (pad) layer.begin(id, pad, x, y);
-      } else if (kind === 'move') layer.move(id, x, y);
-      else layer.end(id, kind === 'cancel', x, y);
-    }
-  }
-  const events: ViewProps =
-    Platform.OS === 'web'
-      ? {}
-      : {
-          onTouchStart: (e) => native('start', e),
-          onTouchMove: (e) => native('move', e),
-          onTouchEnd: (e) => native('end', e),
-          onTouchCancel: (e) => native('cancel', e),
-          onLayout: () => {
-            layer.clear();
-            layer.measure();
-          },
-        };
+  const { state, width, height } = props;
   const tip =
     state.notice ||
     (state.options.guides && state.trip.shots === 0 && state.trip.tick < 330
@@ -367,39 +300,30 @@ export function Controls(props: Layout) {
       : '');
   const bottom = !state.photo ? 14 : 67;
   return (
-    <PadContext.Provider value={layer}>
-      <View style={[s.fill, Platform.OS === 'web' && padStyle]} testID="ridge-play" {...events}>
-        <BattlePad
-          priority={0}
-          drag={(pos) => game.look(pos, width, height)}
-          testID="ridge-look"
-          style={s.fill}
-        />
-        {state.photo ? <Finder {...props} /> : <Hike {...props} />}
-        <Stick {...props} />
-        {!!tip && (
-          <View
-            pointerEvents="none"
-            style={[
-              a.hint,
-              {
-                bottom: width < 580 ? (width < height ? (state.photo ? 221 : 157) : 61) : bottom,
-                maxWidth: Math.min(396, width - 46),
-              },
-            ]}
+    <WorldPads {...props} prefix="ridge">
+      {state.photo ? <Finder {...props} /> : <Hike {...props} />}
+      {!!tip && (
+        <View
+          pointerEvents="none"
+          style={[
+            a.hint,
+            {
+              bottom: width < 580 ? (width < height ? (state.photo ? 221 : 157) : 61) : bottom,
+              maxWidth: Math.min(396, width - 46),
+            },
+          ]}
+        >
+          <Text
+            style={[a.label, s.digits]}
+            testID="ridge-hint"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.12}
           >
-            <Text
-              style={[a.label, s.digits]}
-              testID="ridge-hint"
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.12}
-            >
-              {tip}
-            </Text>
-          </View>
-        )}
-      </View>
-    </PadContext.Provider>
+            {tip}
+          </Text>
+        </View>
+      )}
+    </WorldPads>
   );
 }
 
@@ -456,7 +380,6 @@ const a = StyleSheet.create({
     marginTop: 4,
   },
   label: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: c.frost },
-  stick: { position: 'absolute', left: 18, bottom: 17 },
   actions: { position: 'absolute' },
   hint: {
     position: 'absolute',

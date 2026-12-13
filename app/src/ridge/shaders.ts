@@ -8,6 +8,7 @@ uniform mat4 vp;
 uniform vec3 eye, sun;
 uniform float time, mirror;
 uniform vec2 region;
+uniform float autumn;
 uniform sampler2D map, noiseTex, clouds;
 float sat(float x){return clamp(x,0.,1.);}
 vec2 mapUV(vec2 x){return x/region.x+.5;}
@@ -154,6 +155,7 @@ void main(){
     meadow=mix(meadow,large,.22+.42*smoothstep(32.,140.,dist));
     vec3 green=mix(vec3(.676,1.057,.738),vec3(1.169,1.172,.743),mottled*.51+pattern*.49);
     meadow*=green*mix(.9,1.135,grit);
+    if(autumn>.5)meadow*=mix(vec3(1.46,1.031,.773),vec3(1.12,.99,.862),mottled);
     float trail=smoothstep(.11,.81,mask.r+(grit-.53)*.41);
     vec3 dirt=texture(pathTex,field*.222).rgb;
     vec3 beach=dirt*vec3(1.055,1.048,1.011);
@@ -200,13 +202,13 @@ export const waterV =
   head +
   `
 layout(location=0)in vec2 corner;
-uniform mat4 vp;
+uniform mat4 vp, reflectedVP;
 out vec3 p;
 out vec4 screen;
 void main(){
-  p=vec3(corner.x*235.,.0,corner.y*207.);
-  screen=vp*vec4(p,1.);
-  gl_Position=screen;
+  p=vec3(corner.x,.0,corner.y);
+  screen=reflectedVP*vec4(p,1.);
+  gl_Position=vp*vec4(p,1.);
 }
 `;
 export const waterF =
@@ -230,7 +232,7 @@ void main(){
   wave+=wake.w*normalize(p.xz-wake.xy+.001)*sin(r*13.-time*7.)*.057*exp(-r*.67);
   vec3 n=normalize(vec3(wave.x,1.,wave.y));
   float fresnel=.122+.851*pow(1.-sat(dot(n,d)),3.);
-  vec2 uv=(screen.xy/screen.w)*vec2(.5,-.5)+.5;
+  vec2 uv=(screen.xy/max(.0001,screen.w))*.5+.5;
   vec2 offset=wave*(.47+.24*sat(15./dist));
   vec3 reflected=texture(image,clamp(uv+offset,vec2(.001),vec2(.999))).rgb;
   float depth=max(0.,(.502-texture(map,mapUV(p.xz)).b)*15.94);
@@ -293,13 +295,19 @@ in vec2 uv;
 in vec4 info;
 in float density;
 uniform sampler2D trees,needle,needleAlpha,flora,bark;
+uniform float broadleaf;
 vec3 sampleLeaf(){
   if(info.x<.5){
     vec4 t=texture(trees,uv);
-    if(t.a*density<.265)discard;
+    if(t.a*density<mix(.265,.51,broadleaf))discard;
     return t.rgb;
   }
   if(info.x<1.5){
+    if(broadleaf>.5){
+      vec4 t=texture(trees,uv);
+      if(t.a*density<.548)discard;
+      return t.rgb;
+    }
     if(texture(needleAlpha,uv).r*density<.228)discard;
     return texture(needle,uv).rgb;
   }
@@ -309,7 +317,8 @@ vec3 sampleLeaf(){
     return t.rgb;
   }
   if(density<.235)discard;
-  return texture(bark,uv).rgb;
+  vec3 wood=texture(bark,uv).rgb;
+  return mix(wood,mix(vec3(.77,.732,.644),wood,smoothstep(.26,.57,wood.r)),broadleaf);
 }
 `;
 export const plantShadowF =
@@ -346,6 +355,7 @@ void main(){
   }else if(info.x<2.5){
     n=normalize(vec3(local.x*.84,info.z,local.z*.84));
     color*=mix(vec3(.51,.708,.737),vec3(.825,.933,.856),sat(f*1.4));
+    if(autumn>.5)color*=vec3(1.52,1.04,.81);
     ao=.41+.58*smoothstep(.0,.68,f);back=.119;
   }else{
     n=normalize(vec3(local.x,.008,local.z));
@@ -385,7 +395,8 @@ export const figureF =
   `
 in vec3 p,n,base,coord;
 flat in float material;
-uniform sampler2D bark;
+uniform sampler2D bark,coat;
+uniform float useCoat;
 out vec4 frag;
 void main(){
   if(mirror>.5&&p.y<-.01)discard;
@@ -412,6 +423,12 @@ void main(){
     if(k==6){
       vec3 fur=texture(noiseTex,cloth*vec2(4.,.411)).rgb;
       color*=.82+.37*fur.b;
+      if(useCoat>.5){
+        vec2 uv=vec2(coord.x+coord.y*.67,coord.z-coord.y*.54)*2.12;
+        vec3 fibre=texture(coat,uv).rgb;
+        color*=.54+.89*fibre;
+        normal=normalize(normal+vec3(fibre.r-.51,fibre.b-.47,fibre.g-.49)*.27);
+      }
       gloss=.056;
     }
   }else if(k==7){

@@ -1,0 +1,114 @@
+// 将纯 WebGL 模块打成自包含测试脚本，使用游戏自己的 TS 和资源，不启动 Metro。
+const path = require('node:path');
+const fs = require('node:fs');
+const { createRequire } = require('node:module');
+const root = path.resolve(__dirname, '../app');
+const ts = createRequire(path.join(root, 'package.json'))('typescript');
+const modules = new Map();
+function collect(name) {
+  if (modules.has(name)) return;
+  const source = fs.readFileSync(path.join(root, 'src', name + '.ts'), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  modules.set(name, '');
+  const body = js.replace(/require\(["']([^"']+)["']\)/g, (_, id) => {
+    const child = path.posix.join(path.posix.dirname(name), id);
+    if (child.startsWith('../assets/')) return JSON.stringify(child.slice(3));
+    collect(child);
+    return 'require(' + JSON.stringify(child) + ')';
+  });
+  modules.set(name, JSON.stringify(name) + ':(exports,require)=>{' + body + '\n}');
+}
+
+function run(factories) {
+  const cache = new Map();
+  function require(key) {
+    if (cache.has(key)) return cache.get(key);
+    const mod = {};
+    cache.set(key, mod);
+    factories[key](mod, require);
+    return mod;
+  }
+  window.landscape = async ({ game, world, state, quality, count }) => {
+    const { createScene, ids } = require('ridge/scene');
+    const { Device } = require('cape/gl');
+    const wild = game === 'wild';
+    const art = wild ? require('wild/art').wildArt : undefined;
+    const Terrain = wild ? require('wild/sim').Habitat : require('ridge/world').Valley;
+    const v = new Terrain(world);
+    const canvas = document.querySelector('canvas');
+    const gl = canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: quality === 'high',
+      preserveDrawingBuffer: true,
+    });
+    const maps = Object.fromEntries(
+      await Promise.all(
+        Object.entries({ ...ids, ...art?.textures }).map(async ([id, url]) => {
+          const image = new Image();
+          image.src = url;
+          await image.decode();
+          return [id, image];
+        }),
+      ),
+    );
+    const device = new Device(gl);
+    const draw = await createScene(device, v, maps, quality, async () => {}, art);
+    const pixel = new Uint8Array(4);
+    let triangles = 0,
+      calls = 0;
+    for (const method of ['drawElements', 'drawArrays']) {
+      const invoke = gl[method].bind(gl);
+      gl[method] = (...args) => {
+        calls++;
+        triangles += (method === 'drawElements' ? args[1] : args[2]) / 3;
+        return invoke(...args);
+      };
+    }
+    function render(i) {
+      const p = { ...state, z: state.z - i * 0.18, yaw: i * 0.012, speed: 4.5 };
+      p.y = v.ground(p.x, p.z);
+      const lens = {
+        yaw: p.yaw,
+        pitch: -0.14,
+        zoom: 1,
+        aspect: gl.drawingBufferWidth / gl.drawingBufferHeight,
+      };
+      const frame = { trip: p, lens, photo: false, speed: 4.5, heading: 0, clock: i * 0.04, title: false };
+      if (wild)
+        Object.assign(frame, {
+          wolf: p,
+          track: 0,
+          gaze: 0,
+          scent: true,
+          mount: { distance: 3.86, lift: 0.66, shoulder: 0.34, anchor: 0.75, eyes: 0.95 },
+        });
+      draw(frame);
+      // 读一像素让 CPU 等待 GPU 提交完成。结果用于同设备前后对比。
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      if (gl.getError() || gl.isContextLost()) throw Error('WebGL draw failed');
+    }
+    for (let i = 0; i < 4; i++) render(i);
+    calls = triangles = 0;
+    const times = [];
+    for (let i = 0; i < count; i++) {
+      const t = performance.now();
+      render(i);
+      times.push(performance.now() - t);
+    }
+    device.release();
+    times.sort((a, b) => a - b);
+    return {
+      game,
+      quality,
+      frames: count,
+      median_ms: times[Math.ceil(0.5 * count) - 1],
+      p90_ms: times[Math.ceil(0.9 * count) - 1],
+      mean_draws: Math.round(calls / count),
+      mean_triangles: Math.round(triangles / count),
+    };
+  };
+}
+for (const id of ['wild/art', 'wild/sim', 'ridge/scene', 'ridge/world', 'cape/gl']) collect(id);
+process.stdout.write('(' + run + ')({' + [...modules.values()].join(',') + '});');
