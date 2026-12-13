@@ -7,6 +7,7 @@ const sources = {
   shore: require('../../assets/ridge/shore.wav'),
   water: require('../../assets/ridge/water.wav'),
   howl: require('../../assets/wild/howl.wav'),
+  reunion: require('../../assets/wild/reunion.wav'),
   sniff: require('../../assets/wild/sniff.wav'),
   jump: require('../../assets/wild/jump.wav'),
   hit: require('../../assets/wild/hit.wav'),
@@ -41,7 +42,12 @@ export function soundscape(sky = false, water = false): Audio & { dispose(): voi
     silence: m.silence,
     dispose: m.dispose,
     play(event) {
-      if (m.active) m.start(event, false, event === 'howl' ? 0.25 : event === 'alert' ? 0.24 : 0.43);
+      if (m.active)
+        m.start(
+          event,
+          false,
+          event === 'howl' || event === 'reunion' ? 0.25 : event === 'alert' ? 0.24 : 0.43,
+        );
     },
     mix(s, swim) {
       if (!m.active) return;

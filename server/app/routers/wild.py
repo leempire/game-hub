@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
-from app.game import wild, wild_sky, wild_lake
+from app.game import wild, wild_sky, wild_lake, wild_pack
 from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
 from app.game.wild_world import DENS, HUNT, Range
@@ -18,7 +18,7 @@ from app.security import get_current_user_id
 router = APIRouter(prefix='/api/wild', tags=['wild'])
 Axis = Annotated[StrictInt, Field(ge=-100, le=100)]
 Frames = Annotated[StrictInt, Field(ge=1, le=200)]
-Flags = Annotated[StrictInt, Field(ge=0, le=7)]
+Flags = Annotated[StrictInt, Field(ge=0, le=15)]
 
 
 @lru_cache(maxsize=1)
@@ -66,7 +66,10 @@ def _load(conn, uid, animal):
     if not row:
         engine, world = ENGINES[animal]
         return dict(revision=0, state=engine.start(world())), ''
-    return dict(revision=row['revision'], state=json.loads(row['state_json'])), row['receipt']
+    state = json.loads(row['state_json'])
+    if animal is None and 'pack' not in state:
+        state['pack'] = wild_pack.start()
+    return dict(revision=row['revision'], state=state), row['receipt']
 
 
 @router.get('')
@@ -99,6 +102,8 @@ def act(action: Command, animal: Animal, uid: int = Depends(get_current_user_id)
 
 def _apply(action, uid, animal):
     engine, world = ENGINES[animal]
+    if animal is not None and any(flags & 8 for _, _, _, flags in action.orders):
+        raise HTTPException(422, '仅灰狼可以长嗥')
     digest = hashlib.sha256(action.model_dump_json().encode()).hexdigest()
     conn = get_conn()
     try:

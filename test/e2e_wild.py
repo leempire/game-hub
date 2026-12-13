@@ -68,6 +68,15 @@ def main():
         data = saved[-1].json()['state']
         assert data['stock'] == 2 and data['kills'][0] == 1
         print('首次潜行、捕获、交粮和单行数字通过', flush=True)
+        call = box('howl')
+        tap('howl')
+        page.wait_for_timeout(1300)
+        assert box('howl') == call
+        snap('pack')
+        tap('task')
+        expect(item('family')).to_contain_text('霜耳在你身边')
+        tap('family-3')
+        expect(item('distance')).to_contain_text('断雪崖')
         tap('level')
         expect(item('points')).to_contain_text('2')
         tap('learn-0')
@@ -103,6 +112,7 @@ def main():
         tap('pause')
         expect(item('summary')).to_contain_text('已保存', timeout=18_000)
         s = saved[-1].json()['state']
+        assert s['pack']['joined'] and s['pack']['meters'] > 0
         assert s['talents'][0] == 1 and s['meters'] > data['meters']
         tap('to-settings')
         tap('opt-fps')
@@ -118,7 +128,7 @@ def main():
             page.wait_for_timeout(550)
             if item('resume').is_visible():
                 tap('resume')
-            for key in ('stick', 'stalk', 'dash', 'scent', 'leap', 'level', 'distance', 'map', 'eyes', 'pause'):
+            for key in ('stick', 'stalk', 'dash', 'scent', 'leap', 'howl', 'level', 'distance', 'map', 'eyes', 'pause'):
                 expect(item(key)).to_be_in_viewport(ratio=.99)
             for key in ('distance', 'flash', 'nutrition'):
                 box(key)
@@ -129,6 +139,9 @@ def main():
         page.keyboard.press('b')
         expect(item('points')).to_contain_text('1')
         expect(item('panel-learn')).to_contain_text('1/3')
+        tap('close')
+        page.keyboard.press('j')
+        expect(item('family')).to_contain_text('霜耳在你身边')
         tap('close')
         tap('pause')
         expect(item('summary')).to_contain_text('储粮 2')

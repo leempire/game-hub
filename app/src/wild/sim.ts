@@ -1,3 +1,4 @@
+import { credit, companion, type Family, type Pack } from './pack';
 import { swim as diveStep, type DiveRules, type Diver } from './swim';
 import { fly, type Flight, type Sky } from './air';
 import { Valley, clamp, type Region, type Species, type Order } from '../ridge/world';
@@ -43,6 +44,7 @@ export interface HuntRules {
 }
 export interface WildRegion extends Region {
   air?: Sky;
+  family?: Family;
   water?: DiveRules;
   levels?: number[];
   hunt: HuntRules;
@@ -63,6 +65,7 @@ export interface Beast {
 }
 export interface Wolf {
   air?: Flight;
+  pack?: Pack;
   water?: Diver;
   tick: number;
   meters: number;
@@ -102,6 +105,7 @@ export interface Command {
 export type Intent = Pick<Command, 'travel' | 'learn'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
+  ...(s.pack ? { pack: { ...s.pack, kin: s.pack.kin.slice() } } : {}),
   ...(s.water ? { water: { ...s.water, shells: s.water.shells.slice() } } : {}),
   ...(s.air ? { air: { ...s.air, used: s.air.used.slice() } } : {}),
   talents: s.talents.slice(),
@@ -215,6 +219,7 @@ function pack(w: Habitat, s: Wolf) {
       const surprise = a.flight <= t || t - a.alarm <= h.ambush;
       s.hit = true;
       if (prey.vigor === 1 || surprise || a.daze > t) {
+        credit(w, s, i);
         capture(w, s, a, k, surprise);
         continue;
       }
@@ -340,6 +345,7 @@ export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number)
     s.z = v;
     s.y = w.ground(u, v);
   }
+  companion(w, s, !!(flags & 8));
   pack(w, s);
   if (speed) sites(w, s);
   if (s.leap) s.leap--;
@@ -347,7 +353,7 @@ export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number)
 
 export function record(queue: Order[], x: number, z: number, flags: number) {
   const last = queue[queue.length - 1];
-  if (last && !(flags & 4) && last[1] === x && last[2] === z && (last[3] & 3) === flags && last[0] < 200)
+  if (last && !(flags & 12) && last[1] === x && last[2] === z && (last[3] & 3) === flags && last[0] < 200)
     last[0]++;
   else queue.push([1, x, z, flags]);
 }

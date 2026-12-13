@@ -1,6 +1,7 @@
 import { angle, clamp, meters, type Order } from '../ridge/world';
 import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
+import { echo } from './pack';
 import { channel } from './channel';
 import { fishDistance, swimTarget } from './swim';
 import { diveTarget } from './air';
@@ -41,7 +42,7 @@ export interface Audio {
   resume(): void;
   silence(): void;
   mix(s: Wolf, swim: boolean): void;
-  play(event: 'sniff' | 'jump' | 'catch' | 'hit' | 'howl' | 'talent' | 'water' | 'alert'): void;
+  play(event: 'sniff' | 'jump' | 'catch' | 'hit' | 'howl' | 'reunion' | 'talent' | 'water' | 'alert'): void;
 }
 export interface Signal {
   index: number;
@@ -163,15 +164,20 @@ export function track(w: Habitat, s: Wolf, i: number): Signal | null {
     0.57;
   const close = distance <= r.reach;
   const leap = distance <= reach && Math.abs(w.ground(a.x, a.z) - s.y) < reach * 0.92;
-  const status = !close
-    ? '气味很淡'
-    : dazed
-      ? '脚步踉跄'
-      : flee
-        ? '正在逃跑'
-        : Math.cos(heading - wind(w, s.tick)) > 0.53
-          ? '留意顺风'
-          : '尚未察觉';
+  const status =
+    s.pack?.target === i
+      ? s.pack.caught
+        ? '已拦住 · 快扑'
+        : '霜耳追击中'
+      : !close
+        ? '气味很淡'
+        : dazed
+          ? '脚步踉跄'
+          : flee
+            ? '正在逃跑'
+            : Math.cos(heading - wind(w, s.tick)) > 0.53
+              ? '留意顺风'
+              : '尚未察觉';
   return { index: i, kind, distance, heading, status, reach, leap, close };
 }
 
@@ -191,6 +197,7 @@ const keys = new Set([
   'shift',
   ' ',
   'f',
+  'g',
   'v',
   'm',
   'b',
@@ -235,6 +242,7 @@ export class Hunt {
   private pointer?: readonly [number, number];
   private pressed = new Set<string>();
   private jump = false;
+  private howl = false;
   private queue: Order[] = [];
   private count = 0;
   private inflight?: Command;
@@ -302,6 +310,7 @@ export class Hunt {
       revision: this.saved.revision,
       wolf: {
         ...this.s,
+        ...(this.s.pack ? { pack: { ...this.s.pack, kin: this.s.pack.kin.slice() } } : {}),
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
         kills: this.s.kills.slice(),
@@ -349,6 +358,7 @@ export class Hunt {
     this.stick = [0, 0];
     this.pressed.clear();
     this.pointer = undefined;
+    this.howl = false;
     this.jump = false;
     this.fraction = 0;
   }
@@ -531,6 +541,17 @@ export class Hunt {
     this.hint('前往' + d.name);
     this.publish();
   }
+  callPack() {
+    const s = this.s,
+      p = s.pack,
+      f = this.v.data.family;
+    if (this.blocked() || !p || !f) return;
+    if (s.stock < f.need) this.hint('先回巢交存 ' + f.need + ' 份口粮', 1.7);
+    else if (echo(this.v, s) < 0 && (p.target >= 0 || p.ready > s.tick + 1))
+      this.hint(p.target >= 0 ? '霜耳正在追击' : '霜耳还需要歇一会儿', 1.3);
+    else this.howl = true;
+    this.publish();
+  }
   jumpNow() {
     if (this.blocked()) return;
     if (!this.canLeap()) {
@@ -573,6 +594,9 @@ export class Hunt {
         break;
       case 'r':
         this.stance(2);
+        break;
+      case 'g':
+        this.callPack();
         break;
       case 'f':
         this.scent();
@@ -621,7 +645,11 @@ export class Hunt {
     const k = 100 / Math.max(1, Math.hypot(dx, dz));
     const diving = p.water ?? p.air;
     this.track =
-      p.leap && diving && diving.target >= 0 ? diving.target : closest(w, p, this.filter, this.track);
+      p.pack && p.pack.target >= 0
+        ? p.pack.target
+        : p.leap && diving && diving.target >= 0
+          ? diving.target
+          : closest(w, p, this.filter, this.track);
     const signal = track(w, p, this.track);
     const air = p.air;
     const diver = p.water;
@@ -723,7 +751,20 @@ export class Hunt {
     let ax = Math.round((dx * Math.cos(aim) - dz * Math.sin(aim)) * k);
     let az = Math.round((dx * Math.sin(aim) + dz * Math.cos(aim)) * k);
     const leap = this.jump && this.canLeap();
-    const flags = vertical + (leap ? 4 : 0);
+    const howl = this.howl;
+    this.howl = false;
+    const pack = p.pack,
+      family = w.data.family;
+    const joined = pack?.joined,
+      kin = pack?.kin.length,
+      assisted = pack?.helped,
+      caught = pack?.caught;
+    // 驻足长嗥时朝镜头转身，以小幅度的合法轴输入同步朝向。
+    if (howl && !ax && !az && !leap) {
+      ax = Math.round(10 * Math.sin(this.yaw));
+      az = -Math.round(10 * Math.cos(this.yaw));
+    }
+    const flags = vertical + (leap ? 4 : 0) + (howl ? 8 : 0);
     if (leap) {
       let direction = dx || dz ? Math.atan2(ax, -az) : this.yaw;
       if (
@@ -763,6 +804,22 @@ export class Hunt {
       hit = p.hit;
     const alert = signal ? p.beasts[signal.index].flight > p.tick : false;
     step(w, p, ax, az, flags);
+    if (pack && family) {
+      if (howl) {
+        this.emit(pack.kin.length !== kin ? 'reunion' : 'howl');
+        if (pack.kin.length !== kin) {
+          const who = family.voices[family.dens.indexOf(pack.kin[pack.kin.length - 1])];
+          this.hint(who + ' 回应了长嗥 · 重聚 ' + pack.kin.length + '/' + family.dens.length, 3);
+        } else if (pack.target >= 0) {
+          this.mark = -1;
+          this.filter = -1;
+          this.track = pack.target;
+          this.sniff = true;
+          this.hint('霜耳出发 · 向前跟上', 1.6);
+        } else this.hint(joined ? '朝 ' + family.distance + ' 米内的猎物长嗥' : '霜耳归队 · 朝猎物长嗥', 2.6);
+      }
+      if (!caught && pack.caught > p.tick) this.hint('霜耳已拦住猎物 · 靠近扑击', 2.3);
+    }
     if (diver && lake) {
       if (oxygen > lake.low && diver.oxygen <= lake.low) this.hint('气息不足 · 点上浮换气', 2.3);
       if (!gasping && diver.gasping) {
@@ -812,7 +869,7 @@ export class Hunt {
       const name = kind >= 0 ? w.data.species[w.data.spawns[kind][0]].name : '猎物';
       const gain = p.stock - stock + p.carry - carry;
       this.hint(
-        '捕获' +
+        (assisted !== pack?.helped ? '协作捕获' : '捕获') +
           name +
           '　口粮 +' +
           gain +
@@ -851,7 +908,12 @@ export class Hunt {
       }
       this.emit('howl');
     } else if (p.stock > stock) {
-      this.hint('已交粮 · 巢中共 ' + p.stock + ' 份', 2.6);
+      this.hint(
+        family && stock < family.need && p.stock >= family.need
+          ? '已解锁长嗥 · 呼唤霜耳'
+          : '已交粮 · 巢中共 ' + p.stock + ' 份',
+        2.6,
+      );
       this.emit('howl');
     }
     if (
@@ -873,6 +935,7 @@ export class Hunt {
     }
     if (
       this.count >= 76 ||
+      howl ||
       p.found.length > found ||
       p.carry !== carry ||
       p.stock !== stock ||
@@ -1037,7 +1100,13 @@ export class Hunt {
           this.track = closest(this.v, this.s, this.filter);
           this.back = this.panel = null;
           this.sound();
-          this.hint('回到' + this.v.data.places[cmd.travel].name + ' · 储粮 ' + this.s.stock);
+          const pack = this.s.pack,
+            f = this.v.data.family;
+          this.hint(
+            pack && f && this.s.stock >= f.need && (!pack.joined || echo(this.v, this.s) >= 0)
+              ? '点长嗥 · 呼唤族群'
+              : '回到' + this.v.data.places[cmd.travel].name + ' · 储粮 ' + this.s.stock,
+          );
           this.emit('howl');
         } else if (cmd.learn != null) this.emit('talent');
         if (this.flushNext || this.pending || this.count >= 76) this.flush();

@@ -186,6 +186,41 @@ function Story({ game, state }: Layout) {
           </View>
         ))}
       </View>
+      {p.pack && w.data.family && (
+        <View style={s.surface} testID="wild-family">
+          <Text numberOfLines={1} style={[s.label, s.num]}>
+            霜耳归来　{p.pack.kin.length}/{w.data.family.dens.length}
+          </Text>
+          <Text style={s.desc}>
+            {p.pack.joined
+              ? '霜耳在你身边。'
+              : '巢中存够 ' + w.data.family.need + ' 份口粮，点长嗥或按 G 呼唤霜耳。'}
+            朝 {w.data.family.distance} 米内的猎物长嗥，趁霜耳拦截时靠近扑击，额外获得 {w.data.family.food}{' '}
+            份口粮和 {w.data.family.xp} 经验。
+          </Text>
+          <Text numberOfLines={1} style={[s.note, s.num]}>
+            协作捕获 {p.pack.helped}　间隔{' '}
+            {(w.data.family.cooldown - w.data.family.bonus * p.pack.kin.length) / w.rules.rate} 秒
+          </Text>
+          <Text style={s.desc}>
+            在这些巢穴长嗥。每听到一次回应，间隔缩短 {w.data.family.bonus / w.rules.rate} 秒。
+          </Text>
+          {w.data.family.dens.map((i, j) => (
+            <Key
+              key={i}
+              id={'family-' + i}
+              label={
+                w.data.places[i].name +
+                ' · ' +
+                w.data.family!.voices[j] +
+                (p.pack!.kin.includes(i) ? ' 已归队' : '')
+              }
+              icon={p.pack!.kin.includes(i) ? 'checkmark-circle' : 'location-outline'}
+              press={() => game.markSite(i)}
+            />
+          ))}
+        </View>
+      )}
       {chapters
         .slice(0, p.chapter)
         .reverse()
@@ -315,7 +350,13 @@ function MapPanel({ game, state, width, height }: Layout) {
           <Text style={[s.label, s.num]} numberOfLines={1}>
             {index + 1}　{d.name}　{Math.ceil(meters(p, d))} m
           </Text>
-          <Text style={s.desc}>{d.note}</Text>
+          <Text style={s.desc}>
+            {p.pack && w.data.family?.dens.includes(index)
+              ? p.pack.kin.includes(index)
+                ? '已听到回应 · 族群在此重聚。'
+                : '这里留有同伴的气味，进巢长嗥试试。'
+              : d.note}
+          </Text>
           <Key id="mark" label="标记方向" icon="location-outline" press={() => game.markSite(index)} />
           <Key
             id="travel"
