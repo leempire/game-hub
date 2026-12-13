@@ -5,14 +5,24 @@
  * 象棋与军棋本来就有）。这里用「空盘 + 前 N 手」重建第 N 手的局面，
  * 渲染仍复用 HistoryScreen 里现成的棋盘组件。
  *
- * ⚠️ 只覆盖**规则简单到能安全重放**的四种棋；象棋/军棋别在这里重写走法
- * （客户端不实现棋规是同一条教训）。
+ * 象棋在终局盘面上按记录逆序还原起点、落点和被吃的棋子。
  */
 
-export const REPLAYABLE_GAMES = new Set(['gomoku', 'reversi', 'dots', 'connect4']);
+import type { XiangqiSnapshot } from './api';
+
+export const REPLAYABLE_GAMES = new Set(['gomoku', 'reversi', 'dots', 'connect4', 'xiangqi']);
+
+function xiangqiMoves(snap: XiangqiSnapshot) {
+  const isSquare = (square: number[]) => Array.isArray(square) && square.length === 2 &&
+    snap.board?.[square[0]]?.[square[1]] !== undefined;
+  const moves = snap.moves;
+  return Array.isArray(moves) && moves.every(move => move && typeof move.piece === 'string' &&
+    isSquare(move.from) && isSquare(move.to)) ? moves : [];
+}
 
 export function replayStepCount(snap: any): number {
   if (!snap || !REPLAYABLE_GAMES.has(snap.game)) return 0;
+  if (snap.game === 'xiangqi') return xiangqiMoves(snap).length;
   return Array.isArray(snap.moves) ? snap.moves.length : 0;
 }
 
@@ -30,6 +40,18 @@ export function snapshotAtStep(snap: any, step: number): any {
     winner: atEnd ? view.winner : null,
     reason: atEnd ? view.reason : null,
   });
+
+  if (snap?.game === 'xiangqi') {
+    const history = xiangqiMoves(snap);
+    if (atEnd || !history.length) return snap;
+    const board = (snap as XiangqiSnapshot).board.map(row => [...row]);
+    for (let index = history.length - 1; index >= n; index--) {
+      const { from: [fr, fc], to: [tr, tc], piece, captured } = history[index];
+      board[fr][fc] = piece;
+      board[tr][tc] = captured ?? null;
+    }
+    return finish({ ...snap, board, moves: history.slice(0, n) });
+  }
 
   if (snap?.game === 'gomoku') {
     const size = snap.board_size || 15;

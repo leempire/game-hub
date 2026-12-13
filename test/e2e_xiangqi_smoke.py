@@ -9,11 +9,12 @@ Web 端浏览器级 E2E：中国象棋冒烟。
 
 用法：先启动后端(50541)和前端web(50540)，然后 python test/e2e_xiangqi_smoke.py
 """
+import os
 import re
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 BASE = 'http://localhost:50540'
 PWD = 'test123456'
@@ -69,6 +70,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
@@ -96,10 +98,11 @@ def main():
         pb.get_by_text('加入', exact=True).first.click()
         pb.get_by_placeholder('输入6位房间号').fill(code)
         pb.get_by_text('加入', exact=True).last.click()
-        pb.get_by_text('房间号', exact=True).wait_for(timeout=15000)
+        ready = pb.get_by_text('准 备', exact=True)
+        ready.wait_for(timeout=15000)
         # 房间页游戏类型不能显示成「五子棋」
         assert '中国象棋' in pb.locator('body').inner_text(), '房间页未显示「中国象棋」'
-        pb.get_by_text('准 备', exact=True).click()
+        ready.click()
         pa.get_by_text('开始游戏', exact=True).wait_for(timeout=10000)
         pa.get_by_text('开始游戏', exact=True).click()
         wait_board(pa)
@@ -148,6 +151,10 @@ def main():
         assert piece_at(pa, 5, 7) == '炮', 'A 侧未同步到 B 的走子'
         ok('B 翻转视角下落子 (2,7)→(5,7) 成功，坐标换算正确')
 
+        # A 的炮隔 (2,1) 黑炮吃掉 (0,1) 的黑马，给复盘留一个可核对的吃子局面。
+        play(pa, 4, 1, 0, 1)
+        assert piece_at(pa, 0, 1) == '炮'
+
         # B 认输 → 红方胜
         pb.get_by_text('认输', exact=True).click()
         pb.get_by_text('确认认输', exact=True).wait_for(timeout=5000)
@@ -160,14 +167,42 @@ def main():
 
         # 「返回房间」必须真的回到房间页：终局后房间要落回等待态，
         # 否则房间页 sync 到 status=playing 会立刻把人弹回对局页（表现为点了没反应）
-        pa.get_by_text('返回房间', exact=True).click()
         pb.get_by_text('返回房间', exact=True).click()
-        pa.get_by_text('房间号', exact=True).wait_for(timeout=15000)
         pb.get_by_text('房间号', exact=True).wait_for(timeout=15000)
-        body_a = pa.locator('body').inner_text()
-        assert code in body_a, f'A 返回后未显示房间号 {code}'
-        assert '中国象棋' in body_a, 'A 返回后房间页游戏类型不对'
-        ok('双方「返回房间」回到房间大厅，房间保留可续开')
+        body_b = pb.locator('body').inner_text()
+        assert code in body_b, f'B 返回后未显示房间号 {code}'
+        assert '中国象棋' in body_b, 'B 返回后房间页游戏类型不对'
+        ok('B「返回房间」回到房间大厅，房间保留可续开')
+
+        pa.get_by_test_id('game-result-history').click()
+        pa.get_by_test_id(re.compile(r'^history-record-')).filter(has_text='中国象棋').click()
+        expect(pa.get_by_test_id('xiangqi-replay-piece-0-1')).to_have_text('炮')
+        first = pa.get_by_test_id('xiangqi-replay-move-1')
+        first.click()
+        expect(first).to_have_attribute('aria-current', 'step')
+        expect(pa.get_by_test_id('xiangqi-replay-piece-0-1')).to_have_text('马')
+        expect(pa.get_by_test_id('xiangqi-replay-piece-4-1')).to_have_text('炮')
+        pa.get_by_test_id('xiangqi-replay-move-2').click()
+        expect(pa.get_by_test_id('xiangqi-replay-piece-5-7')).to_have_text('炮')
+        pa.get_by_label('回到开局', exact=True).click()
+        expect(pa.get_by_test_id('xiangqi-replay-piece-7-1')).to_have_text('炮')
+        expect(pa.get_by_test_id('xiangqi-replay-piece-4-1')).to_have_count(0)
+        pa.get_by_label('下一步', exact=True).click()
+        expect(first).to_have_attribute('aria-current', 'step')
+        pa.get_by_label('回到最新', exact=True).click()
+        expect(pa.get_by_test_id('xiangqi-replay-piece-0-1')).to_have_text('炮')
+        expect(pa.get_by_test_id('xiangqi-replay-move-3')).to_have_attribute('aria-current', 'step')
+        ok('按红黑棋谱点选着法，回放可还原被吃的棋子并与逐手控件同步')
+
+        pa.get_by_role('button', name='生成回放分享链接').click()
+        link = pa.get_by_text(re.compile(r'^https?://[^\s]+/replay/[^\s]+$'))
+        expect(link).to_be_visible()
+        anonymous = browser.new_context(viewport={'width': 320, 'height': 640}).new_page()
+        anonymous.goto(link.inner_text())
+        anonymous.get_by_test_id('xiangqi-replay-move-2').click()
+        expect(anonymous.get_by_test_id('xiangqi-replay-piece-0-1')).to_have_text('马')
+        assert anonymous.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        ok('320px 视口中的免登录分享回放可按棋谱复盘')
 
         browser.close()
     print(f'=== 中国象棋冒烟通过：{STEP} 步 ===')

@@ -322,7 +322,7 @@ export interface XiangqiSnapshot {
   cols: number;
   /** 10×9，元素是棋子单字符（红大写/黑小写）或 null。 */
   board: (string | null)[][];
-  moves: Array<{ from: number[]; to: number[]; piece: string; captured: string | null; notation?: string }>;
+  moves?: Array<{ from: number[]; to: number[]; piece: string; captured: string | null; notation?: string }>;
   winner: string | null;
   reason: string | null;
 }

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
-import { snapshotAtStep } from '../app/src/replay.ts';
+import { replayStepCount, snapshotAtStep } from '../app/src/replay.ts';
 import { mountGame } from './game_screen_harness.mjs';
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const ts = require('typescript');
@@ -49,6 +49,33 @@ for (const os of ['android', 'web']) {
     assert.equal(view.get('xiangqi-undo').disabled, true);
   });
 }
+
+test('象棋回放逆向还原吃子、缺少旧记谱时仍可逐手查看', () => {
+  const board = Array.from({ length: 10 }, () => Array(9).fill(null));
+  board[0][1] = 'C'; board[2][1] = 'c'; board[5][7] = 'c';
+  const snapshot = { game: 'xiangqi', board, winner: 'red', reason: 'resign', moves: [
+    { from: [7, 1], to: [4, 1], piece: 'C', captured: null },
+    { from: [2, 7], to: [5, 7], piece: 'c', captured: null, notation: '炮8进3' },
+    { from: [4, 1], to: [0, 1], piece: 'C', captured: 'n', notation: '炮八进四' },
+  ] };
+  assert.equal(replayStepCount(snapshot), 3);
+  const start = snapshotAtStep(snapshot, 0);
+  assert.equal(start.board[0][1], 'n');
+  assert.equal(start.board[7][1], 'C');
+  assert.equal(start.board[2][7], 'c');
+  assert.equal(start.board[4][1], null);
+  const middle = snapshotAtStep(snapshot, 1);
+  assert.equal(middle.moves.length, 1);
+  assert.equal(middle.board[4][1], 'C');
+  assert.equal(middle.board[0][1], 'n');
+  assert.equal(middle.winner, null);
+  assert.equal(middle.reason, null);
+  assert.equal(snapshotAtStep(snapshot, 3), snapshot);
+  assert.equal(snapshot.board[0][1], 'C');
+  const legacy = { ...snapshot, moves: undefined };
+  assert.equal(replayStepCount(legacy), 0);
+  assert.equal(snapshotAtStep(legacy, 0), legacy);
+});
 
 test('PopOut回放逐手移底重排，且动态翻转棋从对应中央四子起步', () => {
   const snap = { game: 'connect4', rows: 6, cols: 7, moves: [

@@ -21,7 +21,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import RecordShareActions from '../RecordShareActions';
 import { useAuth } from '../auth';
-import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot } from '../api';
+import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot, XiangqiSnapshot } from '../api';
 import { replayStepCount, snapshotAtStep } from '../replay';
 import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
@@ -32,7 +32,7 @@ import {
   abyssColors, colors, spacing, radius, fontSize, g2048Tile, ludoColors, gameSurfaces, shadow,
   playerColors, battleshipShipColors, battleshipWater, withAlpha,
   reversiBoard, dotsInk,
-  xiangqiBoard, xiangqiLine, xiangqiFace, xiangqiRed, xiangqiBlack,
+  xiangqiBoard, xiangqiLine, xiangqiFace, xiangqiRed, xiangqiBlack, lastMoveMark, lastMoveMarkEdge,
   connect4Frame, connect4Slot, connect4Black, connect4White, connect4DiscEdge,
   tetrisBoard, tetrisSlot, tetrisEdge, tetrisPieceColors, tetrisGarbage,
 } from '../theme';
@@ -46,6 +46,7 @@ import { notify, formatDate } from '../utils';
 import { gameTitle } from '../games';
 import SpiderBoard from '../SpiderBoard';
 import UtttBoard from '../UtttBoard';
+import XiangqiReplayMoves from '../XiangqiReplayMoves';
 
 const PAGE_SIZE = 20;
 
@@ -160,14 +161,10 @@ export default function HistoryScreen() {
         const resultKey = mr?.result || 'draw';
         const expanded = expandedId === rec.id;
         return (
-          <TouchableOpacity
-            key={rec.id}
-            testID={`history-record-${rec.id}`}
-            style={styles.card}
-            onPress={() => handleToggle(rec.id)}
-            activeOpacity={0.8}
-          >
-            <View style={styles.row}>
+          <View key={rec.id} style={styles.card}>
+            <TouchableOpacity testID={`history-record-${rec.id}`} style={styles.row}
+              onPress={() => handleToggle(rec.id)} activeOpacity={0.8}
+              accessibilityRole="button" aria-expanded={expanded}>
               <View style={styles.iconWrap}>{renderGameIcon(rec.game)}</View>
               <View style={styles.info}>
                 <View style={styles.topLine}>
@@ -188,7 +185,7 @@ export default function HistoryScreen() {
                 </Text>
               </View>
               <Text style={styles.arrow}>{expanded ? '∨' : '›'}</Text>
-            </View>
+            </TouchableOpacity>
             {expanded && (
               <View style={styles.detail}>
                 {rec.game !== 'guandan' && rec.game !== 'gold_miner' && (
@@ -208,7 +205,7 @@ export default function HistoryScreen() {
                   resultOnly={rec.game === 'undercover' || rec.game === 'concentration' || rec.game === 'fruit_bell' ? rec.game : undefined} />}
               </View>
             )}
-          </TouchableOpacity>
+          </View>
         );
       })}
       {records.length > 0 && records.length < total && (
@@ -285,7 +282,12 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     );
   }
   if (view.game === 'xiangqi') {
-    return <View><XiangqiBoard snap={view} /><Text style={{ color: colors.textSecondary, marginTop: spacing.sm }} testID="xiangqi-history-notation">{(view.moves || []).map((move: any, index: number) => move.notation ? `${index + 1}. ${move.notation}` : '').filter(Boolean).join(' · ')}</Text></View>;
+    const record = snap as XiangqiSnapshot;
+    return <View>
+      <XiangqiBoard snap={view} />
+      {controls}
+      {totalSteps > 0 && record.moves && <XiangqiReplayMoves moves={record.moves} step={step} onChange={setStep} />}
+    </View>;
   }
   if (view.game === 'battleship') {
     return <BattleshipSnapshot snap={view} players={rec.players} />;
@@ -896,7 +898,7 @@ function ReversiBoard({ board, size }: { board: number[][]; size: number }) {
  * 画法与对局屏一致（棋子落在交叉点上、外圈留 0.6 单位给边缘棋子出界），
  * 只是尺寸固定小一号——回放只要看清局面，不需要点。
  */
-function XiangqiBoard({ snap }: { snap: any }) {
+function XiangqiBoard({ snap }: { snap: XiangqiSnapshot }) {
   const cell = 20;
   const pad = cell * 0.6;
   const rows = snap.rows || XIANGQI_ROWS;
@@ -905,6 +907,7 @@ function XiangqiBoard({ snap }: { snap: any }) {
   const h = (rows - 1) * cell + 2 * pad;
   const pieceSize = cell * 0.86;
   const board: (string | null)[][] = snap.board || [];
+  const last = snap.moves?.at(-1)?.to;
   return (
     <ScrollView horizontal style={styles.boardScroll}>
       <View style={[styles.xqWrap, { width: w, height: h, backgroundColor: xiangqiBoard }]}>
@@ -942,6 +945,7 @@ function XiangqiBoard({ snap }: { snap: any }) {
           return (
             <View
               key={`p${r}-${c}`}
+              testID={`xiangqi-replay-piece-${r}-${c}`}
               style={[styles.xqPiece, {
                 left: pad + c * cell - pieceSize / 2,
                 top: pad + r * cell - pieceSize / 2,
@@ -952,6 +956,7 @@ function XiangqiBoard({ snap }: { snap: any }) {
               <Text style={{ color: ink, fontSize: Math.round(pieceSize * 0.56), fontWeight: '700' }}>
                 {pieceGlyph(piece)}
               </Text>
+              {last?.[0] === r && last[1] === c && <View style={styles.xqReplayMark} />}
             </View>
           );
         }))}
@@ -1488,6 +1493,8 @@ const styles = StyleSheet.create({
   revCell: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   revStone: { zIndex: 1 },
   xqWrap: { position: 'relative', borderRadius: radius.sm },
+  xqReplayMark: { position: 'absolute', top: -1, right: -1, width: 6, height: 6,
+    backgroundColor: lastMoveMark, borderWidth: 1, borderColor: lastMoveMarkEdge },
   xqLine: { position: 'absolute', backgroundColor: xiangqiLine },
   xqPiece: {
     position: 'absolute', alignItems: 'center', justifyContent: 'center',
