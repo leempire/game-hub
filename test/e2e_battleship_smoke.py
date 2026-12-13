@@ -6,10 +6,11 @@ python test/e2e_battleship_smoke.py
 """
 import re
 import json
+import os
 import sys
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from e2e_room_helpers import remember_guides
 
@@ -59,9 +60,10 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
-        pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
-        pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
+        pa = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True).new_page()
+        pb = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True).new_page()
         pa.set_default_timeout(15000)
         pb.set_default_timeout(15000)
         errors = []
@@ -157,16 +159,23 @@ def main():
             shooter = pb
             other = pa
 
-        # 点击攻击面板的某个格子 (大致位置)
-        # 找到"攻击面板"文本下方的棋盘，点击一个格子
-        attack_label = shooter.get_by_text('攻击面板', exact=True)
-        attack_label.wait_for(timeout=5000)
-        # 点击面板中心区域
-        box = attack_label.bounding_box()
-        if box:
-            shooter.mouse.click(box['x'] + 60, box['y'] + 80)
-        shooter.wait_for_timeout(2000)
-        ok('蓝方开炮一次，双方收到 shot 广播')
+        shooter.set_viewport_size({'width': 320, 'height': 568})
+        fire = shooter.get_by_test_id('bs-confirm-shot')
+        first_target = shooter.get_by_test_id('bs-attack-0-0')
+        second_target = shooter.get_by_test_id('bs-attack-1-0')
+        expect(fire).to_be_disabled()
+        first_target.tap()
+        expect(first_target).to_have_accessible_name('第 1 行，第 1 列，已选为目标')
+        expect(shooter.get_by_text('目标 第 1 行，第 1 列', exact=True)).to_be_visible()
+        first_target.tap()
+        expect(fire).to_be_disabled()
+        second_target.tap()
+        expect(second_target).to_have_accessible_name('第 1 行，第 2 列，已选为目标')
+        expect(shooter.get_by_text('目标 第 1 行，第 2 列', exact=True)).to_be_visible()
+        assert fire.bounding_box()['height'] >= 44
+        expect(second_target.locator('[data-testid$="-hit"], [data-testid$="-miss"]')).to_have_count(0)
+        fire.tap()
+        ok('320px 触控可预选、更正目标，再确认开炮')
 
         # 回归：攻击面板必须出现命中/未命中标识（曾因 attackBoard 传 null 永远空白）
         marker = shooter.locator(
@@ -174,7 +183,8 @@ def main():
             '[data-testid^="bs-attack-"][data-testid$="-hit"]'
         )
         marker.first.wait_for(timeout=5000)
-        assert marker.count() >= 1, '开炮后攻击面板未出现命中/未命中标识'
+        expect(second_target.locator('[data-testid$="-hit"], [data-testid$="-miss"]')).to_have_count(1)
+        expect(first_target.locator('[data-testid$="-hit"], [data-testid$="-miss"]')).to_have_count(0)
         ok('攻击面板出现命中/未命中标识')
 
         # A 认输
@@ -217,6 +227,13 @@ def main():
                     raise AssertionError(f'{size}×{size} 开战失败：{errors}；{page.locator("body").inner_text()}')
             assert not errors, errors
             ok(f'{size}×{size} 双端开局无白屏、舰队完整、默认布阵可提交并进入战斗')
+            if size == 6:
+                direct = next(page for page in (pa, pb) if '轮到你开炮' in page.locator('body').inner_text())
+                expect(direct.get_by_test_id('bs-confirm-shot')).to_have_count(0)
+                cell = direct.get_by_test_id('bs-attack-0-0')
+                cell.tap()
+                expect(cell.locator('[data-testid$="-hit"], [data-testid$="-miss"]')).to_have_count(1)
+                ok('6×6 大格保留单次触控开炮')
             pa.get_by_text('认输', exact=True).click()
             pa.get_by_text('确认认输', exact=True).click()
             for page in (pa, pb):
