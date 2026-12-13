@@ -24,7 +24,7 @@ def mirrored(count):
                     stars=rng.randint(1, 3), charm=rng.choice([None, None, "seed", "shell", "feather"]))
 
     def team():
-        crew = [pet() if rng.random() > .33 else None for _ in range(4)]
+        crew = [pet() if rng.random() > .33 else None for _ in range(5)]
         if not any(crew):
             crew[2] = pet()
         return crew
@@ -32,12 +32,13 @@ def mirrored(count):
     for i in range(count):
         a, b = team(), team()
         flag = rng.choice(list(FLAGS))
-        lanes = [rng.randrange(2), rng.randrange(2)]
-        report = resolve([a, b], flag, lanes, i+1)
-        swapped = resolve([b, a], flag, lanes[::-1], i+1, recording=False)
+        anchors = [rng.randrange(5), rng.randrange(5)]
+        report = resolve([a, b], flag, anchors, i+1)
+        swapped = resolve([b, a], flag, anchors[::-1], i+1, recording=False)
         assert report["winner"] == {"black": "white", "white": "black", "draw": "draw"}[swapped["winner"]]
         assert report["remaining"] == swapped["remaining"][::-1] and min(report["remaining"]) == 0
-        assert report["damage"] == swapped["damage"][4:]+swapped["damage"][:4]
+        assert report["damage"] == swapped["damage"][5:]+swapped["damage"][:5]
+        assert report["feats"] == swapped["feats"][::-1]
     print(f"{count} mirrored battles passed.", flush=True)
 
 

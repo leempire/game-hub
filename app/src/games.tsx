@@ -80,7 +80,7 @@ export const GAMES: GameEntry[] = [
   { key: 'battleship', title: '海战棋', short: '海战棋', desc: '布阵炮击，击沉对方全部舰船',
     ...playerBadge(2, 2, '对战'), category: 'board', ionicon: 'boat', Icon: BattleshipIcon },
 
-  { key: 'isle_pack', title: '浮岛兽团', short: '浮岛兽团', desc: '招募伙伴、升星换将，双路布阵自动交锋',
+  { key: 'isle_pack', title: '浮岛兽团', short: '浮岛兽团', desc: '五宠排队，召唤、追击、破盾连携',
     ...playerBadge(2, 2, '宠物自走棋'), category: 'table', ionicon: 'paw-outline', Icon: IslePackIcon },
   { key: 'uno', title: 'UNO 卡牌', short: 'UNO', desc: '经典卡牌对战，先出完手牌者胜',
     ...playerBadge(2, 4, '轮流行动'), category: 'table', ionicon: 'albums', Icon: UnoIcon },

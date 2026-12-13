@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LogbookButton } from './IslePackLogbook';
 import { AppModal } from './ui';
 import { isleColors as c } from './theme';
 import { IsleButton, Sprite, Stars, StatStrip } from './IslePackArt';
@@ -27,6 +28,7 @@ export function IsleGuide({ guide, close, initial }: { guide: Guide; close: () =
         <Text accessibilityRole="header" style={s.title}>
           浮岛图鉴
         </Text>
+        <LogbookButton small />
         <IsleButton id="isle-guide-close" label="关闭图鉴" icon="close" iconOnly press={close} />
       </View>
       <View style={s.row}>
@@ -75,6 +77,31 @@ export function IsleGuide({ guide, close, initial }: { guide: Guide; close: () =
               </View>
             ))}
           </View>
+          {active[1].links?.length > 0 && (
+            <>
+              <Text style={s.header}>搭配建议</Text>
+              {active[1].links.map(link => (
+                <Pressable
+                  key={link.other}
+                  testID={'isle-link-' + link.other}
+                  style={[s.info, s.details]}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setFilter(guide.pets[link.other].unlock);
+                    setSelected(link.other);
+                  }}
+                >
+                  <Sprite id={link.other} size={40} />
+                  <View style={s.content}>
+                    <Text style={s.header}>
+                      {guide.pets[link.other].name} · {link.name}
+                    </Text>
+                    <Text style={s.desc}>{link.detail}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </>
+          )}
           <Text style={s.desc}>闪电表示攻击，爱心表示生命。这里展示基础值，已吃过的点心会额外计入实战数值。</Text>
         </View>
       ) : (
@@ -82,8 +109,23 @@ export function IsleGuide({ guide, close, initial }: { guide: Guide; close: () =
           <Text style={s.desc}>
             {filter === '补给'
               ? '点心在本局一直生效。每名伙伴只能戴一件挂饰。'
-              : '每轮开战前选一路放置航标。双方的航标相同，路线各自选择。'}
+              : '选择一名队员授旗。每轮双方航标相同，各自决定生效位置。'}
           </Text>
+          {filter === '补给' && !!guide.summons && (
+            <>
+              <Text style={s.header}>战斗召唤物</Text>
+              {Object.entries(guide.summons).map(([key, item]) => (
+                <View key={key} style={[s.info, s.details]}>
+                  <Sprite id={key} size={45} />
+                  <View style={s.content}>
+                    <Text style={s.header}>{item.name}</Text>
+                    <Text style={s.desc}>{item.detail}</Text>
+                  </View>
+                </View>
+              ))}
+              <Text style={s.header}>点心与挂饰</Text>
+            </>
+          )}
           {Object.entries(items).map(([key, item]) => (
             <View key={key} style={[s.info, s.details, key === selected && s.mark]}>
               <Sprite id={key} size={52} />

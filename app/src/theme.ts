@@ -622,7 +622,7 @@ export const isleColors = {
   cream: '#FFF6DA', paper: '#FFFDF4', sand: '#F1DFB3', wood: '#83502E', bark: '#593D31',
   gold: '#FFCD54', goldLight: '#FFEB94', brass: '#BB702C', amber: '#F19936',
   mint: '#96E5C6', mintFog: '#DDFAEA', teal: '#086553', sea: '#0C8369', seaEdge: '#074B44',
-  coral: '#C04438', red: '#A42F30', berry: '#942E51',
+  coral: '#C04438', red: '#A42F30', berry: '#942E51', rose: '#FFC8C1', lilac: '#D8C4FF',
   earth: '#996148', moss: '#35784D',
   lime: '#CCEB85', pearl: '#FFF5BE', plate: '#E7F6FB', blue: '#225989', slate: '#46657B',
   dim: 'rgba(23,51,65,0.90)', tint: 'rgba(249,252,243,0.90)', mist: 'rgba(237,249,255,0.68)',
