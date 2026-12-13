@@ -3,7 +3,7 @@
 import math
 import random
 
-from . import harvest_kitchen as kitchen
+from . import harvest_kitchen as kitchen, harvest_rail as rail
 from .landscape import clamp
 from . import harvest_terrace as terrace, harvest_relics as relics
 from . import harvest_pilot as pilot, harvest_years as years, harvest_career as career
@@ -103,6 +103,12 @@ BASE_ORDERS = (150, 630, 1470, 2380, 3300, 4550, 5450, 6200)
 NONE = (0, 0, 0)
 
 
+def _crops(gs):
+    if "train" in gs:
+        return rail.CROPS
+    return terrace.CROPS if "flow" in gs else CROPS
+
+
 def _order_goal(batch, n):
     base = BASE_ORDERS[min(batch, len(BASE_ORDERS) - 1)]
     return round(base * (1 + 0.63 * min(3, n - 1) + 0.4 * max(0, n - 4)))
@@ -121,9 +127,7 @@ def _delivery(gs, frame):
     # 村庄把改良种子送回刚交货的产区，低产田收到更多提升。
     if "yields" in gs:
         crop = order["crop"]
-        gs["yields"][crop] = min(
-            gs["yields"][crop] + 1, max(4, (terrace.CROPS if "flow" in gs else CROPS)[crop]["value"] + 1)
-        )
+        gs["yields"][crop] = min(gs["yields"][crop] + 1, max(4, _crops(gs)[crop]["value"] + 1))
     order["batch"] += 1
     order["crop"] = (order["crop"] + 1) % len(CROPS)
     count = sum(not p["departed"] for p in gs["players"].values())
@@ -199,9 +203,10 @@ def catalog():
 
 
 def create(players, seed, mode="standard", *, medals=None, region="prairie"):
-    if region not in ("prairie", terrace.KEY):
+    if region not in ("prairie", terrace.KEY, rail.KEY):
         raise ValueError("未找到农场地区")
-    size = terrace.SIZE if region == terrace.KEY else SIZE
+    farm = rail if region == rail.KEY else terrace if region == terrace.KEY else None
+    size = farm.SIZE if farm else SIZE
     n = len(players)
     if not 1 <= n <= MAX_PLAYERS or mode not in MODES:
         raise ValueError("农场人数或产量设置不正确")
@@ -249,7 +254,7 @@ def create(players, seed, mode="standard", *, medals=None, region="prairie"):
         mills=0,
         stock=0,
         targets=targets,
-        yields=[c["value"] for c in (terrace.CROPS if region == terrace.KEY else CROPS)],
+        yields=[c["value"] for c in (farm.CROPS if farm else CROPS)],
         order=dict(batch=0, crop=0, goal=_order_goal(0, n), current=0, until=0),
         finished=False,
         reason="",
@@ -260,6 +265,8 @@ def create(players, seed, mode="standard", *, medals=None, region="prairie"):
     )
     if region == terrace.KEY:
         gs.update(region=region, flow=terrace.begin(n))
+    elif region == rail.KEY:
+        gs.update(region=region, train=rail.begin(n, HZ))
     career.attach(gs, medals or {})
     years.init(gs)
     relics.begin(gs)
@@ -384,6 +391,8 @@ def depart(gs, uid):
         return
     if "millhouse" in gs:
         gs["millhouse"]["dose"] = kitchen.dose(left)
+    if "train" in gs:
+        gs["train"]["need"] = rail.quantity(left)
     y = gs.get("years")
     gs["targets"] = years.goals(left, y["index"], y["base"]) if y and y["index"] else goals(left, gs["mode"])
     if "order" in gs:
@@ -435,7 +444,7 @@ def _gather(gs, p, f, rect, r, frame):
     x, z = p["x"], p["z"]
     if x + r < a or x - r > c or z + r < b or z - r > d:
         return 0
-    crop = (terrace.CROPS if "flow" in gs else CROPS)[f["crop"]]
+    crop = _crops(gs)[f["crop"]]
     start_area = p["area"]
     _, breed, mechanical = p.get("tech", NONE)
     base_value = gs["yields"][f["crop"]] if "yields" in gs else crop["value"]
@@ -474,6 +483,8 @@ def _gather(gs, p, f, rect, r, frame):
         gs["millhouse"]["raw"][f["crop"]] += cells
     if "flow" in gs:
         terrace.collect(gs["flow"], f["zone"], cells)
+    elif "train" in gs:
+        gs["train"]["bins"][f["crop"]] += cells
     if p.get("pilot"):
         p["guided"] += cells
     priority = False
@@ -512,7 +523,10 @@ def advance(gs, online, world):
     # 各玩家本帧使用相同的加成，轮换重叠地块的先后手。
     hunt = gs.get("relics")
     shared = hunt["bonus"] if hunt else 0
-    irrigation = gs["flow"]["bonus"] if "flow" in gs else 0
+    field_bonus = gs["flow"]["bonus"] if "flow" in gs else 0
+    train = gs.get("train")
+    if train:
+        field_bonus = train["permanent"] + (train["extra"] if frame <= train["until"] else 0)
     if "millhouse" in gs:
         kitchen.run(gs, frame, players, online)
     for i in range(len(players)):
@@ -539,8 +553,8 @@ def advance(gs, online, world):
             amount = relics.field(amount, p, frame, shared)
         if amount and (k := p.get("kitchen")):
             amount = amount * (100 + k["field"]) // 100
-        if irrigation:
-            amount = amount * (100 + irrigation) // 100
+        if field_bonus:
+            amount = amount * (100 + field_bonus) // 100
         if order:
             harvest, p["credit"] = divmod(amount * factor * bonus * gain_rate + p["credit"], 10000)
         else:
@@ -552,6 +566,8 @@ def advance(gs, online, world):
         p["coins"] += gain
     if "flow" in gs:
         terrace.settle(gs["flow"])
+    if train:
+        rail.settle(train, frame, HZ)
     if order:
         _delivery(gs, frame)
     _progress(gs)
@@ -613,6 +629,7 @@ def summary(gs):
     return dict(
         game="harvest",
         **terrace.report(gs),
+        **rail.report(gs),
         **relics.report(gs),
         **({"millhouse": kitchen.report(gs["millhouse"])} if "millhouse" in gs else {}),
         **({"years": years.report(gs)} if "years" in gs else {}),
@@ -667,6 +684,7 @@ def snapshot(gs, since=None):
     orders = gs.get("order", {}).get("batch", 0)
     result = dict(
         **terrace.report(gs),
+        **rail.report(gs),
         **relics.report(gs),
         **({"millhouse": kitchen.report(gs["millhouse"])} if "millhouse" in gs else {}),
         frame=frame,

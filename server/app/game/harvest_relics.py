@@ -2,7 +2,7 @@
 
 import random
 
-from . import harvest_terrace
+from . import harvest_terrace, harvest_rail
 from .harvest_world import CELL, FIELDS
 
 # 每区至少选一块。最后一组与银穗区分开，避免最佳收益全部来自同一片田。
@@ -28,9 +28,13 @@ CATALOG = dict(
 def begin(gs):
     terrace = "flow" in gs
     fields = harvest_terrace.FIELDS if terrace else FIELDS
+    groups = _STEPS if terrace else _GROUPS
+    if "train" in gs:
+        fields = harvest_rail.FIELDS
+        groups = ((1, 2), (3, 4, 5), (6, 7, 8), (9, 10, 11, 12, 13), (14, 15, 16, 17))
     rng = random.Random(gs["seed"] ^ 0xACE893)
     pieces = []
-    for i, index in enumerate([0] + [rng.choice(zone) for zone in (_STEPS if terrace else _GROUPS)]):
+    for i, index in enumerate([0] + [rng.choice(zone) for zone in groups]):
         f = fields[index]
         # 第一件让首次直行的农机能捡到。其余零件位于田中，车辆在田心就能辨认。
         cx = f["x"] + f["cols"] * CELL / 2

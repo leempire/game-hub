@@ -36,8 +36,8 @@ def data(name):
         base = "wild_ocean"
     if name == "falcon":
         base = "wild_falcon"
-    if name == "terrace":
-        base = "harvest_terrace"
+    if name in ("terrace", "rail"):
+        base = "harvest_" + name
     raw = (ROOT / "server" / "app" / "game" / f"{base}_land.bin").read_bytes()
     if name in ("orca", "pod"):
         world = Ocean(raw)
@@ -54,8 +54,8 @@ def data(name):
     if name in ("eagle", "falcon"):
         world = Plateau(raw) if name == "eagle" else Isles(raw)
         return dict(game=name, world=world.data, state=wild_sky.start(world))
-    if name in ("harvest", "terrace"):
-        world = Prairie(raw, terrace=name == "terrace")
+    if name in ("harvest", "terrace", "rail"):
+        world = Prairie(raw, terrace=name == "terrace", rail=name == "rail")
         gs = harvest.create(
             [dict(id=i + 1, nickname=str(i)) for i in range(3)],
             650,
@@ -93,6 +93,7 @@ def main():
             "pod",
             "harvest",
             "terrace",
+            "rail",
         ],
     )
     parser.add_argument("--quality", choices=["low", "high"])
@@ -124,6 +125,7 @@ def main():
                 "pod",
                 "harvest",
                 "terrace",
+                "rail",
             ]
         ):
             scene = data(name)

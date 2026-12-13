@@ -13,7 +13,7 @@ def start(n=2, region="prairie", mode="standard"):
     return g.create([dict(id=i + 1, nickname=str(i)) for i in range(n)], 7531, mode, region=region)
 
 
-@pytest.mark.parametrize("region", ["prairie", "terrace"])
+@pytest.mark.parametrize("region", ["prairie", "terrace", "rail"])
 @pytest.mark.parametrize("mode", list(g.MODES))
 def test_shared_and_private(region, mode):
     w = region_world(region)

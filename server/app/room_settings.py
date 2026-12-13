@@ -512,6 +512,7 @@ _GAMES: dict[str, list[Setting]] = {
         Setting(key="region", label="农场地区", kind=KIND_CHOICE, store="harvest_region",
                 default="prairie", in_summary=True, choices=(
                     {"value":"prairie", "label":"风穗原野","blurb":"开阔麦田、起伏缓坡和五座风车。"},
+                    {"value":"rail", "label":"赤岩高原","blurb":"在高架列车发车前备好四种高粱，车厢装得越多加成越高。需使用 1.51.18 或更新客户端。"},
                     {"value":"terrace", "label":"云溪梯田","blurb":"沿四级稻田开通水车，分区收割可提高全队产量。需使用 1.51.11 或更新客户端。"},
                 )),
     ],

@@ -94,6 +94,11 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
         onBackToRoom={() => back()}
         onViewHistory={() => back(true)}
       >
+        {m.train && (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: c.mint }}>
+            赤岩高原 · 发运 {m.train.trips} 班 {m.train.wagons} 节 · 全满 {m.train.full} 班
+          </Text>
+        )}
         {m.flow && (
           <Text numberOfLines={1} style={{ color: colors.textSecondary }}>
             云溪梯田 · 水车 {m.flow.opened}/{m.flow.progress.length} · 收割 +{m.flow.bonus}%
@@ -253,7 +258,8 @@ export default function HarvestScreen({ code }: { code: string }) {
           return;
         }
         const region = room.settings?.find((s) => s.key === 'region')?.value;
-        const path = region === 'terrace' ? '/api/harvest?region=terrace' : '/api/harvest';
+        const path =
+          region === 'terrace' || region === 'rail' ? '/api/harvest?region=' + region : '/api/harvest';
         const source = await apiFetch<Farm>(path, { signal: scope.signal }, token);
         if (stopped || leaving.current) return;
         const land = new Farmland(source);

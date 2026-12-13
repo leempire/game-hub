@@ -38,7 +38,7 @@ function run(factories) {
     const leopard = game === 'leopard';
     const ocean = game === 'orca' || game === 'pod';
     const wild = ocean || leopard || game === 'wild' || eagle || otter;
-    const farm = game === 'harvest' || game === 'terrace';
+    const farm = game === 'harvest' || game === 'terrace' || game === 'rail';
     const Terrain = farm
       ? require('harvest/farm').Farmland
       : wild
@@ -173,6 +173,8 @@ function run(factories) {
           mills: 0,
           millAngle: world.places.map(() => 0),
           flow: state.flow,
+          train: state.train,
+          railTime: 19 + i * 0.05,
           mount: { distance: 11.6, lift: 1.55, shoulder: 0, anchor: 1.55, eyes: 2.45 },
         });
       }

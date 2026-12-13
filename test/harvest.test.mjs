@@ -518,3 +518,48 @@ test('共用磨坊，选择配方按个人修订提交，旧局不显示工坊',
   assert.equal(game.get().panel, null);
   game.dispose();
 });
+
+test('列车班次只提示一次，选择高价作物只改变标记，收入以服务端回执为准', () => {
+  const { game, sent, audio, v } = session();
+  const train = {
+    no: 0,
+    due: 500,
+    bins: [98, 0, 111, 43],
+    wanted: 0,
+    last: [],
+    trips: 0,
+    wagons: 0,
+    full: 0,
+    need: 98,
+    permanent: 0,
+    extra: 0,
+    until: 0,
+  };
+  game.sync(change(498, 0, { train }));
+  const next = {
+    ...train,
+    no: 1,
+    due: 1000,
+    last: [0, 2],
+    bins: [0, 0, 13, 43],
+    wanted: 1,
+    trips: 1,
+    wagons: 2,
+    permanent: 5,
+    extra: 33,
+    until: 880,
+  };
+  game.sync(change(500, 498, { train: next }));
+  game.sync(change(502, 500, { train: next }));
+  assert.equal(audio.filter((k) => k === 'whistle').length, 1);
+  assert.equal(game.get().match.train.extra, 33);
+  game.open('map');
+  const candidate = game.recommend(1);
+  assert.equal(v.data.fields[candidate].crop, 1);
+  assert.equal(game.get().panel, 'map');
+  assert.equal(sent.length, 0);
+  game.fieldFor(1);
+  assert.equal(game.get().mark, candidate);
+  assert.equal(game.get().match.stock, match.stock);
+  game.dispose();
+});

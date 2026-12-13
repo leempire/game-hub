@@ -85,9 +85,12 @@ FIELD_BOUNDS = [bounds(f) for f in FIELDS]
 
 
 class Prairie(Landscape):
-    def __init__(self, land, *, terrace=False):
-        if terrace:
-            from . import harvest_terrace as t
+    def __init__(self, land, *, terrace=False, rail=False):
+        if terrace or rail:
+            if rail:
+                from . import harvest_rail as t
+            else:
+                from . import harvest_terrace as t
 
             fields, crops, mills, barns, huts, size, areas = (
                 t.FIELDS,
@@ -113,10 +116,14 @@ class Prairie(Landscape):
         self.data.update(fields=fields, cell=CELL, size=size, crops=crops, barns=barns)
         if terrace:
             self.data.update(region=t.KEY, flow=t.FLOW)
+        if rail:
+            self.data.update(region=t.KEY, rail=t.TIMETABLE)
         rng = random.Random(0xCAFE)
         for _ in range(6200):
             x = round(rng.uniform(-285, 285), 1)
             z = round(rng.uniform(-285, 285), 1)
+            if rail and abs(z) < 9:
+                continue
             y = self.terrain(x, z)
             if y < 0.74 or near_crop(x, z, 4, areas) or abs(x) < 54 and 121 < z < 156:
                 continue

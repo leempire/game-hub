@@ -99,7 +99,32 @@ export type Kitchen = {
   helper: number;
   revision: number;
 };
+export type Freight = {
+  no: number;
+  due: number;
+  bins: number[];
+  wanted: number;
+  last: number[];
+  trips: number;
+  wagons: number;
+  full: number;
+  need: number;
+  permanent: number;
+  extra: number;
+  until: number;
+};
 export type Farm = Region & {
+  rail?: {
+    interval: number;
+    price: number[];
+    step: number;
+    cap: number;
+    express: number[];
+    premium: number;
+    seconds: number;
+    height: number;
+    piers: number[][];
+  };
   kitchen?: { recipes: Recipe[]; mastery: number[]; seconds: number };
   relics?: Salvage;
   region?: string;
@@ -169,6 +194,7 @@ export type Season = {
   relics?: Relics;
   region?: string;
   flow?: Flow;
+  train?: Freight;
   years?: Progress;
   deliveries?: number;
   mode: string;
@@ -195,9 +221,11 @@ export type Match = Season & {
 export type Position = { x: number; z: number; yaw: number; speed: number; meters: number };
 export type Truck = Position & { driver: Driver };
 export type FarmFrame = Frame & {
+  railTime?: number;
   millhouse?: Millhouse;
   relics?: Relics;
   flow?: Flow;
+  train?: Freight;
   trucks: Truck[];
   uid: number;
   mills: number;

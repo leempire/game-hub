@@ -581,12 +581,13 @@ async def _handle_start(code: str, user_id: int):
         return
     try:
         prepared = None
-        if (room["game"] == "harvest" and room.get("harvest_region") == "terrace"
+        if (room["game"] == "harvest" and room.get("harvest_region") in ("terrace","rail")
                 and room["status"] == "waiting" and room["host_id"] == user_id):
             from app.routers.rooms import room_update_required
             if any(room_update_required(room, sock.query_params.get("game_capability", ""))
                    for sock in _connections.get(code, {}).values()):
-                await _send_error(code, user_id, "有人还没有梯田地图，请更新客户端或选回风穗原野")
+                map_name = "赤岩高原" if room["harvest_region"] == "rail" else "梯田"
+                await _send_error(code, user_id, f"有人还没有{map_name}地图，请更新客户端或选回风穗原野")
                 return
         if (room["game"] == "spider" and room["status"] == "waiting"
                 and room["host_id"] == user_id

@@ -13,7 +13,7 @@ from app.security import get_current_user_id
 router = APIRouter(prefix="/api/harvest", tags=["harvest"])
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def payload(region="prairie"):
     return json.dumps(
         {**region_world(region).data, **harvest.catalog()}, separators=(",", ":"), ensure_ascii=False
@@ -21,5 +21,5 @@ def payload(region="prairie"):
 
 
 @router.get("")
-def load(_: int = Depends(get_current_user_id), region: Literal["prairie", "terrace"] = "prairie"):
+def load(_: int = Depends(get_current_user_id), region: Literal["prairie", "terrace", "rail"] = "prairie"):
     return Response(payload(region), media_type="application/json")

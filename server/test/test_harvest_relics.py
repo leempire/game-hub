@@ -11,7 +11,7 @@ def begin(region="prairie", seed=810):
     return g.create([dict(id=i + 1, nickname=str(i)) for i in range(2)], seed, region=region)
 
 
-@pytest.mark.parametrize("region", ["prairie", "terrace"])
+@pytest.mark.parametrize("region", ["prairie", "terrace", "rail"])
 def test_all_seeds_obtainable(region):
     world = region_world(region)
     chosen = set()

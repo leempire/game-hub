@@ -359,21 +359,30 @@ export function Controls(props: Layout) {
                 v.data.crops[current.crop].name +
                 ' ×' +
                 (state.match.yields?.[current.crop] ?? v.data.crops[current.crop].value)
-              : state.match.flow
-                ? '山间小路'
-                : '原野通道'}
+              : state.match.train
+                ? '赤岩高原'
+                : state.match.flow
+                  ? '山间小路'
+                  : '原野通道'}
           </Label>
           <Label small id="harvest-speed">
-            {state.match.flow && current?.zone != null && v.data.flow
-              ? v.data.flow.wheels[current.zone].name +
-                ' ' +
-                (state.match.flow.progress[current.zone] === state.match.flow.goal
-                  ? '已开闸'
-                  : state.match.flow.progress[current.zone] + '/' + state.match.flow.goal) +
+            {state.match.train
+              ? Math.ceil((state.match.train.due - state.match.frame) / v.rules.rate) +
+                's 发车 · ' +
+                v.data.crops[state.match.train.wanted].name +
                 ' · +' +
-                state.match.flow.bonus +
+                (state.match.train.permanent + state.match.train.extra) +
                 '%'
-              : speed + ' km/h　割幅 ' + me.width.toFixed(1) + ' m'}
+              : state.match.flow && current?.zone != null && v.data.flow
+                ? v.data.flow.wheels[current.zone].name +
+                  ' ' +
+                  (state.match.flow.progress[current.zone] === state.match.flow.goal
+                    ? '已开闸'
+                    : state.match.flow.progress[current.zone] + '/' + state.match.flow.goal) +
+                  ' · +' +
+                  state.match.flow.bonus +
+                  '%'
+                : speed + ' km/h　割幅 ' + me.width.toFixed(1) + ' m'}
           </Label>
         </View>
       )}
