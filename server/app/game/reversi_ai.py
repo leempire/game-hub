@@ -4,7 +4,6 @@ Interface: best_move(board, player) -> (x, y) | None
 Board: list[list[int]] (8×8), board[y][x], EMPTY=0 / BLACK=1 / WHITE=2.
 """
 
-import copy
 import random
 import time
 from app.game.ai_difficulty import normalize_difficulty
@@ -53,12 +52,6 @@ def _pos_score(board, player):
     return score
 
 
-def _mobility_score(board, player):
-    """Mobility advantage: my_moves − opp_moves."""
-    opp = opponent(player)
-    return len(get_legal_moves(board, player)) - len(get_legal_moves(board, opp))
-
-
 def _stone_score(board, player):
     """Stone count difference (important in endgame)."""
     stones = count_stones(board)
@@ -67,12 +60,11 @@ def _stone_score(board, player):
     return my_count - opp_count
 
 
-def _evaluate(board, player):
+def _evaluate(board, player, move_count):
     """Combined evaluation for *player*."""
     pos = _pos_score(board, player)
-    mob = _mobility_score(board, player) * 5
-    empty = sum(1 for y in range(len(board)) for x in range(len(board))
-                if board[y][x] == EMPTY)
+    mob = (move_count - len(get_legal_moves(board, opponent(player)))) * 5
+    empty = sum(row.count(EMPTY) for row in board)
     stn = _stone_score(board, player) * (2 if empty < 12 else 0)
     return pos + mob + stn
 
@@ -80,16 +72,18 @@ def _evaluate(board, player):
 # ── minimax (NegaMax) ─────────────────────────────────────────────
 
 def _minimax(board, player, depth, alpha, beta, deadline):
-    """NegaMax with alpha-beta. Score is from *player*'s perspective."""
+    """NegaMax from *player*'s perspective; depth counts actual placements."""
     if time.monotonic() > deadline:
         raise _Timeout
 
     moves = get_legal_moves(board, player)
     opp = opponent(player)
-    opp_moves = get_legal_moves(board, opp)
-
-    # terminal: neither player can move
-    if not moves and not opp_moves:
+    if not moves:
+        if get_legal_moves(board, opp):
+            # 轮空只交回行棋权，不占剩余空位，也不消耗搜索深度。
+            score, _ = _minimax(board, opp, depth, -beta, -alpha, deadline)
+            return -score, None
+        # 双方均无着法，按实际棋子数结算，棋盘可以尚未下满。
         diff = _stone_score(board, player)
         if diff > 0:
             return 10000 + diff, None
@@ -97,21 +91,15 @@ def _minimax(board, player, depth, alpha, beta, deadline):
             return -10000 + diff, None
         return 0, None
 
-    # leaf or time-based cutoff
     if depth == 0:
-        return _evaluate(board, player), None
-
-    # pass: current player has no moves
-    if not moves:
-        sc, _ = _minimax(board, opp, depth - 1, -beta, -alpha, deadline)
-        return -sc, None
+        return _evaluate(board, player, len(moves)), None
 
     # move ordering: corners first for better pruning
     moves.sort(key=lambda m: _weight(m[0], m[1], len(board)), reverse=True)
 
     best_score, best_move = -100001, None
     for mx, my in moves:
-        nb = copy.deepcopy(board)
+        nb = [row[:] for row in board]
         apply_move(nb, mx, my, player)
         sc, _ = _minimax(nb, opp, depth - 1, -beta, -alpha, deadline)
         sc = -sc
@@ -148,8 +136,7 @@ def best_move(board, player, difficulty="normal", rng=None):
     level = normalize_difficulty(difficulty)
     if level == "easy":
         return (rng or random).choice(moves)
-    empty = sum(1 for y in range(len(board)) for x in range(len(board))
-                if board[y][x] == EMPTY)
+    empty = sum(row.count(EMPTY) for row in board)
     # adaptive depth: deeper in endgame (fewer moves per position)
     if empty <= 10:
         max_depth = 8
@@ -162,7 +149,7 @@ def best_move(board, player, difficulty="normal", rng=None):
     if level == "hard":
         max_depth += 2
     result = moves[0]
-    for depth in range(1, max_depth + 1):
+    for depth in range(1, min(max_depth, empty) + 1):
         try:
             _, m = _minimax(board, player, depth,
                             -100001, 100001, deadline)

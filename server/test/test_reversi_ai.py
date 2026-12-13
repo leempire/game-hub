@@ -7,6 +7,8 @@ import os
 import random
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.game.reversi import (
@@ -14,7 +16,7 @@ from app.game.reversi import (
     is_valid_move, opponent,
     BOARD_SIZE, EMPTY, BLACK, WHITE,
 )
-from app.game.reversi_ai import best_move
+from app.game.reversi_ai import _minimax, best_move
 
 
 # ── corner taking ─────────────────────────────────────────────────
@@ -116,6 +118,24 @@ def test_single_legal_move():
         if len(moves2) == 1:
             move = best_move(board2, BLACK)
             assert move == moves2[0]
+
+
+@pytest.mark.parametrize(('rows', 'expected_move', 'margin'), [
+    (['011110', '222222', '222222', '211211', '211110', '111110'], (0, 0), 26),
+    (['01111110', '02221222', '12211212', '12122222', '11212212', '12221112', '22011112', '22222212'],
+     (2, 6), 10),
+    (['1111222220', '1111111221', '1212122221', '1121222221', '1112221211',
+      '2121212121', '2211111221', '2222212221', '2211022111', '0212221101'], (0, 9), 40),
+])
+def test_endgame_depth_counts_placements_across_forced_passes(rows, expected_move, margin):
+    # 三种尺寸各取一个合法残局。轮空不填格，四层搜索足够算完四个空位。
+    board = [list(map(int, row)) for row in rows]
+    before = [row[:] for row in board]
+    assert sum(row.count(EMPTY) for row in board) == 4
+    score, move = _minimax(board, BLACK, 4, -100001, 100001, float('inf'))
+    assert (score, move) == (10000 + margin, expected_move)
+    assert best_move(board, BLACK, difficulty='hard') == expected_move
+    assert board == before
 
 
 # ── move validity ─────────────────────────────────────────────────
