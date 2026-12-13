@@ -73,6 +73,45 @@ function mill(on: boolean) {
       for (const y of [7.008, 7.55]) m.box([0, y, 3.617], [1.455, 0.092, 0.108], wood, M.Timber);
     });
   m.rod([0, 10.92, 1.64], [0, 10.92, 4.44], 0.395, 0.34, iron, M.Alloy, 12);
+  // 外挑木架、滑轮和缝口麻袋，与风车共用网格和材质。
+  m.box([3.04, 8.45, 0], [0.23, 4.2, 0.23], wood, M.Timber);
+  m.box([3.79, 10.27, 0], [2.03, 0.23, 0.29], wood, M.Timber);
+  m.rod([3.05, 8.91, 0], [4.32, 10.23, 0], 0.11, 0.12, wood, M.Timber, 6);
+  m.rod([4.39, 10.12, -0.23], [4.39, 10.12, 0.23], 0.28, 0.28, iron, M.Alloy, 9);
+  m.bone = 2;
+  m.shape(
+    [
+      [0, 0.31, 0.35],
+      [0.13, 0.52, 0.49],
+      [0.62, 0.52, 0.48],
+      [1, 0.29, 0.35],
+      [1.1, 0.143, 0.154],
+      [1.23, 0.25, 0.189],
+    ],
+    (i, j) => tint(0xe6c791, 1 + (j % 2) * 0.049),
+    M.Canvas,
+    9,
+  );
+  m.shape(
+    [
+      [0.39, 0.54, 0.5],
+      [0.56, 0.54, 0.5],
+    ],
+    brick,
+    M.Canvas,
+    9,
+  );
+  m.shape(
+    [
+      [1.09, 0.191, 0.192],
+      [1.15, 0.192, 0.192],
+    ],
+    iron,
+    M.Matte,
+    8,
+  );
+  m.bone = 3;
+  m.rod([0, 0, 0], [0, -1, 0], 0.011, 0.011, wood, M.Matte, 4);
   m.bone = 1;
   for (let i = 0; i < 4; i++)
     m.at(
@@ -283,6 +322,12 @@ export function landscape(v: Farmland): LandscapeArt {
           const rig = skeleton();
           rig.bones.set(root);
           rig.put(1, root, [0, 10.92, 4.193], 0, 0, f.millAngle[i]);
+          const deadline = f.millhouse?.until[i] ?? 0;
+          const left = deadline - f.trip.tick;
+          const k = left / ((v.data.kitchen?.seconds ?? 1) * v.rules.rate);
+          const h = left > 0 ? 1.1 + 3.1 * (1 - Math.cos(Math.PI * 2 * k)) : 1.1;
+          rig.put(2, root, [4.39, h, 0], 0, 0, left > 0 ? Math.sin(f.clock * 2.7) * 0.06 : 0);
+          rig.put(3, root, [4.39, 10.12, 0], 0, 0, 0, Math.max(0.03, 9.01 - h));
           list.push({ x, y: y + 10, z, radius: 13, shape: towers[Number(i < f.mills)], pose: rig.bones });
         }
         for (const p of f.trucks) {

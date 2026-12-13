@@ -11,7 +11,7 @@ export type Sounds = {
   mix: (speed: number, gather: boolean, wind: boolean) => void;
 };
 const directions = ['a', 's', 'd', 'w', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
-const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', 'h', 't', ' ', 'escape', 'p', 'x']);
+const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', 'h', 'k', 't', ' ', 'escape', 'p', 'x']);
 const pitch = [-0.263, -0.94, -0.127];
 
 type Revenue = { at: number; stock: number };
@@ -208,6 +208,7 @@ export class Drive {
     this.me = me;
     if (
       op === 'modify' ||
+      op === 'cook' ||
       op === 'buy' ||
       op === 'research' ||
       op === 'assign' ||
@@ -223,6 +224,7 @@ export class Drive {
       this.audio.play('upgrade');
       this.hint(op === 'invest' ? '印记已生效' : op === 'seal' ? '丰收印 +1' : '导航仪已升级');
     }
+    if (op === 'cook') this.audio.play('upgrade');
     if (op === 'modify') {
       this.audio.play('upgrade');
       this.hint('风仪改造已生效', 2);
@@ -247,6 +249,25 @@ export class Drive {
       this.count++;
     }
     if (!initial && !reset) {
+      const k = me.kitchen,
+        book = this.v.data.kitchen;
+      if (k && book && prev.kitchen && k.until > prev.kitchen.until && k.active >= 0) {
+        this.audio.play('mill');
+        if (this.clock >= this.until)
+          this.hint(
+            book.recipes[k.active].name + '出炉 · ' + book.recipes[k.active].duration + ' 秒加成',
+            2.2,
+          );
+      } else if (
+        k &&
+        book &&
+        prev.kitchen &&
+        !k.revision &&
+        k.stock.some(Boolean) &&
+        !prev.kitchen.stock.some(Boolean)
+      ) {
+        this.hint('第一袋粉已磨好 · 到研究页选配方', 3.3);
+      }
       if (me.area > prev.area) {
         const plus = me.stock - prev.stock - (me.assisted - prev.assisted);
         this.gain = (this.clock < this.grainUntil - 0.42 ? this.gain : 0) + plus;
@@ -411,6 +432,7 @@ export class Drive {
     if (key === 'b') this.open('garage');
     if (key === 't' && this.match.order && this.v.data.research) this.open('lab');
     if (key === 'm') this.open('map');
+    if (key === 'k' && this.match.millhouse && this.v.data.kitchen) this.open('kitchen');
     if (key === 'h' && this.v.data.relics && this.match.relics) this.open('hunt');
     if (key === 'p' || key === 'escape') this.open('pause');
     if (key === ' ') this.wind();
@@ -476,7 +498,8 @@ export class Drive {
   open(panel: Exclude<Panel, null>) {
     if (this.match.finished || this.panel === panel) return;
     if ((panel === 'pause' || panel === 'exit') && this.me.pilot) this.command('brake');
-    if (panel === 'hunt' || panel === 'garage' || panel === 'lab' || panel === 'map') this.until = 0;
+    if (panel === 'kitchen' || panel === 'hunt' || panel === 'garage' || panel === 'lab' || panel === 'map')
+      this.until = 0;
     this.back = this.panel === 'pause' ? 'pause' : null;
     this.panel = panel;
     this.clear();
@@ -565,6 +588,34 @@ export class Drive {
   }
   home() {
     if (this.command('home')) this.resume();
+  }
+  cook(index: number) {
+    const k = this.me.kitchen;
+    if (!k || this.panel !== 'kitchen' || this.pending !== -1 || index === k.next) return;
+    if (this.command('cook', { index, revision: k.revision })) {
+      this.pending = this.v.data.upgrades.length + 24;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  fieldFor(crop: number) {
+    let best = -1,
+      cost = Infinity;
+    const me = this.me,
+      m = this.match,
+      v = this.v;
+    v.data.fields.forEach((f, i) => {
+      if (f.crop !== crop) return;
+      const score =
+        meters(v.center(i), me) +
+        220 * (1 - v.uncut(i, m.frame)) +
+        180 * m.players.filter((p) => p.id !== me.id && p.online && p.pilot?.field === i).length;
+      if (score < cost) {
+        cost = score;
+        best = i;
+      }
+    });
+    if (best >= 0) this.destination(best);
   }
   modify(i: number) {
     const level = this.me.mods?.[i];
@@ -704,6 +755,7 @@ export class Drive {
     return {
       trucks: Array.from(this.cars.values()),
       uid: this.uid,
+      millhouse: this.match.millhouse,
       mills: this.match.mills,
       millAngle: this.millAngle,
       flow: this.match.flow,

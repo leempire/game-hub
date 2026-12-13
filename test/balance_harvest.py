@@ -27,7 +27,16 @@ def plan(world, index):
 
 
 def simulate(
-    world, n, mode="standard", style="balanced", seed=123, navigation=None, legacy="mixed", job=-1, stars=0
+    world,
+    n,
+    mode="standard",
+    style="balanced",
+    seed=123,
+    navigation=None,
+    legacy="mixed",
+    job=-1,
+    stars=0,
+    kitchen=-1,
 ):
     players = [dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)]
     gs = g.create(
@@ -40,6 +49,9 @@ def simulate(
     if job >= 0:
         for uid in gs["players"]:
             g.assign(gs, uid, (uid - 1) % 4 if job == 4 else job, 0)
+    if kitchen >= 0:
+        for uid in gs["players"]:
+            g.cook(gs, uid, kitchen if kitchen < 4 else (uid - 1) % 4, 0)
     online = set(gs["players"])
     paths = {
         uid: [(p["x"], 40.0)] + plan(world, [0, 1, 5, 13, 4, 12][i]) + plan(world, [13, 11, 6, 8, 5, 9][i])
@@ -153,6 +165,9 @@ def simulate(
     assert gs["stock"] == sum(p["stock"] for p in gs["players"].values())
     return dict(
         players=n,
+        kitchen=kitchen,
+        bags=gs["millhouse"]["bags"],
+        made=[p["kitchen"]["made"] for p in gs["players"].values()],
         **(dict(gates=gates) if "flow" in gs else {}),
         job=job,
         stars=stars,
@@ -197,7 +212,24 @@ def main():
     parser.add_argument("--years", action="store_true", help="比较三年模式下的路线、人数与印记分配")
     parser.add_argument("--jobs", action="store_true", help="比较累计星级、作业岗位、混合车队和路线")
     parser.add_argument("--terrace", action="store_true", help="测试两地图、不同规模车队、开闸时机和完成时间")
+    parser.add_argument("--kitchen", action="store_true", help="比较各加工配方、队伍与作物路线")
     args = parser.parse_args()
+    if args.kitchen:
+        for name in ("prairie", "terrace"):
+            world = region_world(name)
+            for seed in args.seeds:
+                for n, move, mode in (
+                    (1, None, "standard"),
+                    (1, "order", "standard"),
+                    (2, "order", "years"),
+                    (4, "order", "standard"),
+                    (6, "order", "long"),
+                ):
+                    for pick in range(-1, 4 + (n > 1)):
+                        result = simulate(world, n, mode, seed=seed, navigation=move, kitchen=pick)
+                        assert result["finish"]
+                        print(json.dumps(dict(region=name, **result)), flush=True)
+        return
     if args.terrace:
         for name in ("prairie", "terrace"):
             world = region_world(name)

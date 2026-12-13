@@ -99,6 +99,12 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
             云溪梯田 · 水车 {m.flow.opened}/{m.flow.progress.length} · 收割 +{m.flow.bonus}%
           </Text>
         )}
+        {m.millhouse && (
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.textSecondary }}>
+            工坊磨粉 {m.millhouse.bags.reduce((a, b) => a + b, 0)} 袋 · 我制作了{' '}
+            {state.me.kitchen?.made.reduce((a, b) => a + b, 0) ?? 0} 批
+          </Text>
+        )}
         {m.relics && (
           <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.textSecondary }}>
             风仪零件 {m.relics.count}/{m.relics.pieces.length} · 全队收割 +{m.relics.bonus}%

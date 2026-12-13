@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { harvestColors as c } from '../theme';
-import { meters } from '../ridge/world';
 import { License } from './License';
 import { Years } from './Years';
 import { amount } from './farm';
@@ -29,20 +28,7 @@ export function Lab({ game, state, width, height }: Layout) {
   const level = tech[choice];
   const next = r.awards.find((n) => n > order.batch);
   function navigate() {
-    let best = -1,
-      cost = Infinity;
-    v.data.fields.forEach((f, i) => {
-      if (f.crop !== crop) return;
-      const score =
-        meters(v.center(i), me) +
-        220 * (1 - v.uncut(i, m.frame)) +
-        180 * m.players.filter((p) => p.id !== me.id && p.online && p.pilot?.field === i).length;
-      if (score < cost) {
-        cost = score;
-        best = i;
-      }
-    });
-    if (best >= 0) game.destination(best);
+    game.fieldFor(crop);
   }
   return (
     <>
