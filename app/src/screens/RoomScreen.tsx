@@ -1,3 +1,4 @@
+import { LogbookButton } from '../IslePackLogbook';
 import { StarfallLobby, teams } from '../StarfallLobby';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
@@ -419,6 +420,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
           <RoomSettingsRow items={settings} maxItems={room.game === 'abyss' || isUndercover ? 3 : undefined}
             onOpen={() => setSettingsOpen(true)} />
         )}
+        {isIslePack && isLobbyStatus && <LogbookButton />}
         {room.game === 'abyss' && (
           <TalentTreeRow
             token={token}

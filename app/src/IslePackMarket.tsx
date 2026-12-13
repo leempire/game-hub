@@ -67,6 +67,16 @@ function Information({ game: g, focus, blocked, buy, compact, guide }: Props) {
   const sell = focus?.from === 'team' && g.legal.find(m => m.op === 'sell' && m.source === focus.index);
   const members = g.team.filter(Boolean).length;
   const wait = g.ready[opposite(g.side)];
+  const id = subject(g, focus);
+  const first = g.market[0]?.key,
+    second = g.market[1]?.key;
+  const link = id
+    ? g.links?.find(l => l.keys.includes(id))
+    : ((!members && first && second
+        ? g.links?.find(l => l.keys.includes(first) && l.keys.includes(second))
+        : undefined) ?? g.links?.[0]);
+  const partner = link && id && link.keys.find(k => k !== id);
+  const duo = link?.keys.map(k => g.guide.pets[k].name).join(' + ');
   const coins =
     g.next_income == null
       ? '最后一轮，余钱不再保留。'
@@ -81,7 +91,7 @@ function Information({ game: g, focus, blocked, buy, compact, guide }: Props) {
   const body = ready
     ? '对方就绪前仍可撤回，双方锁定后自动交锋。'
     : !members
-      ? '先点集市里的伙伴，再点左侧空位招募。'
+      ? '点集市伙伴，再点队伍空位招募。'
       : members === 1 && g.number === 1
         ? '选伙伴继续招募，或点队员再点另一格换位。'
         : coins;
@@ -94,10 +104,26 @@ function Information({ game: g, focus, blocked, buy, compact, guide }: Props) {
         accessibilityRole="button"
         accessibilityHint="打开图鉴"
       >
-        <Text accessibilityLiveRegion="polite" style={[s.heading, compact && s.slimHeading]}>
-          {info?.title ?? title}
+        <Text
+          accessibilityLiveRegion="polite"
+          maxFontSizeMultiplier={1.12}
+          style={[s.heading, compact && s.slimHeading]}
+        >
+          {info?.title ?? ((!ready && g.notice) || title)}
         </Text>
-        <Text style={[s.body, compact && s.slimBody]}>{info?.body ?? body}</Text>
+        <Text maxFontSizeMultiplier={1.15} style={[s.body, compact && s.slimBody]}>
+          {info?.body ?? body}
+        </Text>
+        {!!link && !ready && focus?.from !== 'rival' && (
+          <Text
+            testID="isle-hint"
+            style={[s.link, compact && s.slimBody]}
+            maxFontSizeMultiplier={1.1}
+            numberOfLines={compact ? 1 : 2}
+          >
+            {partner ? '搭配 ' + g.guide.pets[partner].name : duo} · {link.name}
+          </Text>
+        )}
       </Pressable>
       {freeze && (
         <IsleButton
@@ -164,6 +190,13 @@ export default function Market(props: Props) {
           const name = trait?.name ?? snack?.name;
           const stats = trait?.levels[0];
           const match = g.legal.some(m => m.op === 'upgrade' && m.source === index);
+          const pair =
+            offer &&
+            g.links?.some(
+              link =>
+                link.keys.includes(offer.key) &&
+                g.team.some(unit => unit && unit.key !== offer.key && link.keys.includes(unit.key)),
+            );
           const description =
             trait && stats
               ? '攻击 ' + stats.attack + '，生命 ' + stats.health + '，' + stats.detail
@@ -201,9 +234,9 @@ export default function Market(props: Props) {
                       <Ionicons name="lock-closed" color={c.light} size={13} />
                     </View>
                   ) : (
-                    match && (
+                    (match || pair) && (
                       <View style={s.up}>
-                        <Ionicons name="arrow-up" color={c.light} size={14} />
+                        <Ionicons name={match ? 'arrow-up' : 'link'} color={c.light} size={14} />
                       </View>
                     )
                   )}
@@ -282,7 +315,7 @@ const s = StyleSheet.create({
   sold: { color: c.wood, fontWeight: '700', fontSize: 13 },
   pressed: { opacity: 0.7 },
   slimCard: { paddingVertical: 1, gap: 0 },
-  slimInfo: { minHeight: 50, marginTop: 3, paddingVertical: 2, paddingHorizontal: 5 },
+  slimInfo: { minHeight: 57, marginTop: 3, paddingVertical: 2, paddingHorizontal: 5 },
   slimHeading: { fontSize: 13, lineHeight: 17 },
   slimBody: { fontSize: 12, lineHeight: 16 },
   info: {
@@ -298,6 +331,7 @@ const s = StyleSheet.create({
     gap: 4,
     alignItems: 'center',
   },
+  link: { color: c.blue, fontSize: 12, fontWeight: '700', lineHeight: 18 },
   heading: { fontWeight: '900', fontSize: 14, lineHeight: 20, color: c.teal },
   body: { color: c.ink, fontSize: 13, lineHeight: 18 },
   small: { paddingHorizontal: 7 },

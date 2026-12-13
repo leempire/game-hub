@@ -1,8 +1,8 @@
 """浮岛兽团人机。只使用当前座位的公开视图，困难档可拿上轮公开阵型试排。"""
 
-from .isle_pack import equip
+from .isle_pack import preview
 from .isle_pack_battle import resolve
-from .isle_pack_catalog import PETS, CARRY_LIMIT, MAX_STAR, SIDES, stats
+from .isle_pack_catalog import PETS, CARRY_LIMIT, MAX_STAR, SIDES, SIZE, SUMMON_BY, stats
 
 
 def _from_view(p):
@@ -14,60 +14,62 @@ def _from_view(p):
     return pet
 
 
-def _score(team, lane, flag):
-    value = 0
-    for i, p in enumerate(team):
-        if not p:
-            continue
-        info = PETS[p["key"]]
-        attack, health = stats(p)
-        partner = team[i ^ 1]
-        value += 5 + attack + health + 1.3*p["stars"] + (3 if p["charm"] else 0)
-        if info["role"] == "先锋" and i % 2 == 0:
-            value += 1.3
-        if info["role"] == "后援" and i % 2:
-            value += 1.5
-        if i // 2 == lane:
-            value += 1 if flag == "sun" else 1.6 if flag == "cloud" else 2 if not i % 2 else .2
-        if p["key"] in ("fox", "finch", "otter", "hare", "owl", "lion"):
-            if not partner:
-                value -= 2
-            else:
-                if p["key"] in ("hare", "owl") and i % 2:
-                    value += min(2, stats(partner)[1]*.23)
-                if p["key"] in ("fox", "otter") and partner["key"] in ("ram", "turtle", "leopard"):
-                    value += 2
-        if p["key"] == "leopard":
-            value += min(3, health*.42) + (.4 if p["charm"] == "seed" else 0)
-        if p["key"] == "raccoon" and i % 2 == 0:
-            value += 1.8
-        if p["key"] == "finch" and partner:
-            value += 1.5
-        if p["key"] in ("kirin", "bear") and any(team[k] for k in range(4) if k//2 != i//2):
-            value += 2
-        if p["key"] == "moth" and len({q["key"] for q in team if q}) == 4:
-            value += 3
-        if p["key"] == "ray":
-            value += sum(1.5 for q in team if q and (
-                q["charm"] == "shell" or q["key"] in ("otter", "turtle")))
+def _score(team, anchor, flag):
+    """按实际出战顺序估算。后援要有保护对象，连携要能按顺序触发。"""
+    value = 0.0
+    units = [p for p in team if p]
+    keys = [p["key"] for p in units]
+    marked = team[anchor] or next(iter(units), None)
+    for i, p in enumerate(units):
+        key, role = p["key"], PETS[p["key"]]["role"]
+        atk, hp = stats(p)
+        before = keys[i-1] if i else None
+        value += 4 + atk + hp + 1.5*p["stars"] + (3 if p["charm"] else 0)
+        if p is marked:
+            value += (2 if flag == "sun" else 3) - i*.24
+            if key in ("ram", "leopard", "lion"):
+                value += .7
+        if role in ("先锋", "召唤"):
+            value += 1.4 - i*.48
+        if role == "后援":
+            value += min(1.5, i*.65)
+        if key in ("fox", "otter", "hare", "owl"):
+            if before is None:
+                value -= 2.5
+            elif before in ("ram", "leopard", "turtle", "lion"):
+                value += 2
+            elif key in ("owl", "hare"):
+                value += min(2, stats(units[i-1])[1]*.21)
+        if key == "leopard":
+            value += min(3, hp*.38) + (.5 if p["charm"] == "seed" else 0)
+        if key in ("pup", "penguin", "deer"):
+            value += sum(2.2 for k in keys[:i] if k in SUMMON_BY)
+        if key == "chameleon" and before in ("ferret", "whale", "finch", *SUMMON_BY):
+            value += 2.4
+        if key in ("raccoon", "ferret", "bat", "octopus"):
+            value += 1.6
+        if key == "finch" and i+1 < len(units):
+            value += 1.6
+        if key == "kirin":
+            value += min(3, i)*1.1
+        if key == "moth" and len(set(keys)) == SIZE:
+            value += 4.5
+        if key == "heron" and "hare" in keys:
+            value += 1.7
+        if key in ("ray", "crab"):
+            value += min(3, sum(1.5 for u in units if u["charm"] == "shell"
+                                or u["key"] in ("otter", "turtle", "deer")))
     return value
 
 
-def _project(team, move, market):
-    team = [p.copy() if p else None for p in team]
-    i, j = move["source"], move["target"]
-    equip(team, j, move["op"], market[i]["key"])
-    return team
-
-
-def _prediction(v, team, lane):
-    """打过才看阵容。对手新一轮的任何私有数据都不在视图里。"""
+def _prediction(v, team, anchor):
+    """只与上一轮已公开阵容试排。旧双路报告留给历史回放。"""
     report = v.get("last")
-    if not report:
+    if not report or "anchors" not in report:
         return 0
     other = 1-SIDES.index(v["side"])
-    foe = [_from_view(p) for p in report["lineup"][4*other:4*other+4]]
-    trial = resolve([team, foe], v["flag"], [lane, report["lanes"][other]], v["number"], recording=False)
+    foe = [_from_view(p) for p in report["lineup"][SIZE*other:SIZE*(other+1)]]
+    trial = resolve([team, foe], v["flag"], [anchor, report["anchors"][other]], v["number"], recording=False)
     lead = trial["remaining"][0] - trial["remaining"][1]
     return {"black": 4, "white": -4, "draw": 0}[trial["winner"]] + lead
 
@@ -86,23 +88,23 @@ def choose(v, difficulty, rng):
         return by_op.get("ready") or by_op["roll"]
 
     hard = difficulty == "hard"
-    lane = v["lane"]
+    anchor = v["anchor"]
     team = [_from_view(p) for p in v["team"]]
     market = v["market"]
-    base = _score(team, lane, v["flag"])
+    base = _score(team, anchor, v["flag"])
 
-    def assess(after, flag_lane):
-        return _score(after, flag_lane, v["flag"]) + (_prediction(v, after, flag_lane) if hard else 0)
+    def assess(after, position):
+        return _score(after, position, v["flag"]) + (_prediction(v, after, position) if hard else 0)
 
     buys.extend(m for m in moves if m["op"] == "replace")
     if buys:
         offers = []
         for m in buys:
-            after = _project(team, m, market)
-            improvement = _score(after, lane, v["flag"]) - base
+            after = preview(team, v["uses"], m, market)
+            improvement = _score(after, anchor, v["flag"]) - base
             if improvement <= (1.8 if m["op"] == "replace" else .01):
                 continue
-            value = assess(after, lane)
+            value = assess(after, anchor)
             if hard and m["op"] == "upgrade":
                 value += 2
             offers.append((value+rng.random()*(.1 if hard else 2), m))
@@ -119,13 +121,16 @@ def choose(v, difficulty, rng):
                     return move
 
     # 分数须严格提升，避免互换或切换旗帜时来回循环。
-    best, best_value = by_op["ready"], assess(team, lane)
+    best, best_value = by_op["ready"], assess(team, anchor)
     for move in moves:
         if move["op"] == "swap":
             a, b = move["source"], move["target"]
+            if a > b and team[b]:
+                continue
             after = list(team)
             after[a], after[b] = after[b], after[a]
-            score = assess(after, lane)
+            pos = anchor if after[anchor] else next(i for i, p in enumerate(after) if p)
+            score = assess(after, pos)
         elif move["op"] == "flag":
             score = assess(team, move["target"])
         else:

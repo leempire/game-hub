@@ -8,7 +8,8 @@ import {
   position,
   promptFor,
   resultName,
-  rowSlots,
+  queue,
+  normalizeReport,
   stepTime,
   targets,
 } from '../app/src/islePack.ts';
@@ -67,7 +68,7 @@ test('replacement, selling, merging and changing gear visibly state what is lost
     guide: { pets: { hare: { name: '芽兔' } }, supplies: { seed: { name: '新芽' }, shell: { name: '珍珠扣' } } },
   };
   const act = (op, source = 0) => promptFor(g, { op, source, target: 1 });
-  assert.match(act('replace'), /一星芽兔.*上路后援.*舟龟.*1 金币.*保留/);
+  assert.match(act('replace'), /一星芽兔.*第 2 位.*舟龟.*1 金币.*保留/);
   assert.match(act('sell'), /舟龟.*2 金币.*失去/);
   assert.match(act('merge'), /合并.*星数.*点心/);
   assert.match(act('wear', 1), /珍珠扣.*失去.*新芽/);
@@ -75,11 +76,13 @@ test('replacement, selling, merging and changing gear visibly state what is lost
   assert.equal(act('upgrade'), '');
 });
 
-test('cross-lane clashes move only the two leads and preserve the viewer perspective', () => {
-  assert.deepEqual(rowSlots('black', 0), [1, 0, 4, 5]);
-  assert.deepEqual(rowSlots('white', 0), [5, 4, 0, 1]);
-  assert.deepEqual(rowSlots('white', 1), [7, 6, 2, 3]);
-  assert.deepEqual([0, 1, 2, 3].map(position), ['上路先锋', '上路后援', '下路先锋', '下路后援']);
+test('one queue per player advances after a knockout and retains the impact frame', () => {
+  const last = {state:Array.from({length:10},()=>[4,3,0])};
+  const now = {state:[[3,0,0],null,[2,4,1],null,[4,1,0],[3,0,0],[1,1,0,'ember'],null,null,[2,4,3]]};
+  assert.deepEqual(queue('black',now),[2,4]);
+  assert.deepEqual(queue('white',now),[6,9]);
+  assert.deepEqual(queue('white',{...now,kind:'clash'},last),[5,6,9]);
+  assert.deepEqual([0,1,2,3,4].map(position), ['第 1 位','第 2 位','第 3 位','第 4 位','第 5 位']);
   const step = { kind: 'clash', sources: [0, 0, 1, 6, 7], targets: [6, 7, 0] };
   assert.equal(opponentSlot(step, 0), 6);
   assert.equal(opponentSlot(step, 6), 0);
@@ -90,12 +93,26 @@ test('cross-lane clashes move only the two leads and preserve the viewer perspec
   assert.equal(resultName('black', 'white'), '失利');
 });
 
-test('the two portrait sheets, supplies and scenes ship alongside seven distinct audio cues', () => {
+test('old battle history retains its eight fighters and moves every seat index exactly once', () => {
+  const row=[1,2,3,4,5,6,7,8];
+  const old={lineup:row,damage:row,steps:[{sources:[0,3,6],targets:[2,4,7],state:row}]};
+  const report=normalizeReport(old);
+  assert.equal(report.legacy,true);
+  assert.deepEqual(report.lineup,[1,2,3,4,null,5,6,7,8,null]);
+  assert.deepEqual(report.steps[0].state,report.lineup);
+  assert.deepEqual(report.damage,[1,2,3,4,0,5,6,7,8,0]);
+  assert.deepEqual(report.steps[0].sources,[0,3,7]);
+  assert.deepEqual(report.steps[0].targets,[2,5,8]);
+  assert.equal(normalizeReport(report),report);
+  assert.equal(old.lineup.length,8);
+});
+
+test('the four portrait sheets, supplies and scenes ship alongside seven distinct audio cues', () => {
   const folder = new URL('../app/assets/isle_pack/', import.meta.url);
   const files = readdirSync(folder);
   const images = files.filter(name => name.endsWith('.webp'));
   const sounds = files.filter(name => name.endsWith('.wav'));
-  assert.equal(images.length, 6);
+  assert.equal(images.length, 8);
   assert.equal(sounds.length, 7);
   const sources = ['IslePackArt.tsx', 'islePackAudio.ts']
     .map(name => readFileSync(new URL('../app/src/' + name, import.meta.url), 'utf8'))

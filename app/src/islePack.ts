@@ -11,11 +11,14 @@ export type Trait = {
   role: string;
   unlock: number;
   ability: string;
+  links: { other: string; name: string; detail: string }[];
   levels: (Stats & { detail: string })[];
 };
 export type Supply = { name: string; kind: string; detail: string };
 export type Guide = {
   pets: Record<string, Trait>;
+  summons: Record<string, { name: string; detail: string }>;
+  size: number;
   supplies: Record<string, Supply>;
   flags: Record<string, { name: string; detail: string }>;
   carry: number;
@@ -29,16 +32,53 @@ export type Action =
   | { op: 'flag'; target: number }
   | { op: 'upgrade' | 'recruit' | 'feed' | 'wear' | 'swap' | 'merge' | 'replace'; source: number; target: number };
 export type Focus = { from: 'market' | 'team' | 'rival'; index: number };
-export type Frame = [attack: number, health: number, shield: number];
+export type Frame = [attack: number, health: number, shield: number, spirit?: string];
 export type Step = {
-  kind: 'start' | 'flag' | 'buff' | 'clash' | 'heal' | 'out' | 'spark';
+  kind: 'start' | 'flag' | 'buff' | 'clash' | 'heal' | 'out' | 'spark' | 'summon';
+  beat: number;
+  chain: number[];
   text: string;
   sources: number[];
   targets: number[];
   state: (Frame | null)[];
 };
 export type Recap = { number: number; flag: string; flag_name: string; winner: Outcome; remaining: number[] };
-export type Report = Recap & { lanes: number[]; lineup: (Pet | null)[]; damage: number[]; steps: Step[] };
+export type Feats = { summons: number; heals: number; chain: number; breaks: number };
+export type Badge = { title: string; theme: string };
+export type Link = { keys: string[]; name: string; detail: string; ready: boolean };
+export type Earned = { xp: number; level: number; upgraded: boolean; new: string[]; unlocked: string[] };
+export type Report = Recap & {
+  anchors: number[];
+  lineup: (Pet | null)[];
+  damage: number[];
+  steps: Step[];
+  legacy?: boolean;
+  summons?: Record<string, string>;
+  feats?: Feats[];
+};
+export const size = 5;
+
+/** v1.44 历史战报保持原伤害、顺序及位置，给每一边末尾各补一格。 */
+export function normalizeReport(report: Report): Report {
+  if (report.lineup?.length !== 8) return report;
+  const pad = <T>(side: T[], blank: T) => [...side.slice(0, 4), blank, ...side.slice(4), blank];
+  const slot = (n: number) => (n < 4 ? n : n + 1);
+  return {
+    ...report,
+    legacy: true,
+    anchors: [-1, -1],
+    lineup: pad(report.lineup, null),
+    damage: pad(report.damage, 0),
+    steps: report.steps.map(step => ({
+      ...step,
+      state: pad(step.state, null),
+      sources: step.sources.map(slot),
+      targets: step.targets.map(slot),
+      beat: 0,
+      chain: [0, 0],
+    })),
+  };
+}
 export type PackSnapshot = {
   game: 'isle_pack';
   winner: Outcome | null;
@@ -54,8 +94,12 @@ export type PackView = PackSnapshot & {
   number: number;
   revision: number;
   flag: string;
-  lane: number;
-  first_lane: number;
+  anchor: number;
+  notice: string;
+  links: Link[];
+  badges: Partial<Sides<Badge | null>>;
+  earned?: Earned;
+  uses: Record<string, number>;
   next_income: number | null;
   members: Sides<number>;
   ready: Sides<boolean>;
@@ -75,7 +119,11 @@ export function nextView(current: PackView | null, patch: Update, sync: boolean)
   const guide = patch.guide ?? old?.guide;
   if (!guide) return current;
   // 对方先就绪时，本人的 revision 不递增，仍需接收 ready。小消息沿用上一战。
-  return { ...patch, guide, last: patch.last === undefined ? (old?.last ?? null) : patch.last };
+  return {
+    ...patch,
+    guide,
+    last: patch.last === undefined ? (old?.last ?? null) : patch.last ? normalizeReport(patch.last) : null,
+  };
 }
 
 export function newBattle(old: PackView | null, view: PackView) {
@@ -83,10 +131,8 @@ export function newBattle(old: PackView | null, view: PackView) {
   return old?.match_id !== view.match_id || old.last?.number !== view.last.number;
 }
 export const opposite = (side: Side): Side => (side === 'black' ? 'white' : 'black');
-export const offset = (side: Side) => (side === 'black' ? 0 : 4);
-export const laneLabel = (index: number) => (index === 0 ? '上路' : '下路');
-export const roleLabel = (slot: number) => (slot % 2 ? '后援' : '先锋');
-export const position = (slot: number) => laneLabel(Math.floor(slot / 2)) + roleLabel(slot);
+export const offset = (side: Side) => (side === 'black' ? 0 : size);
+export const position = (slot: number) => '第 ' + (slot + 1) + ' 位';
 export const resultName = (winner: Outcome, side: Side) =>
   winner === 'draw' ? '平局' : side === winner ? '胜利' : '失利';
 
@@ -142,7 +188,7 @@ export const opLabel: Record<Action['op'], string> = {
   roll: '刷新',
   ready: '确认出战',
   cancel: '撤回',
-  flag: '换路',
+  flag: '授旗',
   freeze: '锁货',
   sell: '送别',
   recruit: '招募',
@@ -154,18 +200,19 @@ export const opLabel: Record<Action['op'], string> = {
   replace: '换将',
 };
 
-/** 队员在同一屏幕上始终朝向对方。排序只影响显示，槽号仍取服务端数组下标。 */
-export function rowSlots(side: Side, lane: number) {
-  const left = offset(side) + lane * 2,
-    right = offset(opposite(side)) + lane * 2;
-  return [left + 1, left, right, right + 1];
+/** 回放动态换位，死亡交锋最后一帧仍显示倒下的伙伴。 */
+export function queue(side: Side, step: Step, previous?: Step) {
+  const start = offset(side);
+  return Array.from({ length: size }, (_, i) => start + i).filter(
+    i => step.state[i]?.[1] || (step.state[i] && ['clash', 'spark'].includes(step.kind) && previous?.state[i]?.[1]),
+  );
 }
 
 /** 交锋事件可能同时含援击和溅射，只有两名主攻者前移。 */
 export function opponentSlot(step: Step, slot: number) {
   if (step.kind !== 'clash') return undefined;
-  const a = step.sources.find(s => s < 4),
-    b = step.sources.find(s => s >= 4);
+  const a = step.sources.find(s => s < size),
+    b = step.sources.find(s => s >= size);
   return slot === a ? b : slot === b ? a : undefined;
 }
 

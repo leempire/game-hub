@@ -18,7 +18,7 @@ const aliases: Record<Key, readonly [string, ...string[]]> = {
   reversi: ['fan zhuan qi', '黑白棋', '翻棋', 'heibaiqi', 'hbq', 'othello'],
   connect4: ['zhong li si zi qi', '四子棋', '四连棋', '四子连珠', '四连珠', '四连', '重力棋', 'szq', 'connectfour'],
   isle_pack: [
-    'fu dao shou tuan', '自走棋', '宠物自走棋', '动物自走棋', '萌宠', '兽团', '浮岛', '自动战斗',
+    'fu dao shou tuan', '自走棋', '宠物自走棋', '动物自走棋', '萌宠', '兽团', '浮岛', '自动战斗', '五宠', '连携', '召唤', 'combo',
     '宠物', '动物', '养成', '排阵', '阵容', 'auto battler', 'auto chess', 'zizouqi', 'zzq',
   ],
   color_duel: [

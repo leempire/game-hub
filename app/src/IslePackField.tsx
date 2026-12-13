@@ -2,19 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { isleColors as c } from './theme';
-import { Island, Mist, Sprite, Stars, StatStrip } from './IslePackArt';
-import {
-  laneLabel,
-  offset,
-  opLabel,
-  opposite,
-  opponentSlot,
-  position,
-  roleLabel,
-  rowSlots,
-  targets,
-} from './islePack';
-import type { Focus, Frame, PackView, Pet, Report, Side, Sides, Step } from './islePack';
+import { Island, badgeTone, Sprite, Stars, StatStrip } from './IslePackArt';
+import { offset, opLabel, opposite, opponentSlot, position, queue, size, targets } from './islePack';
+import type { Badge, Focus, Frame, PackView, Report, Side, Sides, Step } from './islePack';
 
 export function Score({
   side,
@@ -24,6 +14,7 @@ export function Score({
   subtitle,
   status,
   tight,
+  badges,
 }: {
   side: Side;
   names: Sides<string>;
@@ -32,11 +23,19 @@ export function Score({
   subtitle: string;
   status: Sides<string>;
   tight: boolean;
+  badges?: Partial<Sides<Badge | null>>;
 }) {
   function banner(team: Side) {
     const mine = side === team;
+    const badge = badges?.[team];
     return (
-      <View style={[s.team, { backgroundColor: mine ? c.navy : c.berry }, !mine && s.flip]}>
+      <View
+        style={[
+          s.team,
+          { backgroundColor: mine ? c.navy : c.berry, borderColor: badgeTone(badge?.theme) },
+          !mine && s.flip,
+        ]}
+      >
         <View style={s.name}>
           <Text numberOfLines={1} maxFontSizeMultiplier={1.25} style={[s.captain, !mine && s.right]}>
             {names[team]}
@@ -44,9 +43,15 @@ export function Score({
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.2}
-            style={[s.status, { color: mine ? c.mint : c.cream }, !mine && s.right]}
+            style={[
+              s.status,
+              { color: mine ? c.mint : c.cream },
+              tight && !!badge && s.compactStatus,
+              !mine && s.right,
+            ]}
           >
             {status[team]}
+            {badge ? (tight ? '·' : ' · ') + badge.title : ''}
           </Text>
         </View>
         <Text style={[s.score, { fontSize: tight ? 18 : 23 }]}>{scores[team]}</Text>
@@ -69,195 +74,121 @@ export function Score({
   );
 }
 
-type Ground = {
-  width: number;
-  height: number;
-  flag: string;
-  historicFlag?: string;
-  lanes: (number | null)[];
-  first?: number;
-};
-function grid(w: number, h: number) {
-  const gap = w < 370 ? 42 : 52;
-  const half = (w - gap) / 2,
-    row = h / 2;
-  const slot = half / 2;
-  const size = Math.floor(Math.min(148, row * 0.71, slot * 0.98));
-  return { gap, half, row, slot, size };
-}
-
-function Landscape({ width, height, lanes, flag, historicFlag, first }: Ground) {
-  const { gap, half, row } = grid(width, height);
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {[0, 1].map(lane => (
-        <View key={lane} style={[s.lane, { height: row }]}>
-          <View style={{ width: half }}>
-            <Island flagged={lanes[0] === lane} />
-          </View>
-          <View style={[s.middle, { width: gap }]}>
-            {lanes.includes(lane) && (
-              <View style={s.flags}>
-                {lanes.map((on, i) => (
-                  <View key={i} style={s.flag}>
-                    {on === lane && (
-                      <Sprite id={i === 1 && historicFlag ? historicFlag : flag} size={gap / 2} flip={!!i} />
-                    )}
-                  </View>
-                ))}
-              </View>
-            )}
-            <Text
-              maxFontSizeMultiplier={1.15}
-              style={[s.label, (lanes[0] === lane || (!historicFlag && lanes[1] === lane)) && s.on]}
-            >
-              {laneLabel(lane)}
-            </Text>
-            {first === lane && (
-              <Text maxFontSizeMultiplier={1.15} style={s.lead}>
-                先战
-              </Text>
-            )}
-          </View>
-          <View style={{ width: half }}>
-            <Island flagged={lanes[1] === lane} fog={lanes[1] === null} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function Portrait({ pet, size, flip, frame }: { pet: Pet; size: number; flip?: boolean; frame?: Frame }) {
-  const shield = frame?.[2] ?? 0;
-  return (
-    <View pointerEvents="none" style={s.portrait}>
-      <Sprite id={pet.key} size={size} flip={flip} />
-      <View style={s.stars}>
-        <Stars count={pet.stars} />
-      </View>
-      <View style={s.reading}>
-        <StatStrip small={size < 78} attack={frame?.[0] ?? pet.attack} health={frame?.[1] ?? pet.health} />
-      </View>
-      {pet.charm && (
-        <View style={s.charm}>
-          <Sprite id={pet.charm} size={size < 77 ? 17 : 23} />
-        </View>
-      )}
-      {shield > 0 && (
-        <View style={s.shield}>
-          <Ionicons name="shield" size={11} color={c.light} />
-          <Text style={s.shieldText}>{shield}</Text>
-        </View>
-      )}
-    </View>
-  );
-}
-
 type DraftProps = {
+  game: PackView;
   width: number;
   height: number;
-  game: PackView;
   focus: Focus | null;
-  tap: (slot: number, rival: boolean) => void;
+  tap: (index: number, rival: boolean) => void;
+  rival: boolean;
+  toggle: () => void;
 };
 
-export function DraftField({ game, width, height, focus, tap }: DraftProps) {
-  const { half, row, slot, size, gap } = grid(width, height);
-  const rival = offset(opposite(game.side));
-  const before = game.last;
-  const historic = before?.lanes[rival / 4] ?? null;
-  function square(index: number, peer: boolean) {
-    const unit = peer ? before?.lineup[rival + index] : game.team[index];
-    const selected = focus?.from === (peer ? 'rival' : 'team') && focus.index === index;
-    const moves = peer ? [] : targets(game.legal, focus, index);
-    const action = moves.find(m => m.op === 'merge') ?? moves[0];
-    const hint =
-      action && (action.op === 'replace' ? '换将 ' + game.team[index]?.replace_cost : opLabel[action.op]);
-    const role = roleLabel(index);
-    const stats = unit
-      ? unit.name + '，' + unit.stars + ' 星，攻击 ' + unit.attack + '，生命 ' + unit.health
-      : '空位';
-    return (
-      <Pressable
-        key={index}
-        accessibilityRole="button"
-        aria-pressed={selected}
-        accessibilityState={{ selected, disabled: !!(peer && !unit) }}
-        testID={(peer ? 'isle-rival-' : 'isle-slot-') + index}
-        onPress={() => tap(index, peer)}
-        disabled={peer && !unit}
-        accessibilityLabel={
-          (peer ? '对手上轮' : '我方') + position(index) + '，' + stats + (hint ? '，' + hint : '')
-        }
-        style={({ pressed }) => [s.square, { width: slot, height: row }, pressed && s.pressed]}
-      >
-        {(selected || action) && (
-          <View
-            style={[
-              s.ring,
-              row > 120 && s.largeRing,
-              selected ? s.chosen : action?.op === 'replace' ? s.caution : s.valid,
-            ]}
-          />
-        )}
-        {unit ? (
-          <Portrait pet={unit} size={size} flip={peer} />
-        ) : (
-          <View style={s.vacant}>
-            <View style={[s.cross, action && s.ready]}>
-              <Ionicons
-                name={peer ? 'remove' : 'add'}
-                size={size < 60 ? 17 : 22}
-                color={action ? c.light : c.teal}
-              />
-            </View>
-            <Text
-              maxFontSizeMultiplier={1.18}
-              style={[s.role, !!hint && { backgroundColor: c.teal, color: c.light }]}
-            >
-              {role}
-            </Text>
-          </View>
-        )}
-        {!!hint && (unit || row > 103) && (
-          <Text
-            style={[s.target, row > 120 && { top: '8%' }, action.op === 'replace' && s.replace]}
-            maxFontSizeMultiplier={1.2}
-          >
-            {hint}
-          </Text>
-        )}
-      </Pressable>
-    );
-  }
+export function DraftField({ game: g, width, height, focus, tap, rival, toggle }: DraftProps) {
+  const other = opposite(g.side);
+  const start = offset(other);
+  const cells = rival && g.last ? g.last.lineup.slice(start, start + size) : g.team;
+  const spot = rival && g.last ? g.last.anchors[start / size] : g.anchor;
+  const flag = rival && g.last ? g.last.flag : g.flag;
+  const cell = (width - 12) / size;
+  const art = Math.floor(Math.min(cell - 3, height - 119, 128));
+  const enabled = !rival && !!focus && focus.from !== 'rival';
   return (
     <View testID="isle-field" style={{ width, height }}>
-      <Landscape
-        width={width}
-        height={height}
-        flag={game.flag}
-        historicFlag={before?.flag}
-        lanes={[game.lane, historic]}
-        first={game.first_lane}
-      />
-      {[0, 1].map(lane => (
-        <View key={lane} style={[s.lane, { height: row }]}>
-          {square(lane * 2 + 1, false)}
-          {square(lane * 2, false)}
-          <View style={{ width: gap }} />
-          {before ? (
-            <>
-              {square(lane * 2, true)}
-              {square(lane * 2 + 1, true)}
-            </>
-          ) : (
-            <View style={[s.cover, { width: half }]}>
-              <Mist size={Math.min(row * 0.77, half * 0.66)} />
-            </View>
-          )}
+      <View style={s.lineHead}>
+        <View style={s.lineCaption}>
+          <Ionicons name="arrow-forward" size={16} color={c.goldLight} />
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={s.lineTitle}>
+            {rival ? '对方上轮' : '我的队伍'} · 从左到右
+          </Text>
         </View>
-      ))}
+        {g.last && (
+          <Pressable onPress={toggle} testID="isle-rival" accessibilityRole="button" style={s.viewOther}>
+            <Ionicons name={rival ? 'return-down-back' : 'eye-outline'} size={17} color={c.navy} />
+            <Text style={s.otherText}>{rival ? '返回我方' : '看对手'}</Text>
+          </Pressable>
+        )}
+      </View>
+      <View style={s.line} testID="isle-line">
+        {cells.map((unit, index) => {
+          const selected = focus?.from === (rival ? 'rival' : 'team') && focus.index === index;
+          const options = enabled ? targets(g.legal, focus, index) : [];
+          const action = options.find(m => m.op === 'merge') ?? options[0];
+          const label = action ? opLabel[action.op] : '';
+          const held = index === spot && !!unit;
+          const detail = unit
+            ? unit.name + ' ' + unit.stars + ' 星，攻击 ' + unit.attack + '，生命 ' + unit.health
+            : '空位';
+          return (
+            <Pressable
+              key={index}
+              testID={(rival ? 'isle-rival-' : 'isle-slot-') + index}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              accessibilityLabel={
+                position(index) + '，' + detail + (held ? '，持旗' : '') + (label ? '，' + label : '')
+              }
+              onPress={() => tap(index, rival)}
+              disabled={rival && !unit}
+              style={({ pressed }) => [
+                s.home,
+                { width: cell },
+                selected && s.selected,
+                !!action && s.target,
+                pressed && s.pressed,
+              ]}
+            >
+              <View style={s.numberBar}>
+                {label ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[s.targetText, action.op === 'replace' && { backgroundColor: c.wood }]}
+                  >
+                    {label}
+                  </Text>
+                ) : (
+                  <Text style={[s.slot, held && s.held]}>{index + 1}</Text>
+                )}
+                {held && <Sprite id={flag} size={22} />}
+              </View>
+              <View style={[s.habitat, { height: art + 14, width: cell - 1 }]}>
+                <Island flagged={held} fog={!unit} />
+                {unit ? (
+                  <>
+                    <Sprite id={unit.key} size={art} flip={rival} />
+                    <View style={s.stars}>
+                      <Stars count={unit.stars} />
+                    </View>
+                    {unit.charm && (
+                      <View style={s.charm}>
+                        <Sprite id={unit.charm} size={18} />
+                      </View>
+                    )}
+                  </>
+                ) : (
+                  <View style={[s.empty, action && s.good]}>
+                    <Ionicons name="add" color={action ? c.light : c.blue} size={22} />
+                  </View>
+                )}
+              </View>
+              <View style={s.labelBlock}>
+                {unit ? (
+                  <>
+                    <StatStrip attack={unit.attack} health={unit.health} small={cell < 85} />
+                    <Text style={s.petName} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                      {unit.name}
+                    </Text>
+                  </>
+                ) : (
+                  <Text numberOfLines={1} style={s.emptyText}>
+                    {index === 0 ? '队首' : index === size - 1 ? '队尾' : '空位'}
+                  </Text>
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -273,7 +204,7 @@ type DuelProps = {
 };
 
 function change(from?: Frame | null, now?: Frame | null) {
-  if (!from || !now) return '';
+  if (!from || !now || now[3] !== from[3]) return '';
   const diff = (n: number) => (n > 0 ? '+' + n : String(n));
   if (now[1] !== from[1]) return diff(now[1] - from[1]);
   if (now[2] !== from[2]) return '盾' + diff(now[2] - from[2]);
@@ -281,41 +212,62 @@ function change(from?: Frame | null, now?: Frame | null) {
   return '';
 }
 
-function motion(side: Side, slot: number, step: Step, w: number, h: number, value: Animated.Value) {
-  const { half, row, gap, slot: cell } = grid(w, h);
-  const lane = Math.floor((slot % 4) / 2);
-  const col = rowSlots(side, lane).indexOf(slot);
-  const x = col * cell + (col >= 2 ? gap : 0);
-  const target = opponentSlot(step, slot);
-  const direction = col < 2 ? 1 : -1;
-  const contact = half + gap / 2 - cell / 2 - direction * cell * 0.35 - x;
-  const dx = target != null ? contact : 0;
-  const dy = target != null ? (Math.floor((target % 4) / 2) - lane) * row * 0.5 : 0;
-  const hit = step.targets.includes(slot) && (step.kind === 'clash' || step.kind === 'spark');
-  // 两只出击伙伴沿抛物线在两路之间碰面。支援者留在原位。
-  const arc = target != null ? Math.min(row * 0.19, 26) : step.sources.includes(slot) ? 6 : 0;
+// 队首在岛桥相遇，越靠后的伙伴离镜头越远。补位、冲刺与受击共用一条时间轴。
+function point(index: number, width: number, height: number, mine: boolean) {
+  const x = [0.352, 0.195, 0.133, 0.092, 0.061][index];
+  const y = [0.595, 0.489, 0.38, 0.278, 0.186][index];
+  const size = Math.floor(Math.min(width * 0.26, height * 0.435, 190) * [1, 0.6, 0.51, 0.44, 0.38][index]);
+  return { x: width * (mine ? x : 1 - x), y: height * y, size };
+}
+
+function motion(
+  index: number,
+  before: number,
+  mine: boolean,
+  slot: number,
+  step: Step,
+  w: number,
+  h: number,
+  value: Animated.Value,
+) {
+  const to = point(index, w, h, mine);
+  const from = point(before === -1 ? index : before, w, h, mine);
+  const direction = mine ? 1 : -1;
+  const strike = opponentSlot(step, slot) != null;
+  const attack = strike ? direction * (w * 0.148 - to.size * 0.36) : 0;
+  const hit = step.targets.includes(slot) && ['clash', 'spark'].includes(step.kind);
+  const summon = step.kind === 'summon' && step.targets.includes(slot);
+  const arc = strike ? Math.min(h * 0.12, 28) : step.sources.includes(slot) ? 6 : 0;
   const t = [0, 0.1, 0.22, 0.34, 0.46, 0.55, 0.68, 0.84, 1];
-  const distance = [0, -0.04, 0.26, 0.72, 1, 0.96, 0.63, 0.21, 0];
-  const X = value.interpolate({
+  const reach = [0, -0.04, 0.26, 0.72, 1, 0.96, 0.63, 0.21, 0];
+  const approach = t.map(v => Math.pow(Math.max(0, 1 - v * 1.7), 2));
+  const dx = value.interpolate({
     inputRange: t,
-    outputRange: distance.map((p, i) => dx * p + (hit && i === 5 ? -direction * 4 : 0)),
+    outputRange: reach.map(
+      (p, i) => (from.x - to.x) * approach[i] + attack * p + (hit && i === 5 ? -direction * 5 : 0),
+    ),
   });
-  const Y = value.interpolate({
+  const dy = value.interpolate({
     inputRange: t,
-    outputRange: distance.map((p, i) => dy * p - arc * 4 * t[i] * (1 - t[i])),
+    outputRange: t.map((v, i) => (from.y - to.y) * approach[i] - 4 * arc * v * (1 - v)),
+  });
+  const scale = value.interpolate({
+    inputRange: t,
+    outputRange: approach.map((p, i) =>
+      summon ? [0.12, 0.35, 0.64, 0.94, 1.1, 1.08, 1.02, 1, 1][i] : 1 + (from.size / to.size - 1) * p,
+    ),
   });
   return {
-    left: x,
-    top: row * lane,
-    width: cell,
-    height: row,
-    zIndex: target != null ? 5 : 1,
-    transform: [{ translateX: X }, { translateY: Y }],
+    left: to.x - to.size / 2,
+    top: to.y - to.size / 2,
+    width: to.size,
+    height: to.size,
+    zIndex: size - index,
+    transform: [{ translateX: dx }, { translateY: dy }, { scale }],
   };
 }
 
 export function BattleField({ side, report, width, height, index, duration, animate }: DuelProps) {
-  const { size } = grid(width, height);
   const [progress] = useState(() => new Animated.Value(1));
   const step = report.steps[index];
   const previous = report.steps[index - 1];
@@ -337,50 +289,101 @@ export function BattleField({ side, report, width, height, index, duration, anim
   const fade = progress.interpolate({ inputRange: [0, 0.5, 0.94, 1], outputRange: [1, 1, 0.12, 0.12] });
   const rise = progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0, -16] });
   const show = progress.interpolate({ inputRange: [0, 0.35, 0.45, 1], outputRange: [0, 0, 1, 1] });
-  return (
-    <View testID="isle-battle-field" style={{ width, height }}>
-      <Landscape
-        width={width}
-        height={height}
-        flag={report.flag}
-        lanes={side === 'black' ? report.lanes : [...report.lanes].reverse()}
-      />
-      {report.lineup.map((pet, i) => {
-        const frame = step.state[i];
-        if (!pet || !frame) return null;
-        const prior = previous?.state[i];
-        const delta = change(prior, frame);
-        const active = step.sources.includes(i) || step.targets.includes(i);
-        const dead = !frame[1];
-        if (dead && !prior?.[1] && !active) return null;
-        const label = pet.name + '，攻击 ' + frame[0] + '，生命 ' + frame[1] + '，护盾 ' + frame[2];
-        return (
-          <Animated.View
-            key={i}
-            style={[s.combatant, motion(side, i, step, width, height, progress)]}
-            accessible
-            accessibilityLabel={label}
+  function draw(team: Side) {
+    const mine = team === side;
+    const order = queue(team, step, previous);
+    const before = previous ? queue(team, previous, report.steps[index - 2]) : order;
+    const combo = step.chain[offset(team) / size];
+    return (
+      <React.Fragment key={team}>
+        {combo >= 2 && (
+          <View
+            testID={'isle-combo-' + team}
+            style={[s.combo, mine ? { right: '51%' } : { left: '51%', backgroundColor: c.berry }]}
           >
-            <Animated.View style={[s.body, dead && { opacity: fade }]}>
-              {active && <View style={[s.aura, step.kind === 'clash' && s.hit]} />}
-              <Portrait pet={pet} size={size} flip={i < offset(side) || i >= offset(side) + 4} frame={frame} />
-            </Animated.View>
-            {!!delta && (
-              <Animated.View
-                style={[
-                  s.float,
-                  { opacity: show, transform: [{ translateY: rise }] },
-                  { backgroundColor: delta.includes('-') ? c.red : c.teal },
-                ]}
-              >
-                <Text maxFontSizeMultiplier={1.15} style={s.delta}>
-                  {delta}
-                </Text>
+            <Text style={s.comboText}>{combo} 连携</Text>
+          </View>
+        )}
+        {order.map((slot, i) => {
+          const pet = report.lineup[slot];
+          const frame = step.state[slot]!;
+          const id = frame[3] ?? pet?.key;
+          if (!id) return null;
+          const delta = change(previous?.state[slot], frame);
+          const active = step.targets.includes(slot) || step.sources.includes(slot);
+          const shift = motion(i, before.indexOf(slot), mine, slot, step, width, height, progress);
+          const name = frame[3] ? (report.summons?.[frame[3]] ?? '召唤物') : pet!.name;
+          const anchored = !frame[3] && slot % size === report.anchors[offset(team) / size];
+          const label = name + '，攻击 ' + frame[0] + '，生命 ' + frame[1] + '，护盾 ' + frame[2];
+          return (
+            <Animated.View
+              key={slot}
+              testID={'isle-fighter-' + slot}
+              style={[s.fighter, shift]}
+              accessible
+              accessibilityLabel={label}
+            >
+              {i > 0 && (
+                <View style={s.perch}>
+                  <Island flagged={anchored} />
+                </View>
+              )}
+              <Animated.View style={[s.body, !frame[1] && { opacity: fade }]}>
+                {active && <View style={[s.aura, step.kind === 'clash' && s.hit]} />}
+                <Sprite id={id} size={shift.width} flip={!mine} />
+                {!!frame[2] && (
+                  <View style={s.shield}>
+                    <Ionicons name="shield" size={10} color={c.light} />
+                    <Text style={s.shieldValue}>{frame[2]}</Text>
+                  </View>
+                )}
+                {anchored && (
+                  <View style={[s.flag, mine ? { left: 0 } : { right: 0 }]}>
+                    <Sprite id={report.flag} size={Math.min(24, shift.width * 0.46)} />
+                  </View>
+                )}
+                {i === 0 && (
+                  <View style={s.combatStats}>
+                    <StatStrip attack={frame[0]} health={frame[1]} small={height < 245} />
+                    <Text style={[s.namePlate, !mine && { backgroundColor: c.berry }]} numberOfLines={1}>
+                      {name}
+                    </Text>
+                  </View>
+                )}
               </Animated.View>
-            )}
-          </Animated.View>
-        );
-      })}
+              {!!delta && (
+                <Animated.View
+                  style={[
+                    s.float,
+                    i > 0 && { [mine ? 'left' : 'right']: shift.width * 0.68, top: -4 },
+                    {
+                      opacity: show,
+                      transform: [{ translateY: rise }],
+                      backgroundColor: delta.includes('-') ? c.red : c.teal,
+                    },
+                  ]}
+                >
+                  <Text style={s.delta} numberOfLines={1} maxFontSizeMultiplier={1.08}>
+                    {delta}
+                  </Text>
+                </Animated.View>
+              )}
+            </Animated.View>
+          );
+        })}
+      </React.Fragment>
+    );
+  }
+  return (
+    <View testID="isle-battle-field" style={{ width, height }} pointerEvents="none">
+      <View style={[s.coast, { left: 0 }]}>
+        <Island flagged />
+      </View>
+      <View style={[s.coast, { right: 0 }]}>
+        <Island />
+      </View>
+      {draw(side)}
+      {draw(opposite(side))}
     </View>
   );
 }
@@ -404,6 +407,7 @@ const s = StyleSheet.create({
   captain: { color: c.light, fontSize: 14, fontWeight: '800' },
   right: { textAlign: 'right' },
   status: { fontSize: 11, fontWeight: '700' },
+  compactStatus: { fontSize: 10 },
   score: { fontWeight: '900', fontVariant: ['tabular-nums'], color: c.goldLight },
   round: {
     backgroundColor: c.paper,
@@ -416,121 +420,163 @@ const s = StyleSheet.create({
   },
   number: { color: c.ink, fontSize: 14, fontWeight: '900' },
   limit: { fontWeight: '700', fontSize: 11, color: c.wood },
-  lane: { flexDirection: 'row' },
-  middle: { alignItems: 'center', justifyContent: 'center', gap: 3 },
-  flags: { flexDirection: 'row', marginBottom: -3 },
-  flag: { flex: 1, alignItems: 'center' },
-  label: {
-    textAlign: 'center',
-    fontSize: 12,
-    fontWeight: '900',
-    borderRadius: 8,
-    backgroundColor: c.dim,
-    color: c.light,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-    overflow: 'hidden',
+
+  lineHead: {
+    flexDirection: 'row',
+    height: 40,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  on: { backgroundColor: c.gold, color: c.bark },
-  lead: {
-    fontSize: 11,
-    fontWeight: '700',
-    backgroundColor: c.tint,
-    borderRadius: 6,
-    paddingHorizontal: 4,
-    color: c.navy,
-    overflow: 'hidden',
-  },
-  square: { justifyContent: 'center', alignItems: 'center' },
-  pressed: { opacity: 0.72 },
-  ring: { position: 'absolute', left: 1, top: 1, right: 1, bottom: 3, borderRadius: 16, borderWidth: 2 },
-  largeRing: { top: '8%', bottom: '12%' },
-  chosen: { backgroundColor: c.sun, borderColor: c.brass },
-  valid: { backgroundColor: c.mist, borderColor: c.teal, borderStyle: 'dashed' },
-  caution: { backgroundColor: c.mist, borderColor: c.wood },
-  portrait: { alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: '9%' },
-  stars: { position: 'absolute', top: -7, alignSelf: 'center' },
-  reading: { position: 'absolute', bottom: -12 },
-  charm: {
-    backgroundColor: c.cream,
-    borderWidth: 1,
-    borderColor: c.brass,
-    borderRadius: 20,
-    right: -2,
-    top: 2,
-    position: 'absolute',
-  },
-  shield: {
-    position: 'absolute',
-    bottom: 8,
-    right: 0,
-    borderWidth: 1,
-    borderColor: c.light,
-    borderRadius: 9,
-    backgroundColor: c.blue,
-    paddingHorizontal: 3,
+  lineCaption: {
+    gap: 4,
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: c.dim,
+    borderRadius: 11,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
-  shieldText: { fontWeight: '800', fontSize: 12, color: c.light },
-  vacant: { alignItems: 'center', gap: 2, marginBottom: '9%' },
-  cross: {
-    width: 29,
-    height: 29,
-    borderRadius: 15,
-    borderColor: c.teal,
-    borderStyle: 'dashed',
-    borderWidth: 1.6,
-    backgroundColor: c.tint,
+  lineTitle: { fontSize: 12, color: c.light, fontWeight: '800' },
+  viewOther: {
+    flexDirection: 'row',
+    gap: 4,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  ready: { backgroundColor: c.sea, borderColor: c.light, borderStyle: 'solid' },
-  role: {
-    color: c.navy,
+    minWidth: 74,
+    height: 40,
+    paddingHorizontal: 8,
+    borderRadius: 12,
     backgroundColor: c.tint,
-    fontWeight: '800',
+  },
+  otherText: { fontSize: 12, fontWeight: '800', color: c.navy },
+  line: { flex: 1, flexDirection: 'row', paddingHorizontal: 6, alignItems: 'center' },
+  home: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: c.clear,
+  },
+  habitat: { alignItems: 'center', justifyContent: 'center' },
+  numberBar: { height: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 1 },
+  slot: {
     fontSize: 12,
+    minWidth: 18,
+    paddingVertical: 1,
+    textAlign: 'center',
+    fontWeight: '900',
+    color: c.light,
+    backgroundColor: c.dim,
+    borderRadius: 9,
+    overflow: 'hidden',
+  },
+  held: { color: c.bark, backgroundColor: c.gold },
+  empty: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 17,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: c.slate,
+    backgroundColor: c.mist,
+  },
+  good: { backgroundColor: c.sea, borderColor: c.light },
+  labelBlock: { height: 38, alignItems: 'center', gap: 1 },
+  petName: {
+    backgroundColor: c.dim,
+    color: c.light,
+    overflow: 'hidden',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    fontWeight: '700',
+    fontSize: 11,
+    borderRadius: 8,
+  },
+  emptyText: {
+    backgroundColor: c.mist,
+    color: c.navy,
+    fontSize: 11,
+    fontWeight: '700',
+    borderRadius: 8,
+    paddingHorizontal: 5,
+    overflow: 'hidden',
+  },
+  selected: { borderColor: c.brass, backgroundColor: c.sun },
+  target: { borderColor: c.sea, backgroundColor: c.mist, borderStyle: 'dashed' },
+  targetText: {
+    fontSize: 12,
+    color: c.light,
+    fontWeight: '800',
+    backgroundColor: c.teal,
+    borderRadius: 10,
+    overflow: 'hidden',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  stars: { position: 'absolute', top: -2 },
+  charm: { position: 'absolute', bottom: 1, right: 0, borderRadius: 12, backgroundColor: c.cream },
+  pressed: { opacity: 0.72 },
+  combo: {
+    position: 'absolute',
+    top: '7%',
+    borderRadius: 15,
+    backgroundColor: c.navy,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+  },
+  comboText: { fontSize: 15, color: c.goldLight, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  coast: { position: 'absolute', bottom: '3%', width: '50%', height: '84%' },
+  fighter: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
+  body: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  shield: {
+    position: 'absolute',
+    top: -5,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: c.blue,
+    paddingHorizontal: 3,
+    borderRadius: 9,
+    gap: 1,
+  },
+  shieldValue: { fontSize: 11, fontWeight: '900', color: c.light },
+  flag: { position: 'absolute', bottom: 0 },
+  combatStats: { position: 'absolute', top: '94%', alignItems: 'center', gap: 2 },
+  namePlate: {
+    fontSize: 11,
+    color: c.light,
+    backgroundColor: c.navy,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 7,
-    overflow: 'hidden',
-  },
-  target: {
-    position: 'absolute',
-    top: 1,
-    backgroundColor: c.teal,
-    color: c.light,
-    borderRadius: 6,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+    borderRadius: 8,
     fontWeight: '800',
-    fontSize: 12,
     overflow: 'hidden',
   },
-  replace: { backgroundColor: c.wood },
-  cover: { alignItems: 'center', justifyContent: 'center', paddingBottom: 8 },
-  combatant: { position: 'absolute', justifyContent: 'center', alignItems: 'center' },
-  body: { justifyContent: 'center', alignItems: 'center', height: '100%', width: '100%' },
   aura: {
-    width: '90%',
-    aspectRatio: 1,
-    borderRadius: 150,
-    borderWidth: 2,
-    borderColor: c.light,
-    backgroundColor: c.sun,
     position: 'absolute',
+    left: '-5%',
+    top: '-5%',
+    width: '110%',
+    height: '110%',
+    borderRadius: 200,
+    backgroundColor: c.sun,
+    borderWidth: 1.5,
+    borderColor: c.goldLight,
   },
-  hit: { borderColor: c.gold },
+  hit: { borderColor: c.light, backgroundColor: c.mist },
+  perch: { position: 'absolute', width: '110%', height: '100%', top: '13%', opacity: 0.94 },
   float: {
     position: 'absolute',
-    alignSelf: 'center',
-    top: '20%',
-    paddingHorizontal: 6,
+    top: '-8%',
+    minWidth: 42,
+    alignItems: 'center',
+    zIndex: 15,
+    borderRadius: 11,
+    paddingHorizontal: 5,
     paddingVertical: 2,
-    borderRadius: 12,
-    borderColor: c.light,
-    borderWidth: 1.5,
   },
-  delta: { fontSize: 17, color: c.light, fontWeight: '900' },
+  delta: { fontVariant: ['tabular-nums'], fontSize: 13, fontWeight: '900', color: c.light },
 });

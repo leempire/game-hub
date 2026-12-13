@@ -8,7 +8,7 @@ from test_ws_uttt import client, recv, user
 
 
 def connect(client, code, account):
-    return client.websocket_connect(f"/ws/room/{code}?token={account[1]}&game_capability=isle_pack")
+    return client.websocket_connect(f"/ws/room/{code}?token={account[1]}&game_capability=isle_pack_line")
 
 
 def host_room(client):
@@ -17,6 +17,8 @@ def host_room(client):
     body = dict(game="isle_pack")
     assert client.post("/api/rooms", json=body, headers=headers).status_code == 409
     headers["X-GameHub-Game-Capability"] = "color_duel,isle_pack"
+    assert client.post("/api/rooms", json=body, headers=headers).status_code == 409
+    headers["X-GameHub-Game-Capability"] = "color_duel,isle_pack_line"
     room = client.post("/api/rooms", json=body, headers=headers).json()
     assert room["max_players"] == 2 and room["settings"][0]["value"] == "standard"
     return account, room["code"]
@@ -27,7 +29,7 @@ def pair(client, stack):
     guest = user(client, "isle_guest")
     url = f"/api/rooms/{code}/join"
     assert client.post(url, json={}, headers=guest[2]).status_code == 409
-    guest[2]["X-GameHub-Game-Capability"] = "isle_pack"
+    guest[2]["X-GameHub-Game-Capability"] = "isle_pack_line"
     assert client.post(url, json={}, headers=guest[2]).status_code == 200
     users = [host, guest]
     sockets = [stack.enter_context(connect(client, code, u)) for u in users]
@@ -51,7 +53,7 @@ def start(sockets):
     views = [recv(ws, "game_start")["game"] for ws in sockets]
     assert [v["side"] for v in views] == ["black", "white"]
     assert views[0]["market"] == views[1]["market"]
-    assert all(len(v["guide"]["pets"]) == 18 and v["limit"] == 5 for v in views)
+    assert all(len(v["guide"]["pets"]) == 33 and v["limit"] == 5 for v in views)
     return views
 
 
@@ -72,15 +74,15 @@ def test_private_market_and_reconnect(client):
         code, users, sockets, views = pair(client, stack)
         a, b = sockets
         first = views[0]
-        for op, params in [("freeze", dict(source=3)), ("roll", {}), ("flag", dict(target=1)),
-                           ("recruit", dict(source=2, target=2))]:
+        for op, params in [("freeze", dict(source=3)), ("roll", {}), ("recruit", dict(source=2, target=2)),
+                           ("recruit", dict(source=1, target=4)), ("flag", dict(target=4))]:
             send(a, views[0], op, **params)
             views[0] = update(a)
             assert "last" not in views[0]
         assert views[0]["gold"] == 3 and views[0]["market"][3]["frozen"]
         send(a, first, "freeze", source=1)
         recv(a, "error")
-        assert recv(a, "sync")["game"]["revision"] == 4
+        assert recv(a, "sync")["game"]["revision"] == 5
         # 对手自开局后收到的第一条消息只因为我锁定了阵容。不能通过数消息推断消费。
         send(a, views[0], "ready")
         views[0] = update(a)
@@ -88,8 +90,8 @@ def test_private_market_and_reconnect(client):
         assert msg["type"] == "isle_pack_state"
         b_view = msg["game"]
         assert b_view["ready"] == dict(black=True, white=False)
-        assert b_view["revision"] == 0 and b_view["gold"] == 7 and b_view["lane"] == 0
-        assert b_view["team"] == [None]*4 and b_view["market"] == views[1]["market"]
+        assert b_view["revision"] == 0 and b_view["gold"] == 10 and b_view["anchor"] == 0
+        assert b_view["team"] == [None]*5 and b_view["market"] == views[1]["market"]
         for k in ('"captains"', '"last"', '"lineup"', '"game_state"'):
             assert k not in json.dumps(msg)
         assert "game_state" not in client.get(f"/api/rooms/{code}", headers=users[1][2]).json()
@@ -107,7 +109,7 @@ def test_private_market_and_reconnect(client):
         send(b, update(b), "ready")
         battle = update(b)
         assert battle["number"] == 2 and battle["last"]["lineup"][2]["key"] == v["team"][2]["key"]
-        assert battle["last"]["lanes"] == [1, 0]
+        assert battle["last"]["anchors"] == [4, 0]
         b = stack.enter_context(connect(client, code, users[1]))
         assert recv(b, "sync")["game"] == dict(battle, guide=first["guide"])
 
@@ -192,7 +194,7 @@ def test_bot_sees_own_view_and_stale_decisions_are_discarded(client, monkeypatch
 
         monkeypatch.setattr(isle_pack_ai, "choose", choose)
         client.portal.call(ws_module._bot_do_turn, code, bot)
-        assert seen[0]["team"] == [None]*4 and seen[0]["side"] == "white"
+        assert seen[0]["team"] == [None]*5 and seen[0]["side"] == "white"
         assert update(ws)["ready"]["white"]
         send(ws, a, "ready")
         battle = update(ws)
