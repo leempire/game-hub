@@ -3,13 +3,16 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, Vi
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal } from './ui';
+import { Costs } from './RevolutionCosts';
+import { RevolutionOrder, type Order } from './RevolutionOrder';
+import { Readout } from './RevolutionReadout';
 import { Core, Illustration, palette } from './RevolutionArtView';
 import { ranking, type Progress, type Rank, type Report } from './revolution';
 import { fontSize, radius, revolutionColors as c, spacing } from './theme';
 import { volumeSteps, type useRevolutionSound } from './revolutionSound';
 
 type Confirmation = { kind: 'confirm'; title: string; text: string; action: string; revision: number };
-export type Dialog = { kind: 'ranking' | 'cloud' | 'audio' } | { kind: 'gallery'; art?: string } | Confirmation;
+export type Dialog = { kind: 'ranking' | 'cloud' | 'audio' } | { kind: 'gallery'; art?: string } | Confirmation | Order;
 
 function Button({ id, title, onPress, disabled, primary }: {
   id: string; title: string; onPress: () => void; disabled?: boolean; primary?: boolean;
@@ -94,17 +97,20 @@ function Collection({ data, selected, select, close }: {
       </View>
       <View style={s.detail}>
         <Text accessibilityRole="header" style={[s.title, s.align]} testID="evo-detail-title">{unit.title}</Text>
-        <Text style={[s.bold, s.align, { color: accent }]} testID="evo-detail-value">
-          {production ? '持有 ' : ''}{unit.value} · {unit.status}
-        </Text>
+        <Readout size={16} height={22} color={accent} text={(production ? '持有 ' : '') + unit.value}
+          align="center" testID="evo-detail-value" />
+        <Readout color={c.mist} text={unit.status} align="center" />
       </View>
-      <Text style={[s.body, compact && s.compactIntro]}>{unit.intro}</Text>
+      <View>
+        <Text style={[s.body, compact && s.compactIntro]}>{unit.stats ? unit.intro.split('\n')[0] : unit.intro}</Text>
+        {!!unit.stats && <Readout text={unit.stats} color={c.mist} bold={false} size={13} />}
+      </View>
       {unit.offers.map(offer => <View key={offer.key} style={[s.panel, compact && s.compactPanel]}>
-        <Text style={s.bold}>{offer.label}</Text>
-        <Text style={s.body}>{offer.effect}</Text>
-        {offer.costs.map(cost => <Text key={cost.label} style={[s.body, cost.short && s.red]}>
-          {cost.label} · 持有 {cost.have} / 需要 {cost.need}
-        </Text>)}
+        <View style={s.offerLine}>
+          <Readout text={offer.label} style={s.offerName} size={15} height={22} />
+          <Readout text={offer.effect} style={s.flex} color={c.mist} bold={false} align="right" size={13} />
+        </View>
+        <Costs costs={offer.costs} compact />
       </View>)}
     </>}
   </>;
@@ -156,7 +162,7 @@ function AudioOptions({ sound }: { sound: ReturnType<typeof useRevolutionSound> 
 type DialogProps = {
   token: string; data: Progress; report: Report | null; clearReport: () => void;
   dialog: Dialog | null; setDialog: (next: Dialog | null) => void;
-  commit: (action: string, revision: number) => void;
+  commit: (action: string, revision: number, count?: string) => void;
   sound: ReturnType<typeof useRevolutionSound>; busy: boolean;
 };
 
@@ -174,8 +180,12 @@ export function RevolutionDialogs({ token, data, report, clearReport, dialog, se
         '当前进度会被 ' + backupDate + ' 的备份覆盖，并从备份时刻重新计算离线收益。',
       action: backup ? 'backup' : 'restore', revision: data.revision });
   };
+  const compact = height - safe.top - safe.bottom < 700;
+  const split = compact && width - safe.left - safe.right >= 560;
   return <AppModal visible={!!dialog || !!report} onClose={close} testID="evo-dialog" insets={safe}
-    cardStyle={[s.modal, width < 350 && s.narrow, height - safe.top - safe.bottom < 700 && s.compact]}>
+    cardStyle={[s.modal, width < 350 && s.narrow, compact && s.compact, dialog?.kind === 'order' && split && s.split]}>
+    {dialog?.kind === 'order' && <RevolutionOrder token={token} data={data} order={dialog} busy={busy}
+      compact={compact} split={split} close={close} commit={commit} />}
     {dialog?.kind === 'ranking' && <Ranking token={token} />}
     {dialog?.kind === 'gallery' && <Collection data={data} selected={dialog.art} close={close}
       select={art => { sound.play('click'); setDialog({ kind: 'gallery', art }); }} />}
@@ -199,17 +209,20 @@ export function RevolutionDialogs({ token, data, report, clearReport, dialog, se
       {report.gains.map(g => <View key={g.name} style={s.row}><Text style={[s.bold, s.flex]}>{g.name}</Text>
         <Text style={s.rank}>+{g.value}</Text></View>)}
     </>}
-    <Button id="dialog-close" title={dialog?.kind === 'confirm' ? '取消' : '返回游戏'} onPress={close} />
+    {dialog?.kind !== 'order' && <Button id="dialog-close" title={dialog?.kind === 'confirm' ? '取消' : '返回游戏'} onPress={close} />}
   </AppModal>;
 }
 
 const s = StyleSheet.create({
   modal: { backgroundColor: c.deep, borderWidth: 1, borderColor: c.edge, gap: 12, padding: spacing.md },
   narrow: { paddingHorizontal: 10 },
+  split: { maxWidth: 740, paddingHorizontal: 10 },
   compact: { paddingVertical: 10, gap: 7 },
   compactRow: { paddingVertical: 0 },
   compactIntro: { lineHeight: 20 },
-  compactPanel: { paddingVertical: 6, gap: 3 },
+  compactPanel: { paddingVertical: 5, paddingHorizontal: 6, gap: 2 },
+  offerLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  offerName: { flex: 0.5 },
   smallButton: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center',
     backgroundColor: c.panel, borderRadius: radius.full },
   index: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10,
@@ -220,7 +233,7 @@ const s = StyleSheet.create({
   tileTitle: { color: c.ink, fontWeight: '600', fontSize: fontSize.xs, textAlign: 'center' },
   end: { textAlign: 'right' },
   align: { textAlign: 'center' },
-  detail: { alignItems: 'center', gap: 5 },
+  detail: { alignItems: 'center', gap: 1 },
   hero: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   audioPanel: { gap: 7, backgroundColor: c.panel, padding: 7, borderRadius: radius.md },
   audioRow: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
@@ -235,7 +248,6 @@ const s = StyleSheet.create({
   title: { color: c.ink, fontWeight: '800', fontSize: fontSize.xl },
   body: { color: c.mist, lineHeight: 22, fontSize: fontSize.sm },
   bold: { color: c.ink, fontSize: fontSize.md, fontWeight: '700', flexShrink: 1 },
-  red: { color: c.red },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   panel: { borderRadius: radius.md, padding: 12, minHeight: 52, backgroundColor: c.panel, gap: 6 },
   flex: { flex: 1 },

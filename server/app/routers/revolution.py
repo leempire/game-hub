@@ -4,7 +4,7 @@ import random
 from decimal import Decimal
 from time import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_conn
@@ -23,6 +23,7 @@ class Action(BaseModel):
     revision: int = Field(ge=0, le=2**53-1)
     action: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_:]+$")
     confirm: bool = False
+    count: str | None = Field(None, min_length=1, max_length=47)
 
 
 def _read(conn, uid):
@@ -66,6 +67,10 @@ def _transact(conn, uid, panel, batch, command):
     duplicate = False
     if command:
         signature = f"{panel}/{batch}/{command.action}/{command.confirm}"
+        if command.count is not None:
+            if command.action in BACKUP_OPS or batch != "one":
+                raise HTTPException(422, "该操作不能指定次数")
+            signature += "/" + command.count
         previous = conn.execute("SELECT revision, command FROM revolution_actions WHERE user_id=? AND operation_id=?",
                                 (uid, command.operation_id)).fetchone()
         if previous:
@@ -91,7 +96,7 @@ def _transact(conn, uid, panel, batch, command):
             backup, backup_at = _serialize(gs), now
         elif command.action != "restore":
             try:
-                game.apply(gs, panel, command.action, batch, command.confirm, rng)
+                game.apply(gs, panel, command.action, batch, command.confirm, rng, command.count)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
         revision += 1
@@ -122,6 +127,28 @@ def transact(uid, panel, batch, command=None):
 @router.get("")
 def read_save(panel: str = "items", batch: str = "one", user_id: int = Depends(get_current_user_id)):
     return transact(user_id, panel, batch)
+
+
+@router.get("/quote")
+def preview(panel: str, action: str = Query(min_length=1, max_length=40),
+            step: int | None = Query(None, ge=0, le=1000),
+            count: str | None = Query(None, min_length=1, max_length=47),
+            user_id: int = Depends(get_current_user_id)):
+    if panel not in game.TABS:
+        raise HTTPException(422, "无效的页面")
+    conn = get_conn()
+    try:
+        row = _read(conn, user_id)
+    finally:
+        conn.close()
+    # No checkpoints, random rolls or automatic upgrades while the slider is moving.
+    gs = game.decode(json.loads(row["state"])) if row else game.new_save()
+    if row:
+        game.advance(gs, min(game.OFFLINE_CAP, max(0, int(time())-row["saved_at"])))
+    try:
+        return dict(ui.selection(gs, panel, action, step, count), revision=row["revision"] if row else 0)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/actions")
