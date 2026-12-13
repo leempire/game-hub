@@ -7,6 +7,7 @@ _PLANS = {
         ("双桦传讯", 46, 75, [1]),
         ("渡河巡界", 123, 185, [2, 5]),
     ],
+    "falcon": [("掠影回巢", 13, 32, []), ("逆风归帆", 32, 57, [5]), ("双岛传书", 72, 117, [1, 2])],
     "eagle": [
         ("崖上的早餐", 16, 35, []),
         ("长风折返", 39, 64, [5]),
@@ -36,8 +37,8 @@ def catalog(animal):
         energy=44,
         xp=9,
         supply=2,
-        radius=19 if animal == "eagle" else 12 if animal == "orca" else 9,
-        home=14 if animal == "eagle" else 5 if animal == "orca" else 4,
+        radius=19 if animal in ("eagle", "falcon") else 12 if animal == "orca" else 9,
+        home=14 if animal in ("eagle", "falcon") else 5 if animal == "orca" else 4,
         races=[
             dict(
                 name=name,

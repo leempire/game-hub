@@ -2,6 +2,7 @@ import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, skeleton, tint } from '../ridge/sculpt';
 import type { Actor, LandscapeArt } from '../ridge/scene';
 import type { WildFrame } from './art';
+import { peregrine, seabird, wingbeat } from './falcon';
 import { eagleModel, eagleRig } from './eagle';
 import { hareModel, preyRig } from './fauna';
 import type { Habitat, Beast } from './sim';
@@ -223,14 +224,15 @@ function locator() {
 }
 
 export const skyArt: LandscapeArt = {
-  label: '野境追踪三维风蚀台地',
+  label: '野境追踪三维飞行',
   plateau: true,
   textures: { coat: require('../../assets/wild/pelt.png') },
   diurnal: true,
   sun: norm([0.615, 0.59, -0.426]),
   cast(device, valley, high) {
     const w = valley as Habitat;
-    const bird = eagleModel(high).upload(device);
+    const falcon = !!w.data.ride;
+    const bird = (falcon ? peregrine(high) : eagleModel(high)).upload(device);
     const nest = eyrie().upload(device);
     const homes = w.data.places.map(({ x, z }) => {
       const y = w.ground(x, z);
@@ -239,8 +241,13 @@ export const skyArt: LandscapeArt = {
     const mark = locator().upload(device);
     const updraft = gusts().upload(device);
     const lifts = w.data.air!.lift.map(([x, z, r]) => ({ x, z, y: w.ground(x, z), r }));
-    const near = [hareModel(true), marmot(true), pheasant(true)].map((m) => m.upload(device));
-    const far = [hareModel(false), marmot(false), pheasant(false)].map((m) => m.upload(device));
+    const group = (detail: boolean) =>
+      (falcon
+        ? [0, 1, 2].map((i) => seabird(i, detail))
+        : [hareModel(detail), marmot(detail), pheasant(detail)]
+      ).map((m) => m.upload(device));
+    const near = group(true),
+      far = group(false);
     return (frame, eye, hide) => {
       const f = frame as WildFrame;
       const s = f.wolf;
@@ -273,7 +280,7 @@ export const skyArt: LandscapeArt = {
         const a = s.beasts[i],
           k = w.data.spawns[i][0];
         if (a.down && a.down - s.tick <= w.data.species[k].delay - 7) continue;
-        const y = w.height(a.x, a.z);
+        const y = a.y ?? w.height(a.x, a.z);
         const d = Math.hypot(a.x - eye[0], a.z - eye[2], y - eye[1]);
         if (f.scent && i === f.track && !a.down && d > 3) {
           const scale = Math.max(0.45, d * 0.028);
@@ -298,7 +305,7 @@ export const skyArt: LandscapeArt = {
           radius: 1.6,
           shape: (d < (high ? 29 : 15) ? near : far)[k],
           marked: f.marked === i,
-          pose: groundPose(w, a, k, s.tick, i, f.clock),
+          pose: falcon ? wingbeat(a, k, i, f.clock) : groundPose(w, a, k, s.tick, i, f.clock),
           reflect: d < 42,
         });
       }

@@ -152,7 +152,7 @@ export const HOME_GAMES: HomeGameEntry[] = [
   ...GAMES,
   { key: 'cape', title: '岬湾航线', short: '岬湾航线', desc: '驾驶巡航艇出港、接客与搜救',
     ...playerBadge(1, 1, '3D 驾驶'), category: 'single', ionicon: 'boat-outline', Icon: CapeIcon },
-  { key: 'wild', title: '野境追踪', short: '野境追踪', desc: '化身五种动物，飞越峡江或潜海围猎',
+  { key: 'wild', title: '野境追踪', short: '野境追踪', desc: '化身六种动物，俯冲追逐或潜海围猎',
     ...playerBadge(1, 1, '3D 追猎'), category: 'single', ionicon: 'paw-outline', Icon: WildIcon },
   { key: 'ridge', title: '雾岭行记', short: '雾岭行记', desc: '穿过山林和湖泊，拍下野生动物',
     ...playerBadge(1, 1, '3D 徒步'), category: 'single', ionicon: 'trail-sign-outline', Icon: RidgeIcon },

@@ -8,7 +8,7 @@ import type { Hunt, Snapshot } from './hunt';
 import { rank } from './sim';
 
 export type Glyph = React.ComponentProps<typeof Ionicons>['name'];
-export type Animal = 'wolf' | 'eagle' | 'otter' | 'leopard' | 'orca';
+export type Animal = 'wolf' | 'eagle' | 'otter' | 'leopard' | 'orca' | 'falcon';
 export type ChangeAnimal = (animal: Animal) => void;
 export interface Layout {
   change: ChangeAnimal;
@@ -106,7 +106,14 @@ export function Meter({ value, color, height = 5 }: { value: number; color: stri
   );
 }
 
-export const animalName = { wolf: '灰狼', eagle: '金雕', otter: '水獭', leopard: '雪豹', orca: '虎鲸' };
+export const animalName = {
+  wolf: '灰狼',
+  eagle: '金雕',
+  otter: '水獭',
+  leopard: '雪豹',
+  orca: '虎鲸',
+  falcon: '游隼',
+};
 export function SwitchAnimal({
   animal,
   change,
@@ -120,7 +127,7 @@ export function SwitchAnimal({
 }) {
   return (
     <View style={[s.row, { justifyContent: 'center', gap: small ? 4 : 8 }]}>
-      {(['wolf', 'eagle', 'otter', 'leopard', 'orca'] as const)
+      {(['wolf', 'eagle', 'otter', 'leopard', 'orca', 'falcon'] as const)
         .filter((k) => k !== animal)
         .map((k) => (
           <Pressable
@@ -142,7 +149,14 @@ export function SwitchAnimal({
               },
             ]}
           >
-            {small ? null : k === 'eagle' ? (
+            {small ? null : k === 'falcon' ? (
+              <Svg width={23} height={23} viewBox="0 0 32 28">
+                <Path
+                  d="M0 0L13 9L16 6L18 7L19 10L32 0L27 11L19 17L20 25L16 24L12 25L13 17L4 11Z"
+                  fill={c.river}
+                />
+              </Svg>
+            ) : k === 'eagle' ? (
               <Svg width={small ? 21 : 26} height={23} viewBox="0 0 32 24">
                 <Path
                   d="M1 2Q9 4 14 10L16 8L19 8L21 10L18 10Q23 6 31 2L28 7L25 8L28 8L24 12L20 13L17 16L19 21L16 22L13 21L15 16L11 13L7 12L4 8L8 9L4 7Z"
@@ -168,12 +182,14 @@ export function SwitchAnimal({
 export function Loading({
   percent = 0,
   sky = false,
+  falcon = false,
   water = false,
   ocean = false,
   snow = false,
 }: {
   percent?: number;
   sky?: boolean;
+  falcon?: boolean;
   water?: boolean;
   ocean?: boolean;
   snow?: boolean;
@@ -186,35 +202,41 @@ export function Loading({
         <Meter value={Math.max(3, percent) / 100} color={c.honey} height={3} />
       </View>
       <Text numberOfLines={1} style={[s.desc, s.num]}>
-        {ocean
-          ? percent < 30
-            ? '前往北岬鲸湾'
-            : percent < 80
-              ? '潜入冰蚀谷'
-              : '寻找鲸群'
-          : snow
-            ? percent < 29
-              ? '登上云脊雪岭'
+        {falcon
+          ? percent < 40
+            ? '前往追风列岛'
+            : percent < 85
+              ? '铺展海崖'
+              : '寻找鸟群'
+          : ocean
+            ? percent < 30
+              ? '前往北岬鲸湾'
               : percent < 80
-                ? '穿过冰川'
-                : '寻找岩台'
-            : water
+                ? '潜入冰蚀谷'
+                : '寻找鲸群'
+            : snow
               ? percent < 29
-                ? '游向碧流湖'
+                ? '登上云脊雪岭'
                 : percent < 80
-                  ? '寻找湖底水草'
-                  : '跟上鱼群'
-              : sky
+                  ? '穿过冰川'
+                  : '寻找岩台'
+              : water
                 ? percent < 29
-                  ? '飞往台地'
+                  ? '游向碧流湖'
                   : percent < 80
-                    ? '铺展峡江'
-                    : '寻找风向'
-                : percent < 29
-                  ? '走进河谷'
-                  : percent < 80
-                    ? '铺展山林'
-                    : '寻找足迹'}
+                    ? '寻找湖底水草'
+                    : '跟上鱼群'
+                : sky
+                  ? percent < 29
+                    ? '飞往台地'
+                    : percent < 80
+                      ? '铺展峡江'
+                      : '寻找风向'
+                  : percent < 29
+                    ? '走进河谷'
+                    : percent < 80
+                      ? '铺展山林'
+                      : '寻找足迹'}
         　{percent}%
       </Text>
     </View>
@@ -289,7 +311,9 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
                 : water
                   ? '碧流湖　/　水獭'
                   : sky
-                    ? '风蚀台地　/　金雕'
+                    ? p.sail
+                      ? '追风列岛　/　游隼'
+                      : '风蚀台地　/　金雕'
                     : '秋日河谷　/　灰狼'}
           </Text>
         </View>
@@ -311,7 +335,9 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
                   : water
                     ? '潜进碧色的深水，寻找同伴的记号'
                     : sky
-                      ? '乘热风越过峡江，寻找失散的幼雕'
+                      ? p.sail
+                        ? '逐风俯冲，追上飞越海崖的鸟群'
+                        : '乘热风越过峡江，寻找失散的幼雕'
                       : '沿气味追猎，循足迹与族群重聚'}
           </Text>
         )}
@@ -359,18 +385,25 @@ export function Trailhead({ game, state, width, height, exit, full, fullscreen, 
         ]}
       >
         <SwitchAnimal
-          animal={p.pod ? 'orca' : p.cat ? 'leopard' : water ? 'otter' : sky ? 'eagle' : 'wolf'}
-          small={width < 764}
+          animal={
+            p.sail ? 'falcon' : p.pod ? 'orca' : p.cat ? 'leopard' : water ? 'otter' : sky ? 'eagle' : 'wolf'
+          }
+          small={width < 881}
           change={change}
         />
         {Platform.OS === 'web' &&
-          (width < 374 ? (
+          (width < 424 ? (
             <Pressable
               testID="wild-fullscreen"
               accessibilityRole="button"
               accessibilityLabel={full ? '退出全屏' : '全屏'}
               onPress={fullscreen}
-              style={[s.center, s.box, { height: 46, width: 46 }]}
+              style={[
+                s.center,
+                s.box,
+                { height: 46, width: 46 },
+                width < 360 && { position: 'absolute', right: 0, top: 52 },
+              ]}
             >
               <Ionicons name={full ? 'contract-outline' : 'expand-outline'} size={22} color={c.bone} />
             </Pressable>

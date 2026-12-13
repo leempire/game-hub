@@ -1,3 +1,4 @@
+import { soar } from './flock';
 import { clamp } from '../ridge/world';
 import type { Habitat, Wolf } from './sim';
 
@@ -57,7 +58,7 @@ export function diveTarget(w: Habitat, p: Wolf, heading: number) {
       dz = a.z - p.z;
     const r = Math.hypot(dx, dz);
     if (r > f.cast) continue;
-    const y = p.y - w.ground(a.x, a.z);
+    const y = p.y - (a.y ?? w.ground(a.x, a.z));
     const yaw = Math.atan2(dx, -dz),
       error = Math.abs(turn(yaw - heading));
     if (y < -1 || y > f.cast || error > f.focus || Math.abs(turn(yaw - p.yaw)) > f.lock) continue;
@@ -70,7 +71,7 @@ export function diveTarget(w: Habitat, p: Wolf, heading: number) {
   return best;
 }
 
-// 这一帧只推进飞行。地面猎物、奖励、抵达地点与回执修订复用原有的重放流程。
+// 这里只推进飞行，地面与空中猎物分别在重放层更新。
 export function fly(
   w: Habitat,
   s: Wolf,
@@ -83,6 +84,7 @@ export function fly(
     f = w.data.air!,
     { hunt: h, rules: r, limit } = w.data;
   const dt = 1 / r.rate;
+  const boost = s.sail && soar(w, s, flags);
   const moving = !!(ax || az);
   if (!a.flying && !(moving || flags)) return;
   const power = Math.min(1, Math.hypot(ax, az) / 100);
@@ -99,6 +101,10 @@ export function fly(
     s.ready = s.tick + h.cooldown;
     a.target = diveTarget(w, s, heading);
     a.rise = 0;
+    if (s.sail) {
+      s.sail.until = 0;
+      s.sail.high = a.target >= 0 && s.y - s.beasts[a.target].y! >= w.data.ride!.drop;
+    }
   }
   const dive = !!s.leap;
   const down = !dive && !!(flags & 1);
@@ -132,7 +138,7 @@ export function fly(
       const dx = prey.x - s.x,
         dz = prey.z - s.z;
       const length = Math.max(0.01, Math.hypot(dx, dz));
-      const height = s.y - w.ground(prey.x, prey.z) - f.floor;
+      const height = s.y - (prey.y ?? w.ground(prey.x, prey.z) + f.floor);
       const lead = Math.min(0.15, length / speed) * prey.speed;
       heading = Math.atan2(dx + Math.sin(prey.yaw) * lead, -dz + Math.cos(prey.yaw) * lead);
       speed = Math.min(
@@ -151,6 +157,10 @@ export function fly(
     if (a.rise > 0) {
       vy = Math.max(vy, f.pullup);
       a.rise--;
+    }
+    if (boost && !down) {
+      vy = Math.max(vy, w.data.ride!.gain);
+      speed *= 1.21;
     }
     a.vy += (vy - a.vy) * 0.23;
   }

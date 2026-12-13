@@ -244,7 +244,13 @@ function Bearing({ game, state, width, height }: Layout) {
                 depth.toFixed(1) +
                 ' m'
               : air
-                ? guidance + ' · 离地 ' + alt + ' m'
+                ? p.sail && signal && !waypoint
+                  ? guidance +
+                    ' · ' +
+                    (p.y >= p.beasts[signal.index].y! ? '高' : '低') +
+                    Math.round(Math.abs(p.y - p.beasts[signal.index].y!)) +
+                    ' m'
+                  : guidance + ' · 离地 ' + alt + ' m'
                 : shelf
                   ? ledge(game.v, p) >= 0
                     ? '点亮时跃台'
@@ -369,15 +375,17 @@ export function Controls(props: Layout) {
   const tip =
     state.notice ||
     (width > 970 && state.wolf.tick < 280
-      ? p.pod
-        ? 'WASD 游动　G 围猎　C 下潜　R 上浮　空格突进'
-        : water
-          ? 'WASD 游动　C 下潜　R 上浮　空格突进'
-          : sky
-            ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
-            : cat
-              ? 'WASD 移动　G 跃台　空格跃扑'
-              : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
+      ? p.sail
+        ? 'WASD 飞行　G 回旋　R 振翅　C 压翼　空格俯冲'
+        : p.pod
+          ? 'WASD 游动　G 围猎　C 下潜　R 上浮　空格突进'
+          : water
+            ? 'WASD 游动　C 下潜　R 上浮　空格突进'
+            : sky
+              ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
+              : cat
+                ? 'WASD 移动　G 跃台　空格跃扑'
+                : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
       : '');
   const compact = width < 605;
   return (
@@ -443,7 +451,7 @@ export function Controls(props: Layout) {
       />
       <Action
         id="scent"
-        label={p.pod ? '回声' : water ? '触须' : sky ? '鹰眼' : '嗅闻'}
+        label={p.pod ? '回声' : water ? '触须' : p.sail ? '追踪' : sky ? '鹰眼' : '嗅闻'}
         name={sky ? 'scan-outline' : 'radio-outline'}
         right={r + large + 13}
         bottom={15}
@@ -482,6 +490,19 @@ export function Controls(props: Layout) {
           selected={climbable && !p.leap && p.ready <= p.tick + 1 && p.energy >= crags.cost}
           dim={!!p.leap || (climbable && (p.energy < crags.cost || p.ready > p.tick + 1))}
           onPress={() => game.climb()}
+        />
+      )}
+      {p.sail && (
+        <Action
+          id="soar"
+          name="sync-outline"
+          right={r}
+          bottom={large + size + 32}
+          size={size}
+          label={p.sail.until > p.tick ? '上升' : '回旋' + (p.sail.charges || '')}
+          selected={p.sail.charges > 0 && !p.leap && p.sail.until <= p.tick}
+          dim={!p.sail.charges || !!p.leap}
+          onPress={() => game.callPack()}
         />
       )}
       {p.pod && (

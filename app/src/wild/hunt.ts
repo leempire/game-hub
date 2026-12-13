@@ -106,7 +106,7 @@ export function closest(w: Habitat, s: Wolf, filter = -1, prefer = -1) {
   for (let i = 0; i < s.beasts.length; i++) {
     const a = s.beasts[i];
     if (a.down || (filter >= 0 && w.data.spawns[i][0] !== filter)) continue;
-    const range = s.water ? fishDistance(s, a) : meters(a, s);
+    const range = s.water || s.sail ? fishDistance(s, a) : meters(a, s);
     // 掠过正上方后，下一次标记应优先落在前方视野，避免引导玩家反复掉头。
     const ahead = s.air || s.water ? Math.cos(s.yaw - Math.atan2(a.x - s.x, s.z - a.z)) : 1;
     const d = range * (i === prefer ? 0.73 : 1) * (ahead < 0.3 ? 2.3 - 2.5 * ahead : 1);
@@ -124,7 +124,7 @@ export function track(w: Habitat, s: Wolf, i: number): Signal | null {
     h = w.data.hunt,
     r = w.rules,
     prey = w.data.species[kind];
-  const distance = s.water ? fishDistance(s, a) : meters(a, s);
+  const distance = s.water || s.sail ? fishDistance(s, a) : meters(a, s);
   const heading = Math.atan2(a.x - s.x, s.z - a.z);
   const dazed = a.daze > s.tick,
     flee = a.flight > s.tick;
@@ -156,12 +156,12 @@ export function track(w: Habitat, s: Wolf, i: number): Signal | null {
     };
   }
   if (air && s.air) {
-    const deltaY = s.y - w.ground(a.x, a.z);
+    const deltaY = s.y - (a.y ?? w.ground(a.x, a.z));
     const leap = diveTarget(w, s, heading) === i;
     const close = distance < air.eyeReach;
     const status = s.leap
       ? '俯冲中'
-      : distance > air.cast
+      : (s.sail ? meters(a, s) : distance) > air.cast
         ? '继续接近'
         : deltaY > air.cast
           ? '压翼下降'
@@ -387,6 +387,7 @@ export class Hunt {
         ...(this.s.pod ? { pod: { ...this.s.pod } } : {}),
         ...(this.s.pack ? { pack: { ...this.s.pack, kin: this.s.pack.kin.slice() } } : {}),
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
+        ...(this.s.sail ? { sail: { ...this.s.sail } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
         ...(this.s.trail ? { trail: copyTrail(this.s.trail) } : {}),
         cycle: { offset: this.s.cycle.offset, marks: this.s.cycle.marks.slice() },
@@ -469,9 +470,11 @@ export class Hunt {
             ? '朝坡下山兔点跃扑 · 高处有额外奖励'
             : this.s.water
               ? '前面有银鲫 · 亮起时点突进'
-              : this.s.air
-                ? '瞄准坡下草兔 · 点俯冲出巢'
-                : '沿金色足迹靠近 · 亮起时扑跃',
+              : this.s.sail
+                ? '对准岩鸽 · 点俯冲出巢'
+                : this.s.air
+                  ? '瞄准坡下草兔 · 点俯冲出巢'
+                  : '沿金色足迹靠近 · 亮起时扑跃',
         5.5,
       );
     this.publish();
@@ -687,11 +690,29 @@ export class Hunt {
     this.hint('前往' + d.name);
     this.publish();
   }
+  soarFromStory() {
+    if (this.state.busy || this.panel !== 'story' || !this.s.sail) return;
+    this.panel = this.back = null;
+    this.sound();
+    this.callPack();
+  }
   callPack() {
     const s = this.s,
       p = s.pack,
       f = this.v.data.family;
     if (this.blocked()) return;
+    if (s.sail) {
+      if (s.leap) this.hint('俯冲结束后可回旋', 1.6);
+      else if (!s.sail.charges) this.hint('先俯冲捕猎 · 每次命中可回旋一次', 2.4);
+      else if (s.tick < s.sail.until) this.hint('正在回旋上升', 1.3);
+      else {
+        this.mode = 0;
+        this.jump = false;
+        this.howl = true;
+      }
+      this.publish();
+      return;
+    }
     if (s.pod && this.v.data.pod) {
       if (s.water?.gasping) this.hint('先上浮换气', 1.5);
       else if (s.pod.school >= 0) this.hint(s.pod.formed ? '已合围 · 对准气泡圈突进' : '等待同伴合围', 1.4);
@@ -842,7 +863,9 @@ export class Hunt {
       aim = signal.heading;
       const a = p.beasts[signal.index];
       const slope = Math.atan2(
-        diver ? a.y! - p.y - 0.19 : w.ground(a.x, a.z) + w.data.species[signal.kind].center - p.y - 0.82,
+        diver || p.sail
+          ? a.y! - p.y - 0.19
+          : w.ground(a.x, a.z) + w.data.species[signal.kind].center - p.y - 0.82,
         signal.distance,
       );
       const incline = diver
@@ -873,6 +896,17 @@ export class Hunt {
       }
     }
     let vertical = held('shift') ? 2 : this.mode;
+    if (p.sail && !vertical && this.options.assist && dz < -0.42 && Math.abs(dx) < 0.32) {
+      const home = w.data.places[this.mark];
+      if (home) {
+        const d = meters(p, home),
+          dy = w.ground(home.x, home.z) + 9 - p.y;
+        vertical = dy > 2 ? 2 : dy < -Math.max(4, d * 0.33) ? 1 : 0;
+      } else if (signal && this.sniff && !this.pointer) {
+        const y = p.beasts[signal.index].y! - p.y;
+        vertical = y > -6 ? 2 : y < -47 ? 1 : 0;
+      }
+    }
     let thrust = k;
     if (diver && lake) {
       const pt = lake.shells[this.shell];
@@ -921,7 +955,7 @@ export class Hunt {
     }
     let ax = Math.round((dx * Math.cos(aim) - dz * Math.sin(aim)) * thrust);
     let az = Math.round((dx * Math.sin(aim) + dz * Math.cos(aim)) * thrust);
-    const leap = this.jump && this.canLeap() && !(p.cat && this.howl);
+    const leap = this.jump && this.canLeap() && !((p.cat || p.sail) && this.howl);
     const howl = this.howl;
     this.howl = false;
     const pack = p.pack,
@@ -979,6 +1013,7 @@ export class Hunt {
       hit = p.hit;
     const alert = signal ? p.beasts[signal.index].flight > p.tick : false;
     const priorPhase = Math.floor(timeOfDay(w, p));
+    const climbs = p.sail?.climbs;
     const waypoint = destination(w, p);
     const trophies = p.cycle.marks.length;
     const cat = p.cat,
@@ -987,6 +1022,14 @@ export class Hunt {
       drops = cat?.drops,
       previousShelf = cat?.shelf ?? -1;
     step(w, p, ax, az, flags);
+    if (p.sail && p.sail.climbs !== climbs) {
+      this.emit('talent');
+      if (waypoint === -2 && this.sniff && this.options.assist) {
+        this.filter = this.quarry = -1;
+        this.lock();
+      }
+      this.hint('回旋上升 · 体力 +' + w.data.ride!.recover, 2.15);
+    }
     if (cat && c) {
       if ((howl || leap) && !p.leap) this.hint('前方地形挡住了落点', 1.3);
       if (howl && p.leap) this.emit('jump');
@@ -1112,13 +1155,17 @@ export class Hunt {
       const name = kind >= 0 ? w.data.species[w.data.spawns[kind][0]].name : '猎物';
       const gain = p.stock - stock + p.carry - carry;
       this.hint(
-        (pod && pod.sweeps !== beforeSweeps
-          ? '围猎 ' + (p.kills.reduce((a, b) => a + b, 0) - count) + ' 条 · '
-          : drops !== cat?.drops
-            ? '高处伏击 · '
-            : assisted !== pack?.helped
-              ? '协作捕获'
-              : '捕获') +
+        (p.sail && p.sail.streak >= 2
+          ? '连击 ×' + p.sail.streak + ' · '
+          : p.sail?.high
+            ? '高空截获'
+            : pod && pod.sweeps !== beforeSweeps
+              ? '围猎 ' + (p.kills.reduce((a, b) => a + b, 0) - count) + ' 条 · '
+              : drops !== cat?.drops
+                ? '高处伏击 · '
+                : assisted !== pack?.helped
+                  ? '协作捕获'
+                  : '捕获') +
           name +
           '　口粮 +' +
           gain +
@@ -1129,9 +1176,11 @@ export class Hunt {
                 ? pod
                   ? ' · 等待合围'
                   : ' · 跟随气泡采贝'
-                : air
-                  ? ' · 前往风线'
-                  : ' · 可回巢交粮'
+                : p.sail
+                  ? ' · 点回旋'
+                  : air
+                    ? ' · 前往风线'
+                    : ' · 可回巢交粮'
             : ''),
         3.2,
       );
@@ -1204,9 +1253,11 @@ export class Hunt {
           ? pod
             ? '鲸群重聚 · 可以继续畅游北岬'
             : '家族团聚 · 可以继续畅游碧流湖'
-          : air
-            ? '飞越峡江 · 幼雕已经回巢'
-            : '族群重聚 · 已完成迁徙故事',
+          : p.sail
+            ? '同伴归航 · 自由飞跃列岛'
+            : air
+              ? '飞越峡江 · 幼雕已经回巢'
+              : '族群重聚 · 已完成迁徙故事',
         4.6,
       );
       this.emit('howl');
