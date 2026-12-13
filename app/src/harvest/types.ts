@@ -10,6 +10,7 @@ export type Upgrade = {
   prices: number[];
 };
 export type Field = {
+  zone?: number;
   name: string;
   x: number;
   z: number;
@@ -69,7 +70,10 @@ export type Pilot = {
   follow: number;
   gust: number;
 };
+export type Flow = { progress: number[]; goal: number; opened: number; bonus: number };
 export type Farm = Region & {
+  region?: string;
+  flow?: { wheels: { name: string; x: number; z: number }[]; step: number; connected: number };
   pilot?: Pilot;
   years?: Years;
   career?: Career;
@@ -127,6 +131,8 @@ export type Driver = Totals & {
   fertile?: number;
 };
 export type Season = {
+  region?: string;
+  flow?: Flow;
   years?: Progress;
   deliveries?: number;
   mode: string;
@@ -152,7 +158,13 @@ export type Match = Season & {
 };
 export type Position = { x: number; z: number; yaw: number; speed: number; meters: number };
 export type Truck = Position & { driver: Driver };
-export type FarmFrame = Frame & { trucks: Truck[]; uid: number; mills: number; millAngle: number[] };
+export type FarmFrame = Frame & {
+  flow?: Flow;
+  trucks: Truck[];
+  uid: number;
+  mills: number;
+  millAngle: number[];
+};
 export type Options = { adaptive: boolean; quality: Quality; sound: boolean; counter: boolean };
 export type Panel = 'pause' | 'garage' | 'map' | 'help' | 'exit' | 'score' | 'lab' | null;
 export type Action =

@@ -263,6 +263,7 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     return <View testID="harvest-history">
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, fontWeight: '700' }}>{view.years?'第 '+(view.years.index+1)+' 年 · ':''}复工 {view.mills} 座磨坊 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>
       <Text numberOfLines={1} style={{color:colors.textSecondary}}>全队 {view.stock} 份</Text>
+      {view.flow&&<Text numberOfLines={1} style={{color:colors.textSecondary}}>云溪梯田 · 水车 {view.flow.opened}/{view.flow.progress.length} · 收割 +{view.flow.bonus}%</Text>}
       {view.deliveries != null && <Text numberOfLines={1} style={{color:colors.textSecondary}}>共同完成 {view.deliveries} 单</Text>}
       {view.players.map((row: import('../harvest/types').Recap) => <View key={row.id} style={{marginTop:spacing.sm}}>
         <Text style={{color:colors.text}} numberOfLines={1}>{row.name}{row.departed ? '（中途离开）' : ''}</Text>

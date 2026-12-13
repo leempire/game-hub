@@ -9,6 +9,7 @@ import { Key, Label, Meter, s, type Glyph, type Layout } from './ui';
 import { amount, clock } from './farm';
 import { YearInfo } from './Years';
 import { Lab } from './Lab';
+import { Wheels, Zones } from './Water';
 import { Pilot } from './Pilot';
 
 function Garage({ state, game, width }: Layout) {
@@ -84,6 +85,7 @@ function Roster({ game, state }: Layout) {
       <Label style={s.gold}>
         本季 {clock(match.frame / v.rules.rate)}　全队 {amount(match.stock)} 份　×{match.bonus}
       </Label>
+      <Wheels state={state} game={game} />
       <View style={[s.box, { padding: 10, gap: 9 }]}>
         {match.years && <YearInfo game={game} state={state} />}
         {v.places.map((site, i) => {
@@ -226,6 +228,22 @@ function Atlas({ state, game, width, height }: Layout) {
             )}
           </Pressable>
         ))}
+        {data.flow &&
+          match.flow &&
+          data.flow.wheels.map((w, i) => (
+            <View
+              pointerEvents="none"
+              key={'wheel' + i}
+              style={[
+                a.mapMark,
+                xy(w.x, w.z),
+                {
+                  backgroundColor: match.flow!.progress[i] >= match.flow!.goal ? c.mint : c.gold,
+                  transform: [{ rotate: '45deg' }],
+                },
+              ]}
+            />
+          ))}
         {data.places.map((p, i) => (
           <View
             pointerEvents="none"
@@ -268,6 +286,7 @@ function Atlas({ state, game, width, height }: Layout) {
           justifyContent: 'center',
         }}
       >
+        <Zones game={game} state={state} zone={f.zone} choose={pick} />
         <View style={s.row}>
           <View style={[a.dot, { backgroundColor: c.crops[f.crop] }]} />
           <Label id="harvest-selected" style={s.fill}>
@@ -308,7 +327,7 @@ function Atlas({ state, game, width, height }: Layout) {
         </ScrollView>
         <Text style={s.note}>
           {auto
-            ? '箭头显示车的位置，地块底部横线表示已派车。自动收割会在选定的麦田往返，跟单会随订单换田。推摇杆或按方向键接管。'
+            ? '箭头显示车的位置，地块底部横线表示已派车。自动收割会在选定的田地往返，跟单会随订单换田。推摇杆或按方向键接管。'
             : '箭头代表收获车。选中田地后，点击导航可将视角对准它，再点巡航出发。遇到树和磨坊时需手动绕行。'}
         </Text>
       </View>
@@ -389,7 +408,7 @@ function Guidance({ game }: Layout) {
       <Label style={s.gold}>开过就能赚谷币</Label>
       <Text style={s.note}>
         按 M 打开地图。初始每格收益为{crops.map((k) => k.name + ' ×' + k.value).join('、')}
-        。亮金色的稀有麦穗再乘 {rare}
+        。亮金色的稀有谷穗再乘 {rare}
         。共享田地的同一格只能收一次，分头开往不同的田地效率更高。
       </Text>
       {!!game.v.data.pilot && (
@@ -461,7 +480,9 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
         testID={'harvest-panel-' + p}
       >
         <View style={[s.row, a.title, { height: tight ? 44 : 52 }]}>
-          <Label style={[s.heading, s.fill, { height: 29 }]}>{titles[p]}</Label>
+          <Label style={[s.heading, s.fill, { height: 29 }]}>
+            {p === 'map' && state.match.flow ? '云溪梯田' : titles[p]}
+          </Label>
           {!state.connected && (
             <Label small style={s.gold}>
               正在重连

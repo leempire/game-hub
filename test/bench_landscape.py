@@ -30,6 +30,8 @@ def data(name):
         if name == "eagle"
         else name
     )
+    if name == "terrace":
+        base = "harvest_terrace"
     raw = (ROOT / "server" / "app" / "game" / f"{base}_land.bin").read_bytes()
     if name in ("otter", "dive"):
         world = Lake(raw)
@@ -40,9 +42,13 @@ def data(name):
     if name == "eagle":
         world = Plateau(raw)
         return dict(game=name, world=world.data, state=wild_sky.start(world))
-    if name == "harvest":
-        world = Prairie(raw)
-        gs = harvest.create([dict(id=i + 1, nickname=str(i)) for i in range(3)], 650)
+    if name in ("harvest", "terrace"):
+        world = Prairie(raw, terrace=name == "terrace")
+        gs = harvest.create(
+            [dict(id=i + 1, nickname=str(i)) for i in range(3)],
+            650,
+            region=world.data.get("region", "prairie"),
+        )
         return dict(game=name, world={**world.data, **harvest.catalog()}, state=harvest.snapshot(gs))
     region, game = (Range(raw), wild) if name == "wild" else (World(raw), ridge)
     return dict(game=name, world=region.data, state=game.start(region))
@@ -61,7 +67,9 @@ def serve(route):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frames", type=int, default=30)
-    parser.add_argument("--game", choices=["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest"])
+    parser.add_argument(
+        "--game", choices=["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest", "terrace"]
+    )
     parser.add_argument("--quality", choices=["low", "high"])
     parser.add_argument(
         "--step", type=int, choices=range(4), default=0, help="固定内部渲染档位，0 为原始分辨率"
@@ -77,7 +85,9 @@ def main():
             args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--use-gl=angle"]
         )
         for name in (
-            [opts.game] if opts.game else ["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest"]
+            [opts.game]
+            if opts.game
+            else ["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest", "terrace"]
         ):
             scene = data(name)
             for quality in [opts.quality] if opts.quality else ["low", "high"]:

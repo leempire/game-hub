@@ -47,7 +47,7 @@ export function YearInfo({ game, state }: Props) {
         })}
       </View>
       <Text style={s.note}>
-        全队近 {book.duration} 秒每收一种麦，产量加 {book.rotation}%。
+        全队近 {book.duration} 秒每收一种作物，产量加 {book.rotation}%。
         {stage.orders
           ? '本年交付 ' + stage.orders + ' 单并达成产量，完成第五座磨坊。'
           : '修复五座磨坊后进入下一年。'}

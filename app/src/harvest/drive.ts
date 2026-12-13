@@ -91,7 +91,8 @@ export class Drive {
     this.heading = this.me.yaw;
     this.millAngle = v.data.places.map(() => 0);
     this.sync(initial);
-    if (!this.me.area) this.hint('向前开进麦田 · 试试巡航和顺风', 6);
+    if (!this.me.area)
+      this.hint(initial.flow ? '云溪梯田 · 分区收割启动水车' : '向前开进麦田 · 试试巡航和顺风', 6);
     this.publish();
   }
   get = () => this.state;
@@ -288,6 +289,21 @@ export class Drive {
     ) {
       this.hint('丰收印 +1 · 到研究页投入', 3.4);
     }
+    if (!initial && !reset && msg.flow && msg.flow.opened > (before.flow?.opened ?? 0)) {
+      const water = msg.flow;
+      const i = water.progress.findIndex(
+        (n, k) => n >= water.goal && (before.flow?.progress[k] ?? 0) < water.goal,
+      );
+      const gate = this.v.data.flow?.wheels[i]?.name ?? '水车';
+      this.hint(
+        (water.opened === water.progress.length ? '全线通水' : gate + '开闸') +
+          ' · 收割 +' +
+          water.bonus +
+          '%',
+        3.35,
+      );
+      this.audio.play('festival');
+    }
     if (!this.samples.length || this.samples[this.samples.length - 1].at < msg.frame)
       this.samples.push({ at: msg.frame, stock: me.stock });
     while (this.samples.length > 1 && this.samples[1].at <= msg.frame - hz * 3) this.samples.shift();
@@ -316,6 +332,7 @@ export class Drive {
       reset ||
       msg.finished ||
       msg.mills !== before.mills ||
+      msg.flow?.opened !== before.flow?.opened ||
       msg.years?.index !== before.years?.index ||
       this.state.pending !== this.pending
     )
@@ -635,6 +652,7 @@ export class Drive {
       uid: this.uid,
       mills: this.match.mills,
       millAngle: this.millAngle,
+      flow: this.match.flow,
       trip: { x: p.x, y: height, z: p.z, yaw: p.yaw, vy: 0, tick: this.match.frame, meters: p.meters },
       lens: { yaw: this.heading, pitch: this.pitch, zoom: 1, aspect },
       photo: this.view === 2,

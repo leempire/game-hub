@@ -357,10 +357,21 @@ export function Controls(props: Layout) {
                 v.data.crops[current.crop].name +
                 ' ×' +
                 (state.match.yields?.[current.crop] ?? v.data.crops[current.crop].value)
-              : '原野通道'}
+              : state.match.flow
+                ? '山间小路'
+                : '原野通道'}
           </Label>
           <Label small id="harvest-speed">
-            {speed} km/h　割幅 {me.width.toFixed(1)} m
+            {state.match.flow && current?.zone != null && v.data.flow
+              ? v.data.flow.wheels[current.zone].name +
+                ' ' +
+                (state.match.flow.progress[current.zone] === state.match.flow.goal
+                  ? '已开闸'
+                  : state.match.flow.progress[current.zone] + '/' + state.match.flow.goal) +
+                ' · +' +
+                state.match.flow.bonus +
+                '%'
+              : speed + ' km/h　割幅 ' + me.width.toFixed(1) + ' m'}
           </Label>
         </View>
       )}

@@ -4,6 +4,7 @@ import type { Actor, LandscapeArt } from '../ridge/scene';
 import { machine, truckPose } from './machine';
 import type { FarmFrame } from './types';
 import type { Farmland } from './farm';
+import { wheel } from './wheel';
 import { wheat } from './wheat';
 
 const wood = 0x824d28,
@@ -160,15 +161,24 @@ function barn(w: number, d: number, h: number) {
 
 export function landscape(v: Farmland): LandscapeArt {
   return {
-    label: '风穗原野三维农场',
-    textures: { grain: require('../../assets/harvest/wheat.png') },
+    label: v.data.flow ? '风穗原野云溪梯田' : '风穗原野三维农场',
+    textures: {
+      grain: v.data.flow
+        ? require('../../assets/harvest/rice.png')
+        : require('../../assets/harvest/wheat.png'),
+    },
     meadow: (x, z) => v.locate(x, z, 0.4) < 0,
-    sun: norm([0.58, 0.58, -0.62]),
+    sun: v.data.flow ? norm([-0.88, 0.479, -0.371]) : norm([0.58, 0.58, -0.62]),
     field: wheat,
     cast(device) {
       const cars = v.data.colors.map((c) => Number.parseInt(c.slice(1), 16));
       const models = new Map<number, ReturnType<Sculpt['upload']>>();
       const towers = [mill(false).upload(device), mill(true).upload(device)];
+      const wheels = v.data.flow ? [wheel(false).upload(device), wheel(true).upload(device)] : null;
+      const dams = v.data.flow?.wheels.map(({ x, z }) => {
+        const y = v.ground(x, z);
+        return { x, y, z, root: pose([x, y, z], -0.31) };
+      });
       const farms = v.data.barns.map(([x, z, w, d, h]) => {
         const y = v.ground(x, z);
         return {
@@ -187,6 +197,23 @@ export function landscape(v: Farmland): LandscapeArt {
       return (frame, eye, hide) => {
         const f = frame as FarmFrame;
         const list: Actor[] = [...farms];
+        if (wheels && dams && f.flow)
+          for (let i = 0; i < dams.length; i++) {
+            const { x, y, z, root } = dams[i];
+            const flowing = f.flow.progress[i] >= f.flow.goal;
+            const rig = skeleton();
+            rig.bones.set(root);
+            rig.put(1, root, [0, 3.62, 0], 0, flowing ? f.clock * 0.62 : 0);
+            list.push({
+              x,
+              y: y + 3.62,
+              z,
+              radius: 5.7,
+              shape: wheels[Number(flowing)],
+              pose: rig.bones,
+              reflect: false,
+            });
+          }
         for (let i = 0; i < bases.length; i++) {
           const { x, y, z, root } = bases[i];
           const rig = skeleton();
