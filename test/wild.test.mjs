@@ -60,6 +60,16 @@ for i in range(32):
  s["found"]=list(range(len(DENS)))
  g.travel(w,s,i%6)
  add(s,[[15,0,0,8],[35,0,-100,10],[7,0,-100,6]]+[[rng.randint(4,24),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(16)] for _ in range(10)])
+from app.game import wild_trails
+for offset in (0,175,480):
+ s=g.start(w)
+ wild_trails.begin(s,0)
+ add(s,[[36,0,-100,1],[8,0,-100,5],[6,0,0,0]]+([[offset,0,0,0]] if offset else [])+[[54,0,100,2]])
+s=g.start(w)
+wild_trails.begin(s,2)
+site=DENS[2]
+s.update(x=site['x'],z=site['z'],y=w.ground(site['x'],site['z']),energy=4)
+add(s,[[1,0,0,0]])
 print(json.dumps(dict(initial=g.start(w),world=w.data,cases=cases)))
 `,
     ],
@@ -450,4 +460,48 @@ print(json.dumps(dict(world=w.data,cases=cases)))
   assert.equal(sample.cases[0].current.pod.best, 3);
   assert.equal(sample.cases[0].current.chapter, 2);
   assert.equal(sample.cases[7].current.water.oxygen, 100);
+});
+
+test('归途时钟精确到模拟帧，奖章只奖励新档，传送回执前不能重复报名', async () => {
+  const { duration, grade, destination } = load('wild/trails');
+  const race = w.data.cycle.trails.races[0];
+  assert.equal(duration(1201, 20, true), '01:00.05');
+  assert.equal(duration(11999, 20, true), '09:59.95');
+  assert.equal(duration(12000, 20), '10:00');
+  assert.equal(grade(race, 0, 20), 0);
+  assert.equal(grade(race, race.gold * 20, 20), 3);
+  assert.equal(grade(race, race.silver * 20 + 1, 20), 1);
+  const { game, run, requests } = pendingGame();
+  game.keyDown('h');
+  assert.equal(game.get().panel, 'trials');
+  game.trial(0);
+  game.trial(1);
+  assert.equal(game.get().busy, true);
+  assert.equal(requests.length, 1);
+  const fresh = clone(initial);
+  fresh.trail.run = { id: 0, leg: 0, since: 0, base: 0 };
+  requests[0].resolve({ revision: 1, state: fresh });
+  await next();
+  assert.equal(game.get().panel, null);
+  assert.equal(destination(w, game.get().wolf), -1);
+  game.keyDown('c');
+  game.keyDown('w');
+  run(36);
+  game.keyUp('w');
+  game.keyDown(' ');
+  run(14);
+  assert.equal(destination(w, game.get().wolf), 0);
+  assert.equal(game.get().mark, 0);
+  game.keyDown('h');
+  const clock = game.get().wolf.tick;
+  run(77);
+  assert.equal(game.get().wolf.tick, clock);
+  const old = game.get().wolf;
+  game.followTrial();
+  game.keyDown('w');
+  run(60);
+  assert.equal(game.get().wolf.trail.last?.medal, 3);
+  assert.equal(old.trail.run.leg, 0);
+  assert.equal(fresh.trail.best[0], 0);
+  assert.equal(initial.trail.run, null);
 });

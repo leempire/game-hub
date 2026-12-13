@@ -2,7 +2,7 @@
 import math
 
 from .landscape import clamp
-from . import wild_pack, wild_cycle
+from . import wild_pack, wild_cycle, wild_trails
 from .wild_world import HUNT as H, RULES as R, Range
 
 
@@ -20,6 +20,7 @@ def start(world: Range):
                 leap=0, ready=0, hit=False, stealth=False, sprint=False, speed=0,
                 beasts=[_animal(i, spawns) for i in range(len(spawns))])
     state['cycle'] = wild_cycle.start()
+    state['trail'] = wild_trails.start()
     if 'family' in world.data:
         state['pack'] = wild_pack.start()
     return state
@@ -83,6 +84,8 @@ def travel(w, s, i):
     if i not in s['found']:
         raise ValueError('先亲自发现这座巢穴')
     d = w.data['places'][i]
+    if 'trail' in s:
+        wild_trails.begin(s, -1)
     _stash(s)
     s.update(x=d['x'], z=d['z'], y=w.ground(d['x'], d['z']), yaw=d['yaw'], leap=0,
              energy=100, speed=0, stealth=False, sprint=False, food=max(55, s['food']))
@@ -260,8 +263,14 @@ def _step(w, s, ax, az, flags):
         s['leap'] -= 1
 
 
+def _trail(w, s):
+    if wild_trails.advance(w, s):
+        _story(s, w.data['hunt'])
+
+
 def advance(w, s, orders):
     # 扑跃和长嗥位只在一批的首帧生效，长按不会重复触发。
     for n, ax, az, flags in orders:
         for frame in range(n):
             _step(w, s, ax, az, flags if not frame else flags & 3)
+            _trail(w, s)

@@ -8,6 +8,7 @@ import { GAME_HELP } from '../help';
 import { s, Key, SwitchAnimal, Meter, type Layout, type Glyph } from './ui';
 import { rank, progress, points } from './sim';
 import type { Panel } from './hunt';
+import { Trails } from './Trails';
 import { WatchKey, Watches } from './Watches';
 import { marked } from './cycle';
 const airTitles = { learn: '金雕的天赋', story: '飞越峡江', map: '台地与风线', controls: '飞行指南' };
@@ -15,6 +16,7 @@ const titles: Record<Exclude<Panel, null>, string> = {
   map: '领地与追踪',
   story: '迁徙故事',
   cycle: '晨昏追迹',
+  trials: '归途试炼',
   learn: '狼的天赋',
   settings: '画面与操作',
   pause: '野境追踪',
@@ -112,6 +114,14 @@ function Story({ game, state }: Layout) {
   return (
     <>
       <WatchKey game={game} state={state} />
+      {p.trail && (
+        <Key
+          id="trial-entry"
+          icon="flag-outline"
+          press={() => game.open('trials')}
+          label={'归途试炼　' + p.trail.best.filter(Boolean).length + ' / ' + p.trail.best.length}
+        />
+      )}
       {p.pod && (
         <Text style={[s.label, s.num]} numberOfLines={1} testID="wild-whales">
           围猎成功 {p.pod.sweeps} 次　单次最多 {p.pod.best} 条
@@ -200,7 +210,7 @@ function Story({ game, state }: Layout) {
           id="story-home"
           icon="home-outline"
           press={() => game.travel(0)}
-          label="回巢交粮"
+          label={p.trail?.run ? '放弃回巢' : '回巢交粮'}
           disabled={state.busy}
           style={a.flex}
         />
@@ -426,7 +436,7 @@ function MapPanel({ game, state, width, height }: Layout) {
           <Key id="mark" label="标记方向" icon="location-outline" press={() => game.markSite(index)} />
           <Key
             id="travel"
-            label={known ? '回巢交粮' : '尚未抵达'}
+            label={known ? (p.trail?.run ? '放弃试炼并回巢' : '回巢交粮') : '尚未抵达'}
             main={known}
             disabled={!known || state.busy}
             icon={known ? 'home-outline' : 'lock-closed-outline'}
@@ -571,6 +581,7 @@ function Pause({ game, state, width, change }: Layout) {
     ['map', '领地地图', 'map-outline'],
     ['story', '迁徙故事', 'book-outline'],
     ['cycle', '晨昏追迹', 'time-outline'],
+    ['trials', '归途试炼', 'flag-outline'],
     ['learn', '狼的天赋', 'sparkles-outline'],
     ['settings', '画面设置', 'options-outline'],
     ['controls', '追踪指南', 'help-circle-outline'],
@@ -599,20 +610,22 @@ function Pause({ game, state, width, change }: Layout) {
         disabled={state.saving}
       />
       <View style={[s.row, { flexWrap: 'wrap' }]}>
-        {nav.map(([k, label, icon]) => (
-          <Key
-            key={k}
-            id={'to-' + k}
-            label={
-              titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod) !== titles[k]
-                ? titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod)
-                : label
-            }
-            icon={icon}
-            style={{ width: width < 381 ? '100%' : '48%', flexGrow: 1, paddingHorizontal: 7 }}
-            press={() => game.open(k)}
-          />
-        ))}
+        {nav
+          .filter(([k]) => k !== 'trials' || state.wolf.trail)
+          .map(([k, label, icon]) => (
+            <Key
+              key={k}
+              id={'to-' + k}
+              label={
+                titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod) !== titles[k]
+                  ? titleOf(k, !!state.wolf.air, !!state.wolf.water, !!state.wolf.pod)
+                  : label
+              }
+              icon={icon}
+              style={{ width: width < 381 ? '100%' : '48%', flexGrow: 1, paddingHorizontal: 7 }}
+              press={() => game.open(k)}
+            />
+          ))}
       </View>
     </>
   );
@@ -657,6 +670,8 @@ export function Panels(props: Layout) {
         <ScrollView key={panel} style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10, padding: 14 }}>
           {panel === 'pause' ? (
             <Pause {...props} />
+          ) : panel === 'trials' ? (
+            <Trails {...props} />
           ) : panel === 'cycle' ? (
             <Watches {...props} />
           ) : panel === 'story' ? (

@@ -1,5 +1,6 @@
 import type { Pod, PodRules } from './pod';
 import { spring, land, type Leopard, type Crags } from './climb';
+import { advanceTrail, copyTrail, type Trail } from './trails';
 import { claim, type Calendar, type Cycle } from './cycle';
 import { credit, companion, type Family, type Pack } from './pack';
 import { swim as diveStep, type DiveRules, type Diver } from './swim';
@@ -71,6 +72,7 @@ export interface Beast {
 }
 export interface Wolf {
   cycle: Cycle;
+  trail?: Trail;
   cat?: Leopard;
   air?: Flight;
   pack?: Pack;
@@ -110,11 +112,13 @@ export interface Command {
   orders: Order[];
   travel?: number;
   rest?: number;
+  trial?: number;
   learn?: number;
 }
-export type Intent = Pick<Command, 'travel' | 'learn' | 'rest'>;
+export type Intent = Pick<Command, 'travel' | 'learn' | 'rest' | 'trial'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
+  ...(s.trail ? { trail: copyTrail(s.trail) } : {}),
   cycle: { offset: s.cycle.offset, marks: s.cycle.marks.slice() },
   ...(s.cat
     ? {
@@ -308,6 +312,10 @@ function pack(w: Habitat, s: Wolf) {
 }
 
 export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
+  move(w, s, ax, az, flags);
+  if (s.trail?.run && advanceTrail(w, s)) story(w, s);
+}
+function move(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
   const { rules: r, hunt: h, limit } = w.data;
   s.tick++;
   if (s.cat && w.data.cat) {

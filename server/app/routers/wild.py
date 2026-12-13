@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
 from app.game import wild, wild_sky, wild_lake, wild_pack, wild_cycle
-from app.game import wild_frost, wild_ocean
+from app.game import wild_frost, wild_ocean, wild_trails
 from app.game.wild_ocean_world import Ocean
 from app.game.wild_frost_world import Massif
 from app.game.wild_lake_world import Lake
@@ -60,15 +60,16 @@ class Command(BaseModel):
     orders: list[tuple[Frames, Axis, Axis, Flags]] = Field(default_factory=list, max_length=200)
     travel: StrictInt | None = Field(None, ge=0, lt=len(DENS))
     learn: StrictInt | None = Field(None, ge=0, lt=len(HUNT['talents']))
+    trial: StrictInt | None = Field(None, ge=-1, lt=wild_trails.COUNT)
     rest: StrictInt | None = Field(None, ge=0, lt=len(wild_cycle.PHASES))
 
     @model_validator(mode='after')
     def validate_batch(self):
         if self.rest is not None and self.travel is None:
             raise ValueError('选时需要回到已发现的巢穴')
-        if self.travel is not None and self.learn is not None:
+        if sum(x is not None for x in (self.travel, self.learn, self.trial)) > 1:
             raise ValueError('请分开执行')
-        if not self.orders and self.travel is None and self.learn is None:
+        if not self.orders and self.travel is None and self.learn is None and self.trial is None:
             raise ValueError('缺少操作')
         if sum(order[0] for order in self.orders) > 200:
             raise ValueError('单次最多提交 200 帧')
@@ -84,6 +85,8 @@ def _load(conn, uid, animal):
         engine, world = ENGINES[animal]
         return dict(revision=0, state=engine.start(world())), ''
     state = json.loads(row['state_json'])
+    if 'trail' not in state:
+        state['trail'] = wild_trails.start()
     if 'cycle' not in state:
         state['cycle'] = wild_cycle.start(state['tick'])
     if animal is None and 'pack' not in state:
@@ -124,7 +127,7 @@ def _apply(action, uid, animal):
     if animal in ("eagle", "otter") and any(flags & 8 for _, _, _, flags in action.orders):
         raise HTTPException(422, '只有灰狼、雪豹和虎鲸可以使用这个动作')
     # 没有选时的旧请求沿用原来的摘要，升级前丢失的回执仍能重试。
-    payload = action.model_dump_json(exclude={'rest'} if action.rest is None else None)
+    payload = action.model_dump_json(exclude={k for k in ('rest', 'trial') if getattr(action, k) is None})
     digest = hashlib.sha256(payload.encode()).hexdigest()
     conn = get_conn()
     try:
@@ -136,6 +139,10 @@ def _apply(action, uid, animal):
         state = data['state']
         engine.advance(world(), state, action.orders)
         try:
+            if action.trial is not None:
+                if action.trial >= 0:
+                    engine.travel(world(), state, 0)
+                wild_trails.begin(state, action.trial)
             if action.learn is not None:
                 engine.learn(state, action.learn)
             if action.travel is not None:
