@@ -46,6 +46,8 @@ interface Tile {
   r: number;
   dx: number;
   dz: number;
+  lo: number;
+  hi: number;
   outside: boolean;
   distance: number;
   lod: { count: number; offset: number }[];
@@ -144,6 +146,8 @@ export function mountains(device: Device, valley: Valley) {
         lod,
         dx: x - local(i),
         dz: z - local(j),
+        lo,
+        hi,
         distance: 0,
         outside: i === 0 || j === 0 || i === n - 49 || j === n - 49,
       });
@@ -151,7 +155,7 @@ export function mountains(device: Device, valley: Valley) {
   device.indices(mesh, indices.subarray(0, k));
   const ordered: Tile[] = [];
   return {
-    draw(visible: Visible, eye: V3, detail: number) {
+    draw(visible: Visible, eye: V3, detail: number, pass?: 'dive' | 'mirror' | 'shore', range = Infinity) {
       gl.bindVertexArray(mesh.array);
       // 优先写入近山深度，让后方被遮挡的远景尽早退出片元处理。
       ordered.length = 0;
@@ -160,6 +164,11 @@ export function mountains(device: Device, valley: Valley) {
         const x = Math.max(0, Math.abs(t.x - eye[0]) - t.dx);
         const z = Math.max(0, Math.abs(t.z - eye[2]) - t.dz);
         t.distance = x * x + z * z;
+        // 大块外山的包围球常包住镜头，用水平包围盒再收紧一次。
+        if (t.distance > range * range) continue;
+        if (pass === 'dive' && t.lo > 0) continue;
+        if (pass === 'mirror' && t.hi < -0.07) continue;
+        if (pass === 'shore' && t.hi < -0.35 && t.distance > 54 * 54) continue;
         ordered.push(t);
       }
       ordered.sort((a, b) => a.distance - b.distance);

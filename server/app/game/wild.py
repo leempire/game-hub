@@ -37,6 +37,10 @@ def learn(s, i, book=H):
 
 
 def progress(s):
+    if 'water' in s:
+        return dict(carp=s['kills'][0], trout=s['kills'][1], gold=s['kills'][2], stock=s['stock'],
+                    west=int(1 in s['found']), twins=int(5 in s['found']), deep=int(s['water']['deep']),
+                    shells=len(s['water']['shells']))
     if 'air' in s:
         count = len(s['air']['used'])
         return dict(hare=s['kills'][0], marmot=s['kills'][1], bird=s['kills'][2],

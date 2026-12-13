@@ -95,7 +95,13 @@ function Status({ game, state, width, height }: Layout) {
           maxFontSizeMultiplier={1.1}
           style={[s.num, s.shadow, { flex: 1, color: c.bone, fontSize: small ? 12 : 13 }]}
         >
-          {task ? task.task + ' ' + n + '/' + task.goal : p.air ? '幼雕归巢　自由飞行' : '族群重聚　自由探索'}
+          {task
+            ? task.task + ' ' + n + '/' + task.goal
+            : p.water
+              ? '家族团聚　自由潜游'
+              : p.air
+                ? '幼雕归巢　自由飞行'
+                : '族群重聚　自由探索'}
         </Text>
         <Ionicons name="chevron-forward" size={13} color={c.bone} style={s.shadow} />
       </Pressable>
@@ -107,7 +113,16 @@ function Bearing({ game, state, width, height }: Layout) {
   const p = state.wolf,
     signal = state.signal;
   const thermal = game.v.data.air?.lift[state.thermal];
-  const waypoint = thermal ? { x: thermal[0], z: thermal[1], name: '风线' } : game.v.data.places[state.mark];
+  const basin = game.v.data.water,
+    water = p.water;
+  const shell = basin?.shells[state.shell];
+  const depth = Math.max(0, -p.y);
+  const arrowTo = state.route[0];
+  const waypoint = shell
+    ? { x: shell[0], z: shell[1], name: '河蚌' }
+    : thermal
+      ? { x: thermal[0], z: thermal[1], name: '风线' }
+      : game.v.data.places[state.mark];
   const air = p.air;
   const alt = Math.round(p.y - game.v.ground(p.x, p.z));
   const delta = waypoint ? Math.round(game.v.ground(waypoint.x, waypoint.z) - p.y) : 0;
@@ -127,7 +142,11 @@ function Bearing({ game, state, width, height }: Layout) {
           (p.sprint ? '振翅上升' : p.stealth ? '压翼下降' : !air?.flying ? '推杆起飞' : '滑翔中'));
   const narrow = width < 525;
   const label = waypoint?.name ?? (signal ? game.v.data.species[signal.kind].name : '');
-  const dir = waypoint ? Math.atan2(waypoint.x - p.x, p.z - waypoint.z) : signal?.heading;
+  const dir = arrowTo
+    ? Math.atan2(arrowTo.x - p.x, p.z - arrowTo.z)
+    : waypoint
+      ? Math.atan2(waypoint.x - p.x, p.z - waypoint.z)
+      : signal?.heading;
   const dist = waypoint ? meters(p, waypoint) : signal?.distance;
   const arrow = angle((dir ?? state.wind) - state.yaw);
   const degrees = (Math.round((state.yaw * 180) / Math.PI) + 360) % 360;
@@ -165,11 +184,11 @@ function Bearing({ game, state, width, height }: Layout) {
           >
             {dist != null
               ? label + '　' + Math.ceil(dist) + ' m'
-              : (air ? '航向　' : '风向　') + degrees + '°'}
+              : (air || water ? '航向　' : '风向　') + degrees + '°'}
           </Text>
         </View>
         <View style={[s.row, { gap: 5 }]}>
-          {!air && (
+          {!air && !water && (
             <Ionicons
               name="arrow-up-outline"
               size={12}
@@ -187,17 +206,54 @@ function Bearing({ game, state, width, height }: Layout) {
                 fontSize: 11,
                 color: air?.thermal != null && air.thermal >= 0 ? c.river : c.mist,
                 textAlign: 'center',
-                width: air ? 136 : undefined,
+                width: air || water ? 136 : undefined,
               },
             ]}
           >
-            {air
-              ? guidance + ' · 离地 ' + alt + ' m'
-              : waypoint
-                ? '巢穴标记'
-                : (signal?.status ?? '嗅闻寻找足迹')}
+            {water
+              ? (arrowTo
+                  ? '绕过岛岸'
+                  : shell
+                    ? '下潜贴近'
+                    : waypoint
+                      ? '巢穴标记'
+                      : (signal?.status ?? '触须感知')) +
+                ' · ' +
+                depth.toFixed(1) +
+                ' m'
+              : air
+                ? guidance + ' · 离地 ' + alt + ' m'
+                : waypoint
+                  ? '巢穴标记'
+                  : (signal?.status ?? '嗅闻寻找足迹')}
           </Text>
         </View>
+        {water && basin && (
+          <View style={{ width: 133 }}>
+            <Meter
+              value={water.oxygen * 0.01}
+              height={3}
+              color={water.oxygen <= basin.low ? c.honey : c.river}
+            />
+            <Text
+              testID="wild-oxygen"
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.07}
+              style={[
+                s.num,
+                {
+                  fontSize: 11,
+                  textAlign: 'center',
+                  color: water.oxygen <= basin.low ? c.honey : c.bone,
+                  marginTop: 3,
+                },
+              ]}
+            >
+              {water.gasping ? '自动换气' : p.y >= basin.breath ? '水面换气' : '剩余气息'}　
+              {Math.ceil(water.oxygen)}%
+            </Text>
+          </View>
+        )}
       </Pressable>
       {!narrow && (
         <Text numberOfLines={1} style={[s.num, s.shadow, { fontSize: 12, marginTop: 5, color: c.bone }]}>
@@ -273,14 +329,17 @@ export function Controls(props: Layout) {
   const large = Math.floor(size * 1.32),
     r = 13;
   const sky = !!state.wolf.air;
-  const jump = sky ? '俯冲' : '扑跃';
+  const water = !!state.wolf.water;
+  const jump = water ? '突进' : sky ? '俯冲' : '扑跃';
   const bright = state.canLeap && !!state.signal?.leap;
   const tip =
     state.notice ||
     (width > 970 && state.wolf.tick < 280
-      ? sky
-        ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
-        : 'WASD 移动　C 潜行　空格扑跃'
+      ? water
+        ? 'WASD 游动　C 下潜　R 上浮　空格突进'
+        : sky
+          ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
+          : 'WASD 移动　C 潜行　空格扑跃'
       : '');
   const compact = width < 605;
   return (
@@ -335,7 +394,7 @@ export function Controls(props: Layout) {
               ? ((state.wolf.ready - state.wolf.tick) / game.v.rules.rate).toFixed(1) + ' s'
               : jump
         }
-        name={sky ? 'arrow-down-circle' : 'paw'}
+        name={water ? 'flash' : sky ? 'arrow-down-circle' : 'paw'}
         right={r + 6}
         bottom={19}
         size={large}
@@ -346,7 +405,7 @@ export function Controls(props: Layout) {
       />
       <Action
         id="scent"
-        label={sky ? '鹰眼' : '嗅闻'}
+        label={water ? '触须' : sky ? '鹰眼' : '嗅闻'}
         name={sky ? 'scan-outline' : 'radio-outline'}
         right={r + large + 13}
         bottom={15}
@@ -356,8 +415,8 @@ export function Controls(props: Layout) {
       />
       <Action
         id="stalk"
-        label={sky ? '压翼' : '潜行'}
-        name={sky ? 'chevron-down' : 'footsteps-outline'}
+        label={water ? (state.mode === 1 ? '定深' : '下潜') : sky ? '压翼' : '潜行'}
+        name={sky || water ? 'chevron-down' : 'footsteps-outline'}
         right={r + large - 2}
         bottom={size + 22}
         size={size}
@@ -366,8 +425,8 @@ export function Controls(props: Layout) {
       />
       <Action
         id="dash"
-        label={sky ? '振翅' : '疾跑'}
-        name={sky ? 'chevron-up' : 'flash-outline'}
+        label={water ? (state.mode === 2 ? '定深' : '上浮') : sky ? '振翅' : '疾跑'}
+        name={sky || water ? 'chevron-up' : 'flash-outline'}
         right={r}
         bottom={large + 26}
         size={size}
@@ -380,7 +439,7 @@ export function Controls(props: Layout) {
           style={[
             a.notice,
             {
-              bottom: compact ? (width < height ? 183 : 14) : 21,
+              bottom: compact ? (width < height ? 142 : 14) : 21,
               maxWidth: Math.max(106, Math.min(365, width < height ? width - 45 : width - 321)),
             },
           ]}

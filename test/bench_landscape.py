@@ -1,4 +1,5 @@
 """复测三维场景固定路线。不读账号、启动服务或访问外部网络。"""
+
 import argparse
 import json
 from pathlib import Path
@@ -9,8 +10,9 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'server'))
-from app.game import harvest, ridge, wild, wild_sky
+sys.path.insert(0, str(ROOT / "server"))
+from app.game import harvest, ridge, wild, wild_sky, wild_lake
+from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
 from app.game.harvest_world import Prairie
 from app.game.wild_world import Range
@@ -18,52 +20,59 @@ from app.game.ridge_world import World
 
 
 def data(name):
-    base = 'wild_sky' if name == 'eagle' else name
-    raw = (ROOT / 'server' / 'app' / 'game' / f'{base}_land.bin').read_bytes()
-    if name == 'eagle':
+    base = "wild_lake" if name in ("otter", "dive") else "wild_sky" if name == "eagle" else name
+    raw = (ROOT / "server" / "app" / "game" / f"{base}_land.bin").read_bytes()
+    if name in ("otter", "dive"):
+        world = Lake(raw)
+        return dict(game=name, world=world.data, state=wild_lake.start(world))
+    if name == "eagle":
         world = Plateau(raw)
         return dict(game=name, world=world.data, state=wild_sky.start(world))
-    if name == 'harvest':
+    if name == "harvest":
         world = Prairie(raw)
-        gs = harvest.create([dict(id=i+1, nickname=str(i)) for i in range(3)], 650)
+        gs = harvest.create([dict(id=i + 1, nickname=str(i)) for i in range(3)], 650)
         return dict(game=name, world={**world.data, **harvest.catalog()}, state=harvest.snapshot(gs))
-    region, game = (Range(raw), wild) if name == 'wild' else (World(raw), ridge)
+    region, game = (Range(raw), wild) if name == "wild" else (World(raw), ridge)
     return dict(game=name, world=region.data, state=game.start(region))
 
 
 def serve(route):
     path = urlsplit(route.request.url).path
-    if path == '/':
-        return route.fulfill(body='<canvas width="844" height="390"></canvas>', content_type='text/html')
-    asset = (ROOT / 'app' / path.lstrip('/')).resolve()
-    if asset.is_relative_to(ROOT / 'app' / 'assets') and asset.is_file():
+    if path == "/":
+        return route.fulfill(body='<canvas width="844" height="390"></canvas>', content_type="text/html")
+    asset = (ROOT / "app" / path.lstrip("/")).resolve()
+    if asset.is_relative_to(ROOT / "app" / "assets") and asset.is_file():
         return route.fulfill(path=asset)
     return route.abort()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--frames', type=int, default=30)
-    parser.add_argument('--game', choices=['ridge', 'wild', 'eagle', 'harvest'])
-    parser.add_argument('--quality', choices=['low', 'high'])
+    parser.add_argument("--frames", type=int, default=30)
+    parser.add_argument("--game", choices=["ridge", "wild", "eagle", "otter", "dive", "harvest"])
+    parser.add_argument("--quality", choices=["low", "high"])
     opts = parser.parse_args()
     if not 5 <= opts.frames <= 300:
-        parser.error('帧数应为 5 到 300')
-    script = subprocess.check_output(['node', Path(__file__).with_suffix('.cjs')], text=True)
+        parser.error("帧数应为 5 到 300")
+    script = subprocess.check_output(["node", Path(__file__).with_suffix(".cjs")], text=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--use-gl=angle'])
-        for name in ([opts.game] if opts.game else ['ridge', 'wild', 'eagle', 'harvest']):
+        browser = pw.chromium.launch(
+            args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--use-gl=angle"]
+        )
+        for name in [opts.game] if opts.game else ["ridge", "wild", "eagle", "otter", "dive", "harvest"]:
             scene = data(name)
-            for quality in ([opts.quality] if opts.quality else ['low', 'high']):
+            for quality in [opts.quality] if opts.quality else ["low", "high"]:
                 page = browser.new_page(viewport=dict(width=844, height=390))
-                page.route('**/*', serve)
-                page.goto('https://scene.invalid/')
+                page.route("**/*", serve)
+                page.goto("https://scene.invalid/")
                 page.add_script_tag(content=script)
-                result = page.evaluate('args=>window.landscape(args)', dict(scene, quality=quality, count=opts.frames))
+                result = page.evaluate(
+                    "args=>window.landscape(args)", dict(scene, quality=quality, count=opts.frames)
+                )
                 print(json.dumps(result), flush=True)
                 page.close()
         browser.close()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

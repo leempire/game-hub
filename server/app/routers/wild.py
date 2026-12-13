@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
-from app.game import wild, wild_sky
+from app.game import wild, wild_sky, wild_lake
+from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
 from app.game.wild_world import DENS, HUNT, Range
 from app.security import get_current_user_id
@@ -30,8 +31,13 @@ def plateau():
     return Plateau(Path(wild.__file__).with_name('wild_sky_land.bin').read_bytes())
 
 
-Animal = Literal['eagle']
-ENGINES = {None: (wild, region), 'eagle': (wild_sky, plateau)}
+@lru_cache(maxsize=1)
+def lake():
+    return Lake(Path(wild.__file__).with_name('wild_lake_land.bin').read_bytes())
+
+
+Animal = Literal['eagle', 'otter']
+ENGINES = {None: (wild, region), 'eagle': (wild_sky, plateau), 'otter': (wild_lake, lake)}
 
 
 class Command(BaseModel):

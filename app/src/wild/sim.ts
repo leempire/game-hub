@@ -1,3 +1,4 @@
+import { swim as diveStep, type DiveRules, type Diver } from './swim';
 import { fly, type Flight, type Sky } from './air';
 import { Valley, clamp, type Region, type Species, type Order } from '../ridge/world';
 
@@ -42,12 +43,15 @@ export interface HuntRules {
 }
 export interface WildRegion extends Region {
   air?: Sky;
+  water?: DiveRules;
+  levels?: number[];
   hunt: HuntRules;
   spawns: [number, number, number][];
   species: Prey[];
 }
 export class Habitat extends Valley<WildRegion> {}
 export interface Beast {
+  y?: number;
   x: number;
   z: number;
   yaw: number;
@@ -59,6 +63,7 @@ export interface Beast {
 }
 export interface Wolf {
   air?: Flight;
+  water?: Diver;
   tick: number;
   meters: number;
   x: number;
@@ -97,6 +102,7 @@ export interface Command {
 export type Intent = Pick<Command, 'travel' | 'learn'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
+  ...(s.water ? { water: { ...s.water, shells: s.water.shells.slice() } } : {}),
   ...(s.air ? { air: { ...s.air, used: s.air.used.slice() } } : {}),
   talents: s.talents.slice(),
   found: s.found.slice(),
@@ -112,6 +118,12 @@ export const wind = (w: Habitat, tick: number) => {
   return base + Math.sin(tick * period) * swing + tick * drift;
 };
 export const progress = (s: Wolf): Record<string, number> => ({
+  carp: s.kills[0],
+  trout: s.kills[1],
+  gold: s.kills[2],
+  deep: Number(s.water?.deep ?? false),
+  shells: s.water?.shells.length ?? 0,
+  twins: Number(s.found.includes(5)),
   hare: s.kills[0],
   deer: s.kills[1],
   goat: s.kills[2],
@@ -255,6 +267,20 @@ function pack(w: Habitat, s: Wolf) {
 export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
   const { rules: r, hunt: h, limit } = w.data;
   s.tick++;
+  if (s.water && w.data.water) {
+    diveStep(
+      w,
+      s,
+      ax,
+      az,
+      flags,
+      (i) => factor(w, s, i),
+      (a, k, hidden) => capture(w, s, a, k, hidden),
+      () => story(w, s),
+    );
+    sites(w, s);
+    return;
+  }
   if (s.air && w.data.air) {
     const known = s.air.used.length;
     const dive = fly(w, s, ax, az, flags, (i) => factor(w, s, i));

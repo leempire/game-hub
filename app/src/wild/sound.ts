@@ -22,8 +22,18 @@ const wind = {
   howl: require('../../assets/wild/eagle.wav'),
   sniff: sources.talent,
 };
-export function soundscape(sky = false): Audio & { dispose(): void } {
-  const m = mixer(sky ? wind : sources);
+const lake = {
+  ...sources,
+  pines: require('../../assets/wild/lake.wav'),
+  jump: require('../../assets/wild/surge.wav'),
+  talent: require('../../assets/wild/pearl.wav'),
+  howl: require('../../assets/wild/otter.wav'),
+  sniff: require('../../assets/wild/bubbles.wav'),
+  step: require('../../assets/wild/bubbles.wav'),
+  alert: sources.water,
+};
+export function soundscape(sky = false, water = false): Audio & { dispose(): void } {
+  const m = mixer(water ? lake : sky ? wind : sources);
   let tick = -8,
     paw = 0;
   return {
@@ -35,6 +45,21 @@ export function soundscape(sky = false): Audio & { dispose(): void } {
     },
     mix(s, swim) {
       if (!m.active) return;
+      if (s.water) {
+        const surface = s.y >= -0.43;
+        if (s.tick - tick >= 5 || tick > s.tick) {
+          tick = s.tick;
+          m.layer('pines', surface ? 0.08 : 0.31 + Math.abs(s.water.vy) * 0.006, 0.9);
+          m.layer('birds', surface ? 0.13 : 0, 0.88);
+          m.layer('shore', surface ? 0.36 : 0.036, 0.94);
+        }
+        const stroke = Math.floor(s.meters * 0.32);
+        if (stroke !== paw && s.speed > 1 && !s.leap) {
+          paw = stroke;
+          m.start(surface ? 'water' : 'step', false, surface ? 0.19 : 0.117, 0.84 + (stroke % 4) * 0.066);
+        }
+        return;
+      }
       if (s.tick - tick >= 4 || tick > s.tick) {
         tick = s.tick;
         m.layer(
