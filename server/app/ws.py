@@ -3540,6 +3540,8 @@ def _harvest_action(room: dict, uid: int, data: dict):
         harvest.activate(gs, uid)
     elif op == "buy":
         harvest.buy(gs, uid, data.get("index"), data.get("level"))
+    elif op == "modify":
+        harvest.modify(gs, uid, data.get("index"), data.get("level"))
     elif op == "assign":
         harvest.assign(gs, uid, data.get("index"), data.get("revision"))
     elif op == "research":

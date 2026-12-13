@@ -4,7 +4,7 @@ import math
 import random
 
 from .landscape import clamp
-from . import harvest_terrace as terrace
+from . import harvest_terrace as terrace, harvest_relics as relics
 from . import harvest_pilot as pilot, harvest_years as years, harvest_career as career
 from .harvest_world import CELL, CROPS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
 
@@ -152,6 +152,10 @@ def invest(gs, uid, index, level):
     years.invest(gs, _active(gs, uid), index, level)
 
 
+def modify(gs, uid, i, level):
+    relics.tune(gs, _active(gs, uid), i, level)
+
+
 def _cooldown(p):
     return POWER["cooldown"] - (4 if p.get("tech", NONE)[0] else 0)
 
@@ -166,11 +170,14 @@ def _helper(p, frame, orders=0):
     if mechanical >= 4 and p["overtime"] > frame:
         units *= 2
     units = units * (100 + career.power(p, career.FITTER)) // 100
+    if "mods" in p:
+        units = relics.helper(units, p)
     return years.process(p, units, orders) if "seals" in p else units
 
 
 def catalog():
     return dict(
+        relics=relics.CATALOG,
         career=career.CATALOG,
         years=years.CATALOG,
         pilot=pilot.PILOT,
@@ -247,6 +254,7 @@ def create(players, seed, mode="standard", *, medals=None, region="prairie"):
         gs.update(region=region, flow=terrace.begin(n))
     career.attach(gs, medals or {})
     years.init(gs)
+    relics.begin(gs)
     return gs
 
 
@@ -489,6 +497,8 @@ def advance(gs, online, world):
     order = gs.get("order")
     premium = 100 + RESEARCH["festival"] if order and order["until"] > frame else 100
     # 各玩家本帧使用相同的加成，轮换重叠地块的先后手。
+    hunt = gs.get("relics")
+    shared = hunt["bonus"] if hunt else 0
     irrigation = gs["flow"]["bonus"] if "flow" in gs else 0
     for i in range(len(players)):
         p = players[(i + frame) % len(players)]
@@ -497,6 +507,8 @@ def advance(gs, online, world):
             stop(gs, p["id"])
             continue
         _move(gs, world, p, frame)
+        if hunt:
+            relics.search(hunt, p)
         width, _, factor = effects(p, frame)
         amount = 0
         if p["speed"] or frame % HZ == 0:
@@ -508,6 +520,8 @@ def advance(gs, online, world):
             if frame % HZ == 0
             else 0
         )
+        if amount and hunt:
+            amount = relics.field(amount, p, frame, shared)
         if irrigation:
             amount = amount * (100 + irrigation) // 100
         if order:
@@ -582,6 +596,7 @@ def summary(gs):
     return dict(
         game="harvest",
         **terrace.report(gs),
+        **relics.report(gs),
         **({"years": years.report(gs)} if "years" in gs else {}),
         deliveries=gs.get("order", {}).get("batch", 0),
         stock=gs["stock"],
@@ -609,6 +624,7 @@ def summary(gs):
                     "guided",
                     "seals",
                     "extra_seals",
+                    "mods",
                 )
                 if k in p
             }
@@ -632,6 +648,7 @@ def snapshot(gs, since=None):
     orders = gs.get("order", {}).get("batch", 0)
     result = dict(
         **terrace.report(gs),
+        **relics.report(gs),
         frame=frame,
         seed=gs["seed"],
         mode=gs["mode"],
@@ -657,6 +674,8 @@ def snapshot(gs, since=None):
     )
     for row in result["players"]:
         p = gs["players"][row["id"]]
+        if "mods" in p:
+            row.update(mods=p["mods"][:], gears=gs["relics"]["count"] - sum(p["mods"]))
         if "career" in p:
             row["career"] = career.report(gs, p)
     if papers is not None:

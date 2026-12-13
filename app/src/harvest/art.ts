@@ -159,6 +159,53 @@ function barn(w: number, d: number, h: number) {
   return m;
 }
 
+// 铜质风仪的圆环、刻度与珐琅指针。随目标一起显现，镜面与远景无需重复绘制。
+function compass() {
+  const m = new Sculpt(false);
+  const brass = 0xf7b045;
+  m.rod([0, 0, 0], [0, 2.31, 0], 0.062, 0.044, brass, M.Alloy, 8);
+  m.ellipsoid([0, 2.28, 0], [0.18, 0.16, 0.18], brass, M.Alloy);
+  m.at([0, 3.14, 0], 0, () => {
+    const turn = (Math.PI * 2) / 24;
+    for (let i = 0; i < 24; i++) {
+      const u = i * turn,
+        v = u + turn;
+      m.rod(
+        [Math.sin(u) * 0.82, Math.cos(u) * 0.82, 0],
+        [Math.sin(v) * 0.82, Math.cos(v) * 0.82, 0],
+        0.064,
+        0.064,
+        brass,
+        M.Alloy,
+        6,
+      );
+      if (i % 3 === 0)
+        m.rod(
+          [Math.sin(u) * 0.62, Math.cos(u) * 0.62, 0],
+          [Math.sin(u) * 0.82, Math.cos(u) * 0.82, 0],
+          0.019,
+          0.04,
+          0xffec8c,
+          M.Glow,
+          5,
+        );
+    }
+    for (const a of pair) {
+      m.rod(
+        [0, 0, 0],
+        [0.32 * a, 0.6 * a, 0],
+        0.163,
+        0.01,
+        a === 1 ? 0xf55422 : 0xfff1ae,
+        a === 1 ? M.Shell : M.Glow,
+        4,
+      );
+    }
+    m.ellipsoid([0, 0, 0], [0.129, 0.129, 0.175], brass, M.Alloy);
+  });
+  return m;
+}
+
 export function landscape(v: Farmland): LandscapeArt {
   return {
     label: v.data.flow ? '风穗原野云溪梯田' : '风穗原野三维农场',
@@ -173,6 +220,7 @@ export function landscape(v: Farmland): LandscapeArt {
     cast(device) {
       const cars = v.data.colors.map((c) => Number.parseInt(c.slice(1), 16));
       const models = new Map<number, ReturnType<Sculpt['upload']>>();
+      const needle = v.data.relics ? compass().upload(device) : null;
       const towers = [mill(false).upload(device), mill(true).upload(device)];
       const wheels = v.data.flow ? [wheel(false).upload(device), wheel(true).upload(device)] : null;
       const dams = v.data.flow?.wheels.map(({ x, z }) => {
@@ -197,6 +245,22 @@ export function landscape(v: Farmland): LandscapeArt {
       return (frame, eye, hide) => {
         const f = frame as FarmFrame;
         const list: Actor[] = [...farms];
+        if (needle && f.relics) {
+          for (const { x, z } of f.relics.pieces) {
+            if (x == null || z == null || (eye[0] - x) ** 2 + (eye[2] - z) ** 2 > 72 * 72) continue;
+            const y = v.ground(x, z),
+              yaw = Math.atan2(eye[0] - x, eye[2] - z) + 0.32 * Math.sin(f.clock * 2);
+            list.push({
+              x,
+              y: y + 2,
+              z,
+              shape: needle,
+              radius: 2.2,
+              pose: pose([x, y, z], yaw),
+              reflect: false,
+            });
+          }
+        }
         if (wheels && dams && f.flow)
           for (let i = 0; i < dams.length; i++) {
             const { x, y, z, root } = dams[i];
