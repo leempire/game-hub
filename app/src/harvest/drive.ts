@@ -204,14 +204,16 @@ export class Drive {
       op === 'buy' ||
       op === 'research' ||
       op === 'navigator' ||
+      op === 'seal' ||
+      op === 'invest' ||
       op === 'work' ||
       op === 'dispatch' ||
       msg.frame > this.pendingFrame + hz * 3
     )
       this.pending = -1;
-    if (op === 'navigator') {
+    if (op === 'navigator' || op === 'invest' || op === 'seal') {
       this.audio.play('upgrade');
-      this.hint('导航仪已升级');
+      this.hint(op === 'invest' ? '印记已生效' : op === 'seal' ? '丰收印 +1' : '导航仪已升级');
     }
     if ((op === 'work' || op === 'dispatch') && me.pilot) {
       this.mark = -1;
@@ -255,7 +257,14 @@ export class Drive {
         this.hint('交付第 ' + msg.order.batch + ' 单 · 全队丰收' + (found ? ' · 图纸 +1' : ''), 3.4);
         this.audio.play('mill');
       }
-      if (msg.mills > before.mills && !msg.finished) {
+      if (msg.years && before.years && msg.years.index > before.years.index) {
+        this.hint(
+          '第 ' + (msg.years.index + 1) + ' 年 · ' + this.v.data.crops[msg.years.crop].name + ' 丰产',
+          4.2,
+        );
+        this.audio.play('festival');
+        this.count++;
+      } else if (msg.mills > before.mills && !msg.finished) {
         this.hint(this.v.data.places[msg.mills - 1].name + '复工 · 全队 ×' + msg.bonus, 3.6);
         this.audio.play('mill');
         this.count++;
@@ -264,6 +273,12 @@ export class Drive {
     }
     if (!initial && !reset && msg.pilot_ready && !before.pilot_ready) {
       this.hint('地图已解锁自动收割 · 图纸 +1', 3.8);
+    } else if (
+      msg.years &&
+      before.years?.index === msg.years.index &&
+      msg.years.earned > before.years.earned
+    ) {
+      this.hint('丰收印 +1 · 到研究页投入', 3.4);
     }
     if (!this.samples.length || this.samples[this.samples.length - 1].at < msg.frame)
       this.samples.push({ at: msg.frame, stock: me.stock });
@@ -293,6 +308,7 @@ export class Drive {
       reset ||
       msg.finished ||
       msg.mills !== before.mills ||
+      msg.years?.index !== before.years?.index ||
       this.state.pending !== this.pending
     )
       this.publish();
@@ -453,6 +469,15 @@ export class Drive {
     const level = this.me.tech?.[index];
     if (level != null && this.command('research', { index, level })) {
       this.pending = this.v.data.upgrades.length + index;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  invest(index?: number) {
+    if (this.panel !== 'lab' || this.pending !== -1 || !this.match.years) return;
+    const level = index == null ? this.me.extra_seals : this.me.seals?.[index];
+    if (level != null && this.command(index == null ? 'seal' : 'invest', { index, level })) {
+      this.pending = this.v.data.upgrades.length + 12 + (index ?? -1);
       this.pendingFrame = this.match.frame;
       this.publish();
     }

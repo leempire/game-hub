@@ -325,6 +325,10 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
                             "swap_request", "swap_respond", "surrender", "leave"):
             return
     if room["game"] == "harvest":
+        if msg_type == "harvest_ack":
+            if rm.user_in_game(room, user_id):
+                _harvest_ack(room["game_state"], _connections.get(code, {}).get(user_id), data)
+            return
         if msg_type in ("harvest_drive", "harvest_action"):
             if not rm.user_in_game(room, user_id):
                 return
@@ -3531,6 +3535,11 @@ def _harvest_action(room: dict, uid: int, data: dict):
         harvest.buy(gs, uid, data.get("index"), data.get("level"))
     elif op == "research":
         harvest.research(gs, uid, data.get("index"), data.get("level"))
+    elif op in ("invest", "seal"):
+        index = data.get("index") if op == "invest" else None
+        if op == "invest" and type(index) is not int:
+            raise ValueError("请选择一条印记路线")
+        harvest.invest(gs, uid, index, data.get("level"))
     elif op == "navigator":
         harvest.tune(gs, uid, data.get("level"))
     elif op in ("work", "dispatch"):
@@ -3548,6 +3557,18 @@ def _harvest_action(room: dict, uid: int, data: dict):
         _harvest_send(gs, connection, {}, op)
 
 
+def _harvest_ack(gs, connection, data):
+    """每条连接只确认已经收到的帧，旧版本不发送此包，仍按原频率接收。"""
+    seed, frame = data.get("seed"), data.get("frame")
+    if connection is None or type(seed) is not int or seed != gs["seed"]:
+        return
+    if type(frame) is not int or not 0 <= frame <= gs["frame"]:
+        return
+    prior, ack = getattr(connection, "_harvest_ack", (None, -1))
+    if prior != seed or frame > ack:
+        connection._harvest_ack = (seed, frame)
+
+
 def _harvest_send(gs: dict, connection, cache: dict, op=None):
     # 每条连接的游标只在成功入队后移动。慢连接恢复时取缺失区间，超出窗口自动补全。
     if op is None and _pending_send(connection) is not None:
@@ -3555,6 +3576,12 @@ def _harvest_send(gs: dict, connection, cache: dict, op=None):
     season, cursor = getattr(connection, "_harvest_at", (None, None))
     if season != gs["seed"] or op == "sync":
         cursor = None
+    if op is None and cursor is not None:
+        last, ack = getattr(connection, "_harvest_ack", (None, -1))
+        # 先留出半秒以容纳传输延迟。客户端尚未刷新时最多每两秒再发一次状态。
+        # 低于四秒增量保留窗，兼顾慢端恢复和连接保活。
+        if last == season and cursor - ack >= harvest.HZ // 2 and gs["frame"] - cursor < 2 * harvest.HZ:
+            return
     if cursor not in cache:
         message = {"type": "harvest_state", "game": harvest.snapshot(gs, cursor)}
         if op:

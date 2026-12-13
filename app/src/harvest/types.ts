@@ -26,6 +26,24 @@ export type Research = {
   duration: number;
   festival: number;
 };
+export type Years = {
+  stages: { name: string; verb: string; crop: number; orders: number; bonus: number[] }[];
+  tracks: Research['tracks'];
+  costs: number[];
+  duration: number;
+  rotation: number;
+  premium: number;
+};
+export type Progress = {
+  index: number;
+  base: number;
+  marks: number[];
+  earned: number;
+  remaining: number;
+  crop: number;
+  rotation: number;
+  varieties: number[];
+};
 export type Order = { batch: number; crop: number; goal: number; current: number; until: number };
 export type Pilot = {
   unlock: string;
@@ -35,6 +53,7 @@ export type Pilot = {
 };
 export type Farm = Region & {
   pilot?: Pilot;
+  years?: Years;
   research?: Research;
   fields: Field[];
   cell: number;
@@ -61,6 +80,8 @@ export type Totals = {
   fulfilled?: number;
   navigator?: number;
   guided?: number;
+  seals?: number[];
+  extra_seals?: number;
 };
 export type Driver = Totals & {
   x: number;
@@ -78,12 +99,20 @@ export type Driver = Totals & {
   helper: number;
   output?: number;
   papers?: number;
+  available?: number;
   cooldown?: number;
   pilot?: { field: number; follow: boolean; working: boolean } | null;
   overtime?: number;
   fertile?: number;
 };
-export type Season = { deliveries?: number; mode: string; stock: number; mills: number; reason: string };
+export type Season = {
+  years?: Progress;
+  deliveries?: number;
+  mode: string;
+  stock: number;
+  mills: number;
+  reason: string;
+};
 export type Summary = Season & { game: 'harvest'; goal: number; seconds: number; players: Totals[] };
 export type Match = Season & {
   order?: Order;
@@ -114,6 +143,8 @@ export type Action =
   | 'navigator'
   | 'work'
   | 'dispatch'
+  | 'invest'
+  | 'seal'
   | 'brake';
 export type Request =
   | { type: 'harvest_drive'; seed: number; dx: number; dz: number; seq: number }
