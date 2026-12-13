@@ -7,11 +7,8 @@ Strategy summary (from research on Dots and Boxes theory):
 1. Always complete a box if possible (free point + extra turn).
 2. Never draw the 3rd side of a box (gifts opponent a free box).
 3. If forced to open, pick an edge that minimizes chain exposure.
-4. Double-cross: when claiming a long chain, leave last 2 boxes
-   (sacrifice 2 to retain control). Implemented as a heuristic.
-
-For the 5×5 dot grid (4×4 = 16 boxes), full minimax is too expensive.
-The heuristic approach produces solid play within ~100ms.
+4. Hard searches late positions exactly, including giving up boxes to retain
+   control of the remaining chains.
 """
 
 import copy
@@ -28,6 +25,8 @@ from app.game.dots import (
     PLAYER2,
 )
 
+_EXACT_ENDGAME_EDGES = 16
+
 
 def best_move(gs: dict, difficulty="normal", rng=None) -> tuple[str, int, int] | None:
     """Choose the best edge for the current player.
@@ -40,7 +39,7 @@ def best_move(gs: dict, difficulty="normal", rng=None) -> tuple[str, int, int] |
     level = normalize_difficulty(difficulty)
     if level == "easy":
         return (rng or random).choice(legal)
-    if level == "hard" and len(legal) <= 12:
+    if level == "hard" and len(legal) <= _EXACT_ENDGAME_EDGES:
         return _solve_endgame(gs, legal)
     player = gs["next"]
     # Phase 1: complete any boxes (greedy — always take free points)
@@ -220,37 +219,43 @@ def _solve_endgame(gs: dict, legal: list) -> tuple[str, int, int]:
     """Exact remaining-box minimax; extra turns keep the same score perspective.
 
     An occupancy mask is sufficient: claimed boxes cannot touch an unplayed edge.
-    Twelve edges bound the cache to 4096 states and avoid a wall-clock dependency.
+    Sixteen edges cap the cache at 65,536 states and avoid a wall-clock dependency.
     """
+    boundary = 1 << len(legal)  # 外边只邻接一格，另一侧的掩码永远无法填满。
+    edge_bits = {edge: 1 << index for index, edge in enumerate(legal)}
     adjacent = []
     for edge in legal:
         boxes = []
         for y, x in _adjacent_boxes(*edge):
             if not (0 <= y < gs["rows"] and 0 <= x < gs["cols"]):
                 continue
-            sides = {( "h", y, x), ("h", y + 1, x),
-                     ("v", y, x), ("v", y, x + 1)}
-            mask = sum(1 << i for i, e in enumerate(legal) if e in sides)
+            sides = (("h", y, x), ("h", y + 1, x), ("v", y, x), ("v", y, x + 1))
+            mask = sum(edge_bits.get(side, 0) for side in sides)
             boxes.append(mask)
-        adjacent.append(boxes)
-    full = (1 << len(legal)) - 1
+        adjacent.append((boxes[0], boxes[1] if len(boxes) == 2 else boundary))
+    full = boundary - 1
+
+    def move_score(mask, bit):
+        after = mask | bit
+        near, far = adjacent[bit.bit_length() - 1]
+        gain = (after & near == near) + (after & far == far)
+        future = solve(after)
+        return gain + future if gain else -future
 
     @lru_cache(None)
     def solve(mask):
-        if mask == full:
-            return 0, None
-        best, choice = -999, None
-        for i in range(len(legal)):
-            bit = 1 << i
-            if mask & bit:
-                continue
-            after = mask | bit
-            gain = sum(after & box == box for box in adjacent[i])
-            future, _ = solve(after)
-            score = gain + future if gain else -future
+        remaining = full ^ mask
+        if not remaining:
+            return 0
+        best = -999
+        while remaining:
+            bit = remaining & -remaining
+            remaining ^= bit
+            score = move_score(mask, bit)
             if score > best:
-                best, choice = score, i
-        return best, choice
+                best = score
+        return best
 
-    _, choice = solve(0)
+    choice = max(range(len(legal)), key=lambda index: move_score(0, 1 << index))
+    solve.cache_clear()
     return legal[choice]

@@ -281,6 +281,24 @@ def test_ai_returns_legal_move():
     print("  ✓ test_ai_returns_legal_move")
 
 
+def test_hard_ai_hands_out_two_boxes_to_keep_control_of_long_chains():
+    gs = create_game(dots=6)
+    take_two = ('v', 0, 4)
+    handout = ('v', 0, 5)
+    # 两格已经打开，另有两个未打开的五格长链。贪吃两格会被对手夺去控制权。
+    remaining = {take_two, handout} | {('v', y, x) for y in (1, 3) for x in range(6)}
+    for edge in get_legal_edges(gs):
+        if edge not in remaining:
+            apply_move(gs, *edge)
+    assert len(get_legal_edges(gs)) == 14
+    before = copy.deepcopy(gs)
+    assert dots_ai.best_move(gs, 'normal') == take_two
+    assert dots_ai.best_move(gs, 'hard') == handout
+    assert gs == before
+    assert not apply_move(gs, *handout)['extra_turn']
+    assert len(apply_move(gs, *take_two)['completed']) == 2
+
+
 def test_ai_completes_box():
     """AI takes a free box when available."""
     gs = create_game()
