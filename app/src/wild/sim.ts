@@ -1,3 +1,4 @@
+import type { Pod, PodRules } from './pod';
 import { spring, land, type Leopard, type Crags } from './climb';
 import { claim, type Calendar, type Cycle } from './cycle';
 import { credit, companion, type Family, type Pack } from './pack';
@@ -50,6 +51,7 @@ export interface WildRegion extends Region {
   air?: Sky;
   family?: Family;
   water?: DiveRules;
+  pod?: PodRules;
   levels?: number[];
   hunt: HuntRules;
   spawns: [number, number, number][];
@@ -73,6 +75,7 @@ export interface Wolf {
   air?: Flight;
   pack?: Pack;
   water?: Diver;
+  pod?: Pod;
   tick: number;
   meters: number;
   x: number;
@@ -118,6 +121,7 @@ export const clone = (s: Wolf): Wolf => ({
         cat: { ...s.cat, prints: s.cat.prints.slice(), origin: s.cat.origin.slice(), end: s.cat.end.slice() },
       }
     : {}),
+  ...(s.pod ? { pod: { ...s.pod } } : {}),
   ...(s.pack ? { pack: { ...s.pack, kin: s.pack.kin.slice() } } : {}),
   ...(s.water ? { water: { ...s.water, shells: s.water.shells.slice() } } : {}),
   ...(s.air ? { air: { ...s.air, used: s.air.used.slice() } } : {}),
@@ -135,6 +139,9 @@ export const wind = (w: Habitat, tick: number) => {
   return base + Math.sin(tick * period) * swing + tick * drift;
 };
 export const progress = (s: Wolf): Record<string, number> => ({
+  calls: s.pod?.calls ?? 0,
+  sweeps: s.pod?.sweeps ?? 0,
+  ice: Number(s.found.includes(4)),
   prints: s.cat?.prints.length ?? 0,
   chain: s.cat?.best ?? 0,
   south: Number(s.found.includes(5)),

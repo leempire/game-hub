@@ -46,6 +46,11 @@ def progress(s):
         return dict(hare=s['kills'][0], deer=s['kills'][1], goat=s['kills'][2], stock=s['stock'],
                     west=int(1 in s['found']), east=int(2 in s['found']), south=int(5 in s['found']),
                     chain=s['cat']['best'], prints=len(s['cat']['prints']))
+    if 'pod' in s:
+        return dict(calls=s['pod']['calls'], sweeps=s['pod']['sweeps'], stock=s['stock'],
+                    trout=s['kills'][1], gold=s['kills'][2], deep=int(s['water']['deep']),
+                    west=int(1 in s['found']), ice=int(4 in s['found']), twins=int(5 in s['found']),
+                    shells=len(s['water']['shells']))
     if 'water' in s:
         return dict(carp=s['kills'][0], trout=s['kills'][1], gold=s['kills'][2], stock=s['stock'],
                     west=int(1 in s['found']), twins=int(5 in s['found']), deep=int(s['water']['deep']),

@@ -18,7 +18,7 @@ def approach(animal, engine, w, s, a):
         flags = 4 if length < 56 and delta < 0.61 and 0 < y < 49 else 2 if y < 9 else 1 if y > 32 else 0
     elif animal == "leopard":
         flags = 4 if length < 14.2 else (1 if length < 21 else 2)
-    elif animal == "otter":
+    elif animal in ("otter", "orca"):
         dy = a["y"] - s["y"]
         flags = 2 if dy > 1.36 else 1 if dy < -1.36 else 0
         if math.hypot(length, dy) < 13.7 and abs(dy) < 3.6:

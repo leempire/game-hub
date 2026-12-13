@@ -32,6 +32,8 @@ export const enum Material {
   Fin,
   Rosette,
   Spots,
+  Orca,
+  Wet,
 }
 export const tint = (color: number, amount: number) => {
   const channel = (s: number) => Math.max(0, Math.min(255, Math.round(((color >> s) & 255) * amount)));

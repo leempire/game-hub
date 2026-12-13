@@ -293,6 +293,13 @@ print(json.dumps(dict(world=w.data,cases=cases)))
       { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 8_000_000 },
     ),
   );
+  compareSwimming(sample);
+  assert.equal(sample.cases[0].current.chapter, 2);
+  assert.deepEqual(sample.cases[0].current.water.shells, [0]);
+  assert.equal(sample.cases[4].current.water.oxygen, 100);
+});
+
+function compareSwimming(sample) {
   const bay = new Habitat(sample.world);
   const { channel } = load('wild/channel');
   const { rules, water, places } = sample.world;
@@ -322,10 +329,7 @@ print(json.dumps(dict(world=w.data,cases=cases)))
     compare(replay(bay, c.old, c.cmd), c.current, 'diving ' + i);
     assert.equal(JSON.stringify(c.old), backup);
   }
-  assert.equal(sample.cases[0].current.chapter, 2);
-  assert.deepEqual(sample.cases[0].current.water.shells, [0]);
-  assert.equal(sample.cases[4].current.water.oxygen, 100);
-});
+}
 
 test('星夜指定目标只领一次，时段奖励不写回已确认的存档', () => {
   const { timeOfDay, marked } = load('wild/cycle');
@@ -359,7 +363,12 @@ test('四个时段的光源与雾色在换相时连续，午夜过后可以循�
 });
 
 test('雪豹的滞空位置、高差、落点、连跳和伏击与服务端逐项一致', () => {
-  const sample = JSON.parse(execFileSync('python',['-c',`
+  const sample = JSON.parse(
+    execFileSync(
+      'python',
+      [
+        '-c',
+        `
 from pathlib import Path
 from app.game import wild_frost as g
 from app.game.wild_frost_world import Massif
@@ -387,14 +396,58 @@ for i in range(53):
  s.update(tick=rng.randint(0,7000),talents=[rng.randint(0,3) for _ in range(4)])
  add(s,[[rng.randint(1,14),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(16)] for _ in range(17)])
 print(json.dumps(dict(world=w.data,cases=cases)))
-`],{cwd:new URL('../server/',import.meta.url),encoding:'utf8',maxBuffer:8_000_000}));
- const land=new Habitat(sample.world);
- for(const [i,c] of sample.cases.entries()){
-  const backup=JSON.stringify(c.old);
-  compare(replay(land,c.old,c.cmd),c.current,'crag '+i);
-  assert.equal(JSON.stringify(c.old),backup);
- }
- assert.equal(sample.cases[0].current.leap,8);
- assert.equal(sample.cases[1].current.cat.drops,1);
- assert.equal(sample.cases[2].current.cat.best,2);
+`,
+      ],
+      { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 8_000_000 },
+    ),
+  );
+  const land = new Habitat(sample.world);
+  for (const [i, c] of sample.cases.entries()) {
+    const backup = JSON.stringify(c.old);
+    compare(replay(land, c.old, c.cmd), c.current, 'crag ' + i);
+    assert.equal(JSON.stringify(c.old), backup);
+  }
+  assert.equal(sample.cases[0].current.leap, 8);
+  assert.equal(sample.cases[1].current.cat.drops, 1);
+  assert.equal(sample.cases[2].current.cat.best, 2);
+});
+
+test('鲸湾 102 条路线与围猎、接近、跟随、换气、恢复对齐服务端', () => {
+  const sample = JSON.parse(
+    execFileSync(
+      'python',
+      [
+        '-c',
+        `
+from pathlib import Path
+import random,copy,json
+from app.game.wild_ocean_world import Ocean
+from app.game import wild_ocean as g
+w=Ocean(Path('app/game/wild_ocean_land.bin').read_bytes())
+cases=[]
+rng=random.Random(2035)
+def add(s,cmd):
+ old=copy.deepcopy(s)
+ g.advance(w,s,cmd)
+ cases.append(dict(old=old,current=copy.deepcopy(s),cmd=cmd))
+s=g.start(w)
+add(s,[[60,0,0,8],[19,0,0,4]])
+add(s,[[50,0,-51,1]])
+for _ in range(6):add(s,[[200,0,0,0]])
+for i in range(36):
+ s=g.start(w)
+ s['found']=list(range(6))
+ g.travel(w,s,i%6)
+ s.update(tick=rng.randint(0,2900),talents=[rng.randint(0,3) for _ in range(4)])
+ add(s,[[rng.randint(1,22),rng.randint(-100,100),rng.randint(-100,100),rng.randrange(16)] for _ in range(20)])
+print(json.dumps(dict(world=w.data,cases=cases)))
+`,
+      ],
+      { cwd: new URL('../server/', import.meta.url), encoding: 'utf8', maxBuffer: 12_000_000 },
+    ),
+  );
+  compareSwimming(sample);
+  assert.equal(sample.cases[0].current.pod.best, 3);
+  assert.equal(sample.cases[0].current.chapter, 2);
+  assert.equal(sample.cases[7].current.water.oxygen, 100);
 });

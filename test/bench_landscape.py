@@ -11,7 +11,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
-from app.game import harvest, ridge, wild, wild_sky, wild_lake, wild_frost
+from app.game import harvest, ridge, wild, wild_sky, wild_lake, wild_frost, wild_ocean
+from app.game.wild_ocean_world import Ocean
 from app.game.wild_frost_world import Massif
 from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
@@ -30,9 +31,17 @@ def data(name):
         if name == "eagle"
         else name
     )
+    if name in ("orca", "pod"):
+        base = "wild_ocean"
     if name == "terrace":
         base = "harvest_terrace"
     raw = (ROOT / "server" / "app" / "game" / f"{base}_land.bin").read_bytes()
+    if name in ("orca", "pod"):
+        world = Ocean(raw)
+        s = wild_ocean.start(world)
+        if name == "pod":
+            wild_ocean.advance(world, s, [(60, 0, 0, 8)])
+        return dict(game=name, world=world.data, state=s)
     if name in ("otter", "dive"):
         world = Lake(raw)
         return dict(game=name, world=world.data, state=wild_lake.start(world))
@@ -68,7 +77,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frames", type=int, default=30)
     parser.add_argument(
-        "--game", choices=["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest", "terrace"]
+        "--game",
+        choices=["ridge", "wild", "leopard", "eagle", "otter", "dive", "orca", "pod", "harvest", "terrace"],
     )
     parser.add_argument("--quality", choices=["low", "high"])
     parser.add_argument(
@@ -87,7 +97,7 @@ def main():
         for name in (
             [opts.game]
             if opts.game
-            else ["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest", "terrace"]
+            else ["ridge", "wild", "leopard", "eagle", "otter", "dive", "orca", "pod", "harvest", "terrace"]
         ):
             scene = data(name)
             for quality in [opts.quality] if opts.quality else ["low", "high"]:

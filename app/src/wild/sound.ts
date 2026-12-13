@@ -33,6 +33,13 @@ const lake = {
   step: require('../../assets/wild/bubbles.wav'),
   alert: sources.water,
 };
+const oceanSounds = {
+  ...lake,
+  pines: require('../../assets/wild/fjord.wav'),
+  howl: require('../../assets/wild/orca.wav'),
+  sniff: require('../../assets/wild/echo.wav'),
+  reunion: require('../../assets/wild/reply.wav'),
+};
 const snowfield = {
   ...sources,
   pines: require('../../assets/wild/spindrift.wav'),
@@ -40,8 +47,13 @@ const snowfield = {
   jump: require('../../assets/wild/vault.wav'),
   howl: require('../../assets/wild/cub.wav'),
 };
-export function soundscape(sky = false, water = false, snow = false): Audio & { dispose(): void } {
-  const m = mixer(snow ? snowfield : water ? lake : sky ? wind : sources);
+export function soundscape(
+  sky = false,
+  water = false,
+  snow = false,
+  ocean = false,
+): Audio & { dispose(): void } {
+  const m = mixer(ocean ? oceanSounds : snow ? snowfield : water ? lake : sky ? wind : sources);
   let tick = -8,
     paw = 0;
   return {
@@ -59,7 +71,7 @@ export function soundscape(sky = false, water = false, snow = false): Audio & { 
     mix(s, swim) {
       if (!m.active) return;
       if (s.water) {
-        const surface = s.y >= -0.43;
+        const surface = s.y >= (ocean ? -1.34 : -0.43);
         if (s.tick - tick >= 5 || tick > s.tick) {
           tick = s.tick;
           m.layer('pines', surface ? 0.08 : 0.31 + Math.abs(s.water.vy) * 0.006, 0.9);

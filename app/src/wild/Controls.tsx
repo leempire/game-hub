@@ -130,7 +130,7 @@ function Bearing({ game, state, width, height }: Layout) {
   const waypoint = shelf
     ? { x: shelf[0], z: shelf[1], name: '岩台' }
     : shell
-      ? { x: shell[0], z: shell[1], name: '河蚌' }
+      ? { x: shell[0], z: shell[1], name: p.pod ? '回声礁' : '河蚌' }
       : thermal
         ? { x: thermal[0], z: thermal[1], name: '风线' }
         : game.v.data.places[state.mark];
@@ -228,7 +228,11 @@ function Bearing({ game, state, width, height }: Layout) {
                     ? '下潜贴近'
                     : waypoint
                       ? '巢穴标记'
-                      : (signal?.status ?? '触须感知')) +
+                      : p.pod && p.pod.school >= 0
+                        ? p.pod.formed
+                          ? '合围完成'
+                          : '正在围鱼'
+                        : (signal?.status ?? (p.pod ? '回声感知' : '触须感知'))) +
                 ' · ' +
                 depth.toFixed(1) +
                 ' m'
@@ -358,13 +362,15 @@ export function Controls(props: Layout) {
   const tip =
     state.notice ||
     (width > 970 && state.wolf.tick < 280
-      ? water
-        ? 'WASD 游动　C 下潜　R 上浮　空格突进'
-        : sky
-          ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
-          : cat
-            ? 'WASD 移动　G 跃台　空格跃扑'
-            : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
+      ? p.pod
+        ? 'WASD 游动　G 围猎　C 下潜　R 上浮　空格突进'
+        : water
+          ? 'WASD 游动　C 下潜　R 上浮　空格突进'
+          : sky
+            ? 'WASD 飞行　R 振翅　C 压翼　空格俯冲'
+            : cat
+              ? 'WASD 移动　G 跃台　空格跃扑'
+              : 'WASD 移动　C 潜行　G 长嗥　空格扑跃'
       : '');
   const compact = width < 605;
   return (
@@ -430,7 +436,7 @@ export function Controls(props: Layout) {
       />
       <Action
         id="scent"
-        label={water ? '触须' : sky ? '鹰眼' : '嗅闻'}
+        label={p.pod ? '回声' : water ? '触须' : sky ? '鹰眼' : '嗅闻'}
         name={sky ? 'scan-outline' : 'radio-outline'}
         right={r + large + 13}
         bottom={15}
@@ -469,6 +475,27 @@ export function Controls(props: Layout) {
           selected={climbable && !p.leap && p.ready <= p.tick + 1 && p.energy >= crags.cost}
           dim={!!p.leap || (climbable && (p.energy < crags.cost || p.ready > p.tick + 1))}
           onPress={() => game.climb()}
+        />
+      )}
+      {p.pod && (
+        <Action
+          id="pod"
+          name="people-outline"
+          right={r}
+          bottom={large + size + 32}
+          size={size}
+          label={
+            p.pod.school >= 0
+              ? p.pod.formed
+                ? '合围'
+                : '聚鱼'
+              : p.pod.ready > p.tick
+                ? Math.ceil((p.pod.ready - p.tick) / game.v.rules.rate) + ' s'
+                : '围猎'
+          }
+          selected={p.pod.school >= 0 || p.pod.ready <= p.tick}
+          dim={p.pod.school < 0 && p.pod.ready > p.tick}
+          onPress={() => game.callPack()}
         />
       )}
       {!!pack && !!family && (
