@@ -5,6 +5,7 @@ Run: python3 test/e2e_turtle_soup.py (existing Web server required).
 
 import json
 import asyncio
+from contextlib import closing
 import os
 from pathlib import Path
 import re
@@ -56,7 +57,7 @@ def browser_checks(api, path):
     guest = requests.post(api+'/api/auth/register', json={'username':'soup_guest','password':PASSWORD}).json()
     admin_headers = {'Authorization':'Bearer '+admin['token']}
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=True, executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'))
         pages, messages, errors = [], [[],[]], []
         for index, identity in enumerate([admin,guest]):
             context = browser.new_context(viewport={'width':390,'height':844})
@@ -94,7 +95,7 @@ def browser_checks(api, path):
         host.get_by_text('开始游戏',exact=True).click()
         for page in pages:
             expect(page.get_by_test_id('soup-surface')).to_be_visible()
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn:
             room = json.loads(conn.execute('SELECT data FROM rooms WHERE code=?',(code,)).fetchone()[0])
         secret = room['game_state']['solution']
         face = host.get_by_test_id('soup-surface').inner_text()
@@ -117,7 +118,17 @@ def browser_checks(api, path):
         expect(peer.get_by_test_id('soup-input')).to_have_value('')
         for page in pages:
             expect(page.get_by_text(re.compile('主持提示：'))).to_have_count(1)
-        with sqlite3.connect(path) as conn:
+        clue_filter = host.get_by_test_id('soup-clue-filter')
+        expect(clue_filter).to_contain_text('只看线索 2')
+        clue_filter.click()
+        expect(clue_filter).to_have_attribute('aria-checked', 'true')
+        expect(host.get_by_text('AI 主持：是',exact=True)).to_be_visible()
+        expect(host.get_by_text(re.compile('主持提示：'))).to_have_count(1)
+        expect(host.get_by_text('AI 主持：不确定',exact=True)).to_have_count(0)
+        expect(peer.get_by_text('AI 主持：不确定',exact=True)).to_be_visible()
+        clue_filter.click()
+        expect(host.get_by_text('AI 主持：不确定',exact=True)).to_be_visible()
+        with closing(sqlite3.connect(path)) as conn:
             assert conn.execute('SELECT count(*) FROM ai_usage').fetchone()[0]==3
         host.reload()
         expect(host.get_by_test_id('soup-surface')).to_have_text(face)
@@ -142,13 +153,13 @@ def browser_checks(api, path):
         share=requests.post(api+f"/api/history/{history['id']}/share",headers=admin_headers).json()
         public=requests.get(api+'/api/history/shared/'+share['token']).json()
         assert 'solution' not in public['snapshot'] and secret not in json.dumps(public,ensure_ascii=False)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn:
             assert conn.execute('SELECT count(*) FROM ai_usage').fetchone()[0]==4
             assert conn.execute('SELECT ai_credit_units FROM users WHERE id=?',(admin['user']['id'],)).fetchone()[0]==500*250000-4*65100
         peer.get_by_text('准 备',exact=True).click()
         host.get_by_text('开始游戏',exact=True).click()
         expect(host.get_by_test_id('soup-surface')).not_to_have_text(face)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn:
             assert conn.execute('SELECT count(*) FROM turtle_soup_seen').fetchone()[0]==4
         host.go_back()
         expect(host.get_by_text('确认离开房间？',exact=True)).to_be_visible()
@@ -168,7 +179,7 @@ def browser_checks(api, path):
         expect(host.get_by_text(face,exact=True)).to_be_visible()
         assert secret not in host.locator('body').inner_text()
         assert not errors,errors
-        print('PASS: 强制积分门槛、双人共享问答/猜底、枚举防泄露、刷新不重扣、三尺寸、终局汤底/战绩/分享裁剪、已玩排重与揭晓确认')
+        print('PASS: 强制积分门槛、双人共享问答/猜底、本地线索筛选、枚举防泄露、刷新不重扣、三尺寸、终局汤底/战绩/分享裁剪、已玩排重与揭晓确认')
         browser.close()
 
 
