@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rec
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
 import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
-  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors, capeColors } from './theme';
+  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors, capeColors, ridgeColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -21,6 +21,25 @@ const STONE_EDGE = '#D4D4D4';
 const TILE = '#C7CDD6';
 const TILE_LIGHT = '#EDF1F5';
 const TILE_DARK = '#98A2B3';
+
+export function RidgeIcon({ size = 56 }: { size?: number }) {
+  const c = ridgeColors;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 64 64">
+      <Path d="M32 2 58 16v31L32 62 6 47V16Z" fill={c.ink} />
+      <Path d="M32 6 54 18v26L32 57 10 44V18Z" fill={c.blue} />
+      <Circle cx="41" cy="20" r="7" fill={c.gold} />
+      <Path d="M10 36 28 12 39 27 45 23 54 36V44L32 56 10 44Z" fill={c.pine} />
+      <Path d="M15 30 28 12 38 26 30 22 27 28 23 24Z" fill={c.frost} />
+      <Path d="M9 42 17 27 24 41 31 33 38 38 48 26 55 42 32 56Z" fill={c.moss} />
+      <Path d="M22 45h20l-10 9Z" fill={c.lake} />
+      <Rect x="21" y="34" width="25" height="15" rx="4" fill={c.deep} />
+      <Path d="M28 35 30 31H37L40 35" fill={c.deep} />
+      <Circle cx="33.5" cy="41" r="5.5" fill={c.ink} stroke={c.gold} strokeWidth="2" />
+      <Circle cx="35" cy="39.5" r="1.6" fill={c.frost} />
+    </Svg>
+  );
+}
 
 export function CapeIcon({ size = 56 }: { size?: number }) {
   const c = capeColors;

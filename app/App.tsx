@@ -50,6 +50,7 @@ const LINKING = {
       History: 'history',
       Competition: 'competition',
       Cape: 'cape',
+      Ridge: 'ridge',
       Revolution: 'revolution',
       Lighthouse: 'lighthouse',
       SharedReplay: 'replay/:token',

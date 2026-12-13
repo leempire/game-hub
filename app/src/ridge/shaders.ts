@@ -1,0 +1,443 @@
+// WebGL2 和 OpenGL ES 3 共享的实时材质。照明先将漫反射近似转到线性空间。
+const head = `#version 300 es
+precision highp float;
+precision highp int;
+`;
+const scene = `
+uniform mat4 vp;
+uniform vec3 eye, sun;
+uniform float time, mirror;
+uniform vec2 region;
+uniform sampler2D map, noiseTex, clouds;
+float sat(float x){return clamp(x,0.,1.);}
+vec2 mapUV(vec2 x){return x/region.x+.5;}
+float noise(vec2 p){return texture(noiseTex,p).b;}
+vec3 horizon(vec3 d){
+  float glow=pow(max(0.,dot(d,sun)),6.);
+  return mix(vec3(.712,.817,.889),vec3(1.,.866,.696),glow*.82);
+}
+vec3 atmosphere(vec3 col,vec3 p){
+  vec3 diff=p-eye;
+  float dist=length(diff);
+  vec3 d=diff/max(dist,.0001);
+  float fog=.00104*mix(1.19,.69,smoothstep(5.,264.,max(0.,p.y)*.63+max(0.,eye.y)*.37));
+  float t=1.-exp(-pow(dist*fog,1.17));
+  vec3 haze=mix(horizon(d),vec3(.52,.691,.818),smoothstep(.04,.6,d.y)*.56);
+  return mix(col,haze,t);
+}
+vec3 sky(vec3 d){
+  float s=max(0.,dot(d,sun));
+  float y=max(.0,d.y);
+  float u=atan(d.x,-d.z)*.159154943+.518+time*.00027;
+  vec2 uv=vec2(u,.987-asin(min(.999,y))*.753);
+  vec3 photo=texture(clouds,uv).rgb;
+  float seam=smoothstep(.445,.5,abs(fract(u)-.5));
+  photo=mix(photo,texture(clouds,uv+vec2(.377,.0)).rgb,seam);
+  float white=smoothstep(.19,.9,photo.r);
+  vec3 blue=mix(vec3(.403,.699,.87),vec3(.063,.305,.568),smoothstep(.05,.91,y));
+  vec3 c=mix(mix(blue,photo,.57),photo,white);
+  c=mix(c,vec3(.064,.266,.537),smoothstep(.8,1.,y));
+  c=mix(horizon(d),c,smoothstep(.015,.39,d.y));
+  c+=vec3(1.,.762,.489)*(pow(s,7.)*.213+pow(s,104.)*.25+pow(s,1400.)*.498+smoothstep(.99981,.99995,s)*1.4);
+  return c;
+}
+`;
+
+const light = `
+uniform sampler2D shadowMap;
+uniform mat4 lightVP;
+uniform float pixel;
+float occ(vec2 uv,float d){
+  vec2 rg=texture(shadowMap,uv).rg;
+  return step(d,rg.x+rg.y/255.);
+}
+float visibility(vec3 p,vec3 n){
+  vec3 t=(lightVP*vec4(p+n*.049,1.)).xyz*.5+.5;
+  float f=max(abs(t.x-.5),abs(t.y-.5));
+  if(f>.499||t.z>.999||t.z<.001)return 1.;
+  float d=t.z-.00043-(1.-max(.0,dot(n,sun)))*.00045;
+  vec2 u=t.xy/pixel-.5, a=fract(u);
+  vec2 v=(floor(u)+.5)*pixel;
+  float value=mix(mix(occ(v,d),occ(v+vec2(pixel,0.),d),a.x),
+                  mix(occ(v+vec2(0.,pixel),d),occ(v+pixel,d),a.x),a.y);
+  return mix(value,1.,smoothstep(.388,.498,f));
+}
+vec3 illuminate(vec3 albedo,vec3 n,vec3 p,float ao,float shade,float back){
+  float skyLight=n.y*.5+.5;
+  float diffuse=max(0.,dot(n,sun));
+  vec3 indirect=mix(vec3(.152,.14,.119),vec3(.382,.478,.656),skyLight)*ao;
+  vec3 direct=vec3(1.47,1.256,.941)*shade*(diffuse+back);
+  vec3 color=albedo*albedo*(indirect+direct);
+  vec3 value=sqrt(color/(.888+.238*color));
+  value=max(vec3(.0),(value-.24)*1.067+.24);
+  return atmosphere(value,p);
+}
+`;
+
+export const skyV =
+  head +
+  `
+layout(location=0)in vec2 corner;
+uniform vec3 dir, across, up;
+out vec3 ray;
+void main(){
+  ray=dir+across*corner.x+up*corner.y;
+  gl_Position=vec4(corner,.999998,1.);
+}
+`;
+export const skyF =
+  head +
+  scene +
+  `
+in vec3 ray;
+out vec4 frag;
+void main(){frag=vec4(sky(normalize(ray)),1.);}
+`;
+
+export const landV =
+  head +
+  `
+layout(location=0)in vec3 position;
+layout(location=1)in vec3 normal;
+uniform mat4 vp;
+out vec3 p,n;
+void main(){
+  p=position;n=normal;
+  gl_Position=vp*vec4(position,1.);
+}
+`;
+
+const rock = `
+uniform sampler2D crag, cragNormal;
+vec3 stone(vec3 p,vec3 n,out vec3 bump){
+  vec3 w=pow(abs(n),vec3(4.));w/=max(.001,w.x+w.y+w.z);
+  vec2 a=p.zy*vec2(.112,.093),b=p.xz*.112,c=p.xy*vec2(.112,.093);
+  vec3 stone=texture(crag,a).rgb*w.x+texture(crag,b).rgb*w.y+texture(crag,c).rgb*w.z;
+  vec2 r=texture(cragNormal,a).xy*2.-1.;
+  vec2 s=texture(cragNormal,b).xy*2.-1.;
+  vec2 t=texture(cragNormal,c).xy*2.-1.;
+  bump=vec3(.0,r.y,r.x)*w.x+vec3(s.x,.0,s.y)*w.y+vec3(t.x,t.y,.0)*w.z;
+  return stone*vec3(1.173,1.287,1.49);
+}
+`;
+
+export const landF =
+  head +
+  scene +
+  light +
+  rock +
+  `
+in vec3 p,n;
+uniform sampler2D grass, pathTex, snow;
+uniform vec4 contact;
+out vec4 frag;
+void main(){
+  if(mirror>.5&&p.y<-.07)discard;
+  vec3 normal=normalize(n);
+  vec4 mask=texture(map,mapUV(p.xz));
+  float edge=max(abs(p.x),abs(p.z));
+  mask=mix(mask,vec4(.0,1.,1.,.0),smoothstep(region.y-8.,region.y,edge));
+  float dist=distance(p,eye);
+  float mottled=noise(p.xz*.0106);
+  float grit=noise(p.xz*.123);
+  float pattern=noise(p.xz*.0039);
+  float h=p.y+(grit-.5)*3.+(mottled-.5)*7.;
+  float cliff=max(smoothstep(.15,.56,1.-normal.y+(grit-.5)*.14),smoothstep(72.,138.,h+pattern*15.));
+  float snowline=118.+(pattern-.5)*53.+(mottled-.5)*23.+(grit-.5)*16.;
+  float ice=smoothstep(snowline-6.,snowline+12.,h)*
+    smoothstep(.27,.655,normal.y+(grit-.5)*.34+(h-150.)*.0012);
+  vec3 albedo=vec3(.0),bump=vec3(.0);
+  if(cliff<.999){
+    vec2 field=p.xz;
+    vec3 meadow=texture(grass,field*.294).rgb;
+    vec3 large=texture(grass,mat2(.044,.073,-.073,.044)*field).rgb;
+    meadow=mix(meadow,large,.22+.42*smoothstep(32.,140.,dist));
+    vec3 green=mix(vec3(.676,1.057,.738),vec3(1.169,1.172,.743),mottled*.51+pattern*.49);
+    meadow*=green*mix(.9,1.135,grit);
+    float trail=smoothstep(.11,.81,mask.r+(grit-.53)*.41);
+    vec3 dirt=texture(pathTex,field*.222).rgb;
+    vec3 beach=dirt*vec3(1.055,1.048,1.011);
+    float flood=1.-smoothstep(.38,1.48,p.y+(grit-.48)*.87);
+    albedo=mix(meadow,dirt*vec3(.86,.825,.768),trail);
+    albedo=mix(albedo,beach,flood);
+    albedo=mix(albedo,albedo*vec3(.83,.766,.743),mask.a);
+    vec2 g=texture(noiseTex,p.xz*.13).rg-.5;
+    normal=normalize(normal+vec3(g.x,0.,g.y)*.36*(1.-smoothstep(10.,50.,dist)));
+  }
+  if(cliff>.001){
+    vec3 gray=stone(p,normal,bump);
+    vec2 fault=vec2(p.x+p.z*.7531,p.y*.875+p.z*.11)*.018;
+    vec3 strata=texture(crag,fault).rgb;
+    strata=mix(strata,texture(crag,fault*.184).rgb,smoothstep(115.,580.,dist)*.88);
+    gray*=mix(vec3(.77),strata*vec3(2.83,3.04,3.57)+.247,.59);
+    gray*=mix(.77,1.17,grit);
+    float snowTex=mix(texture(snow,p.xz*.14).r,.62+(pattern-.5)*.296+(mottled-.5)*.13,smoothstep(22.,215.,dist));
+    vec3 white=vec3(.92,.973,1.032)*(.62+snowTex*.58);
+    normal=normalize(normal+bump*(.81-.52*ice)*cliff*(1.-.99*smoothstep(63.,340.,dist)));
+    albedo=mix(albedo,mix(gray,white,ice),cliff);
+  }
+  float shade=visibility(p,normalize(n));
+  float foot=exp(-dot(p.xz-contact.xz,p.xz-contact.xz)*6.5-abs(p.y-contact.y)*2.8)*contact.w;
+  float ao=mask.g*(.908+.13*mottled)*(1.-.53*foot);
+  shade*=mix(.34,1.,mask.g)*(1.-foot*.55);
+  vec3 color=illuminate(albedo,normal,p,ao,shade,0.);
+  float wet=1.-smoothstep(-.15,.25,p.y);
+  color=mix(color,color*vec3(.55,.71,.736),wet);
+  frag=vec4(color,1.);
+}
+`;
+
+const depth = `
+out vec4 frag;
+vec4 packDepth(){
+  float d=gl_FragCoord.z;
+  return vec4(floor(d*255.)/255.,fract(d*255.),0.,1.);
+}
+`;
+export const shadowF = head + depth + `void main(){frag=packDepth();}`;
+
+export const waterV =
+  head +
+  `
+layout(location=0)in vec2 corner;
+uniform mat4 vp;
+out vec3 p;
+out vec4 screen;
+void main(){
+  p=vec3(corner.x*235.,.0,corner.y*207.);
+  screen=vp*vec4(p,1.);
+  gl_Position=screen;
+}
+`;
+export const waterF =
+  head +
+  scene +
+  light +
+  `
+in vec3 p;
+in vec4 screen;
+uniform sampler2D image;
+uniform vec4 wake;
+out vec4 frag;
+void main(){
+  vec3 d=normalize(eye-p);
+  float dist=distance(eye,p),t=time;
+  vec2 a=texture(noiseTex,p.xz*vec2(.092,.152)+t*vec2(.031,.007)).rg-.5;
+  vec2 b=texture(noiseTex,p.zx*vec2(.18,.23)+t*vec2(-.014,.038)).rg-.5;
+  vec2 c=texture(noiseTex,p.xz*vec2(.019,.087)+t*vec2(.006,-.011)).rg-.5;
+  vec2 wave=a*.081+b*.052+c*.078;
+  float r=length(p.xz-wake.xy);
+  wave+=wake.w*normalize(p.xz-wake.xy+.001)*sin(r*13.-time*7.)*.057*exp(-r*.67);
+  vec3 n=normalize(vec3(wave.x,1.,wave.y));
+  float fresnel=.122+.851*pow(1.-sat(dot(n,d)),3.);
+  vec2 uv=(screen.xy/screen.w)*vec2(.5,-.5)+.5;
+  vec2 offset=wave*(.47+.24*sat(15./dist));
+  vec3 reflected=texture(image,clamp(uv+offset,vec2(.001),vec2(.999))).rgb;
+  float depth=max(0.,(.502-texture(map,mapUV(p.xz)).b)*15.94);
+  float clarity=(1.-exp(-depth*.7));
+  float glint=pow(sat(dot(reflect(-d,n),sun)),540.);
+  vec3 lake=mix(vec3(.262,.563,.481),vec3(.038,.292,.32),clarity);
+  lake*=.68+.38*visibility(p,vec3(0.,1.,0.))+.096*noise(p.xz*.061);
+  lake=mix(lake,vec3(.072,.239,.30),smoothstep(28.,177.,dist));
+  vec3 color=mix(atmosphere(lake,p),reflected,fresnel);
+  color+=vec3(1.,.88,.68)*glint*1.58;
+  float foam=1.-smoothstep(.0,.14,depth+.037*sin(2.7*time+noise(p.xz*.042)*19.));
+  color=mix(color,vec3(.816,.984,.971),foam*(.06+.33*noise(p.xz*.26)));
+  frag=vec4(color,1.);
+}
+`;
+
+export const plantV =
+  head +
+  `
+layout(location=0)in vec3 root;
+layout(location=1)in vec3 offset;
+layout(location=2)in vec2 tex;
+layout(location=3)in vec4 props;
+uniform mat4 vp;
+uniform vec3 visitor;
+uniform float range, time, mirror;
+out vec3 p;
+out vec3 local;
+out vec2 uv;
+out vec4 info;
+out float density;
+void main(){
+  info=props; uv=tex;local=offset;
+  float type=props.x;
+  float d=distance(root.xz,visitor.xz);
+  float wind=sin(time*1.7+root.x*.51+root.z*.34)+.5*sin(time*2.42+root.z*1.34);
+  vec3 delta=offset;
+  density=1.;
+  if(type<.5){
+    vec2 axis=normalize(vec2(visitor.z-root.z,root.x-visitor.x)+.0001);
+    delta.xz=axis*offset.x;
+    density=mirror>.5?1.:smoothstep(range-10.,range-1.,d);
+    delta.x+=wind*.004*offset.y;
+  }else if(type<1.5){
+    density=1.-smoothstep(range-6.,range+1.,d);
+    delta.x+=wind*.004*offset.y;
+  }else if(type<2.5){
+    density=1.-smoothstep(range*.59,range*.99,d);
+    delta.y*=density;
+    delta.x+=wind*.088*delta.y;
+    delta.z+=sin(root.x+time)*.035*delta.y;
+  }else density=1.-smoothstep(range-4.,range,d);
+  p=root+delta;
+  gl_Position=density<.005?vec4(2.,2.,2.,1.):vp*vec4(p,1.);
+}
+`;
+const plant = `
+in vec3 p,local;
+in vec2 uv;
+in vec4 info;
+in float density;
+uniform sampler2D trees,needle,needleAlpha,flora,bark;
+vec3 sampleLeaf(){
+  if(info.x<.5){
+    vec4 t=texture(trees,uv);
+    if(t.a*density<.265)discard;
+    return t.rgb;
+  }
+  if(info.x<1.5){
+    if(texture(needleAlpha,uv).r*density<.228)discard;
+    return texture(needle,uv).rgb;
+  }
+  if(info.x<2.5){
+    vec4 t=texture(flora,uv);
+    if(t.a<.311)discard;
+    return t.rgb;
+  }
+  if(density<.235)discard;
+  return texture(bark,uv).rgb;
+}
+`;
+export const plantShadowF =
+  head +
+  plant +
+  depth +
+  `
+void main(){sampleLeaf();frag=packDepth();}
+`;
+export const plantF =
+  head +
+  scene +
+  light +
+  plant +
+  `
+out vec4 frag;
+void main(){
+  if(mirror>.5&&p.y<-.1) discard;
+  vec3 color=sampleLeaf()*info.y;
+  float f=local.y/info.z;
+  vec3 n;
+  float back=.0,ao=1.;
+  if(info.x<.5){
+    vec2 right=normalize(vec2(eye.z-p.z,p.x-eye.x)+.001);
+    vec2 a=right*local.x/info.z*4.2;
+    n=normalize(vec3(a.x,.55,a.y)+normalize(eye-p)*.54);
+    color*=vec3(.793,.928,.982)*(.72+.39*f);
+    back=.14;ao=.73+.27*f;
+  }else if(info.x<1.5){
+    n=normalize(vec3(local.x,.23*info.z,local.z));
+    color*=vec3(.819,.955,.991)*(.81+.18*f);
+    ao=.7+.23*smoothstep(.0,.126,length(local.xz)/info.z);
+    back=.12;
+  }else if(info.x<2.5){
+    n=normalize(vec3(local.x*.84,info.z,local.z*.84));
+    color*=mix(vec3(.51,.708,.737),vec3(.825,.933,.856),sat(f*1.4));
+    ao=.41+.58*smoothstep(.0,.68,f);back=.119;
+  }else{
+    n=normalize(vec3(local.x,.008,local.z));
+    color*=vec3(.833,.877,.91);
+    ao=.8;back=.0;
+  }
+  float shade=visibility(p,n);
+  frag=vec4(illuminate(color,n,p,ao,shade,back),1.);
+}
+`;
+
+export const figureV =
+  head +
+  `
+layout(location=0)in vec3 position;
+layout(location=1)in vec3 normal;
+layout(location=2)in vec3 albedo;
+layout(location=3)in vec2 prop;
+uniform mat4 bones[24],vp;
+out vec3 p,n,base,coord;
+flat out float material;
+void main(){
+  mat4 m=bones[int(prop.y+.1)];
+  p=(m*vec4(position,1.)).xyz;
+  n=mat3(m)*normal;
+  coord=position;
+  material=prop.x;
+  base=albedo;
+  gl_Position=vp*vec4(p,1.);
+}
+`;
+export const figureF =
+  head +
+  scene +
+  light +
+  rock +
+  `
+in vec3 p,n,base,coord;
+flat in float material;
+uniform sampler2D bark;
+out vec4 frag;
+void main(){
+  if(mirror>.5&&p.y<-.01)discard;
+  vec3 normal=normalize(n);
+  vec3 toward=normalize(eye-p);
+  float f=sat(dot(normal,toward));
+  float rim=pow(1.-f,3.);
+  float ao=1.;
+  vec3 color=base;
+  int k=int(material+.5);
+  float gloss=.035;
+  float spec=32.;
+  if(k>=1&&k<=6){
+    vec2 cloth=vec2(coord.x+coord.z*.72,coord.y+coord.z*.26);
+    vec4 detail=texture(noiseTex,cloth*vec2(4.1,1.7));
+    float weave=detail.a-.5;
+    normal=normalize(normal+vec3(detail.r-.5,detail.g-.5,detail.b-.5)*(k==1?.165:.095));
+    color*=.938+.127*detail.b+.185*weave;
+    if(k==1)gloss=.103;
+    if(k==2)gloss=.016;
+    if(k==3)gloss=.083;
+    if(k==4){gloss=.63;spec=74.;}
+    if(k==5){gloss=.86;spec=122.;}
+    if(k==6){
+      vec3 fur=texture(noiseTex,cloth*vec2(4.,.411)).rgb;
+      color*=.82+.37*fur.b;
+      gloss=.056;
+    }
+  }else if(k==7){
+    vec2 st=abs(normal.y)>.72?p.xz:p.xy+vec2(p.z,0.);
+    color*=texture(bark,st*.445).rgb*1.62+.314;
+  }else if(k==8){
+    vec3 rough;
+    color*=stone(2.*p,normal,rough);
+    normal=normalize(normal+rough*.71);
+    ao=smoothstep(-.81,.33,normal.y)*.49+.51;
+  }
+  float shade=visibility(p,normal);
+  vec3 lit=illuminate(color,normal,p,ao,shade,0.);
+  float specular=pow(sat(dot(normal,normalize(toward+sun))),spec)*shade;
+  lit+=gloss*(specular*vec3(1.,.903,.801)+rim*vec3(.151,.236,.299));
+  if(k==5||k==9){
+    vec3 reflection=sky(reflect(-toward,normal));
+    lit=mix(lit,reflection*(.68+.29*rim),.49);
+  }
+  if(k==10)lit+=base*.57;
+  if(k==11||k==12){
+    float m=noise(vec2(p.z*.37,p.y*.056+time*.381));
+    float h=noise(vec2(p.z*.81,p.y*.24+time*1.36));
+    lit=mix(vec3(.276,.656,.711),vec3(.957,.992,1.),k==12?.96:sat(m*.78+h*.56));
+    lit=atmosphere(lit,p);
+  }
+  frag=vec4(lit,1.);
+}
+`;

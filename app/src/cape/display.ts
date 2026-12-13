@@ -1,6 +1,5 @@
-import { Asset } from 'expo-asset';
-import { Platform } from 'react-native';
-import { Device, type GL, type Maps, type MapSource } from './gl';
+import { loadTexture } from '../sceneGL';
+import { Device, type GL, type Maps } from './gl';
 import { createScene, type Quality } from './scene';
 import type { Pilot } from './pilot';
 
@@ -8,23 +7,6 @@ export interface DisplayProps {
   pilot: Pilot;
   quality: Quality;
   failed: (message: string) => void;
-}
-async function loadTexture(id: number): Promise<MapSource> {
-  const asset = Asset.fromModule(id);
-  if (Platform.OS === 'web') {
-    const image = new Image();
-    image.src = asset.uri;
-    await image.decode();
-    return image;
-  }
-  // 离线 APK 中的图片可能解析成 drawable 的逻辑名称。GL 解码器只能打开本地文件。
-  let { localUri } = await asset.downloadAsync();
-  if (!localUri?.startsWith('file://') || localUri.startsWith('file:///android_res/')) {
-    const file = await Asset.fromURI(asset.uri).downloadAsync();
-    localUri = file.localUri;
-  }
-  if (!localUri?.startsWith('file://')) throw Error('海湾贴图加载失败');
-  return { localUri };
 }
 async function textures(): Promise<Maps> {
   const [pine, limestone, clouds] = await Promise.all([

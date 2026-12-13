@@ -42,7 +42,17 @@ export const FRUIT_BELL_HELP = {
   },
 } satisfies Record<'classic' | 'simple', HelpEntry>;
 
-export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape', HelpEntry> = {
+export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge', HelpEntry> = {
+  ridge: {
+    title: '雾岭行记野外指南',
+    sections: [
+      { heading: '自由徒步', body: '左手拖摇杆，右手在空白处拖动视角。点奔跑切换步速，跳跃越过小石头。进入深水自动游泳，靠岸就会站起。' },
+      { heading: '第一张照片', body: '出生点前方有马鹿。点相机举起镜头，拖动对准动物。看到物种名再按快门。用不同倍率取景，让主体靠近画面中心、占画面约一半，更容易得到高分。' },
+      { heading: '山谷地图', body: '点地图可标记下一个目的地。抵达后地点自动点亮，可随时从地图返回。地图和手记打开时暂停移动。' },
+      { heading: '野外手记', body: '手记保存每种动物的最佳照片和最近的照片。拍风景也会收入相册。相机记录机位、时间和画幅，在不同设备上也能重现构图。' },
+      { heading: '电脑操作', body: 'WASD 移动，按住 Shift 奔跑，空格跳跃。拖动鼠标或 Q / E 环视。C 切换相机，方向键调整镜头，数字键换倍率，空格或回车拍摄。M 地图，J 手记，R 回正，P 暂停。' },
+    ],
+  },
   cape: {
     title: '岬湾航线驾驶指南',
     sections: [

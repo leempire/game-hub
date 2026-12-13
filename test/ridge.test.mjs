@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+
+const ts = createRequire(new URL('../app/package.json', import.meta.url))('typescript');
+const modules = new Map();
+function load(name) {
+  if (modules.has(name)) return modules.get(name);
+  const src = readFileSync(new URL('../app/src/ridge/' + name + '.ts', import.meta.url), 'utf8');
+  const js = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  modules.set(name, exports);
+  runInNewContext(js, { exports, require: load });
+  return exports;
+}
+
+const { world, initial, cases } = JSON.parse(
+  execFileSync(
+    'python',
+    [
+      '-c',
+      `
+import random,json,math
+from pathlib import Path
+from app.game import ridge
+from app.game.ridge_world import World,PLACES,HERDS
+w=World(Path("app/game/ridge_land.bin").read_bytes())
+rng=random.Random(301)
+cases=[]
+for i in range(110):
+    p=ridge.start(w)
+    if i>1:
+        if i%3==0:
+            x,z=rng.uniform(-500,500),rng.uniform(-500,500)
+        elif i%3==1:
+            _,x,z,_=rng.choice(w.objects)
+            x-=3.5
+        else:
+            place=rng.choice(PLACES)
+            x,z=place['x'],place['z']
+        p.update(x=x,y=w.ground(x,z),z=z)
+    before=p.copy()
+    orders=[[rng.randrange(1,35),rng.randrange(-100,101),rng.randrange(-100,101),rng.randrange(4)] for _ in range(19)]
+    if i==0:orders=[[300,0,-100,2],[130,0,100,2]]
+    if i==1:orders=[]
+    ridge.advance(w,p,orders)
+    dx,dy,dz=min([w.animal(h,p["tick"]) for h in HERDS],key=lambda k: math.dist(k,(p["x"],p["y"],p["z"])))
+    lens=dict(yaw=math.atan2(dx-p["x"],p["z"]-dz),pitch=math.atan2(dy-p["y"]-w.data["rules"]["eyes"],math.hypot(dx-p["x"],dz-p["z"])),aspect=rng.uniform(.4,2.5),zoom=rng.choice([1,2,4,8]))
+    cases.append(dict(before=before,after=p,orders=orders,lens=lens,target=ridge.target(w,p,**lens)))
+print(json.dumps(dict(world=w.data,initial=ridge.start(w),cases=cases)))
+`,
+    ],
+    { encoding: 'utf8', cwd: new URL('../server/', import.meta.url), maxBuffer: 4_000_000 },
+  ),
+);
+
+const { Valley, record, replay, sight, step } = load('./world');
+const valley = new Valley(world);
+
+test('雾岭地形、坡速、树石碰撞、水面、跳跃和取景逐批对齐服务端', () => {
+  let hit = 0;
+  for (const sample of cases) {
+    const p = replay(valley, sample.before, sample.orders);
+    for (const k of ['x', 'y', 'z', 'vy', 'yaw', 'tick', 'meters'])
+      assert.ok(Math.abs(p[k] - sample.after[k]) < 1e-7, k + ' ' + p[k] + ' / ' + sample.after[k]);
+    const target = sight(valley, p, sample.lens);
+    assert.deepEqual([target?.kind ?? null, target?.score ?? 0], sample.target);
+    if (target) hit++;
+  }
+  assert.ok(hit > 2);
+});
+
+test('帧合并不丢跳跃沿，也不在落地后重复跳跃', () => {
+  const a = { ...initial },
+    queue = [];
+  for (let i = 0; i < 210; i++) {
+    const flags = i === 10 || i === 108 ? 3 : 2;
+    record(queue, 0, -100, flags);
+    step(valley, a, 0, -100, flags);
+  }
+  assert.equal(queue.length, 3);
+  assert.deepEqual({ ...replay(valley, initial, queue) }, a);
+});
+
+const { Expedition, defaults } = load('./expedition');
+const drain = () => new Promise((resolve) => setImmediate(resolve));
+function session() {
+  const requests = [],
+    audio = [];
+  const game = new Expedition(
+    valley,
+    { revision: 0, trip: initial },
+    defaults,
+    (payload) => new Promise((resolve, reject) => requests.push({ payload, resolve, reject })),
+    {
+      resume: () => audio.push('on'),
+      silence: () => audio.push('off'),
+      play: (k) => audio.push(k),
+      mix: () => {},
+    },
+    () => {},
+  );
+  game.setReady(true);
+  game.start();
+  return {
+    requests,
+    game,
+    audio,
+    frames: (n) => {
+      for (let i = 0; i < n; i++) game.tick(1 / 30, 2);
+    },
+  };
+}
+
+test('慢回执期间的输入不回跳，暂停和切后台会清键并保存余帧', async () => {
+  const { requests, game, audio, frames } = session();
+  game.keyDown('w');
+  frames(139);
+  game.open('pause');
+  assert.equal(requests.length, 1);
+  const first = requests[0];
+  assert.equal(first.payload.revision, 0);
+  const before = game.get().trip.z;
+  const server = replay(valley, initial, first.payload.orders);
+  first.resolve({ revision: 1, trip: server });
+  await drain();
+  assert.equal(requests.length, 2);
+  assert.equal(game.get().trip.z, before);
+  const second = requests[1];
+  const canonical = replay(valley, server, second.payload.orders);
+  assert.equal(canonical.tick, 139);
+  second.resolve({ revision: 2, trip: canonical });
+  await drain();
+  assert.equal(game.get().saving, false);
+  game.close();
+  frames(19);
+  assert.equal(game.get().trip.z, before);
+  game.suspend(true);
+  assert.equal(game.tick(0.2, 2), null);
+  assert.equal(audio.at(-1), 'off');
+  game.dispose();
+});
+
+test('快门回执丢失后按原样重试一次，图鉴与快门号只更新一次', async () => {
+  const { requests, game, frames } = session();
+  frames(3);
+  game.camera();
+  game.shutter();
+  game.shutter();
+  assert.equal(requests.length, 1);
+  const first = requests[0];
+  first.reject(new Error('network'));
+  await drain();
+  assert.equal(game.get().panel, 'sync');
+  game.retry();
+  game.retry();
+  assert.equal(requests.length, 2);
+  assert.equal(first.payload, requests[1].payload);
+  const p = replay(valley, initial, first.payload.orders);
+  const shot = { kind: 0, score: 72, no: 1, site: 0, tick: p.tick, ...first.payload.lens };
+  requests[1].resolve({ revision: 1, trip: { ...p, shots: 1, album: [shot], best: { 0: shot } } });
+  await drain();
+  assert.equal(game.get().trip.shots, 1);
+  assert.equal(game.get().busy, false);
+  assert.equal(game.get().panel, null);
+  game.dispose();
+});
+
+test('仰俯与横竖屏切换后，回看仍使用保存的镜头与画幅', () => {
+  const { camera } = load('./view');
+  const { game, frames } = session();
+  frames(13);
+  const shot = {
+    x: initial.x,
+    y: initial.y + world.rules.eyes,
+    z: initial.z,
+    yaw: 0.15,
+    pitch: -0.102,
+    zoom: 4,
+    aspect: 2.14,
+    tick: 10,
+  };
+  game.open('journal');
+  game.review(shot);
+  const frame = game.tick(0.02, 0.46);
+  const { main, hide } = camera(valley, frame, frame.shot.aspect);
+  assert.ok(hide);
+  assert.deepEqual([...main.eye], [shot.x, shot.y, shot.z]);
+  assert.ok(Math.abs(Math.hypot(...main.across) / Math.hypot(...main.up) - shot.aspect) < 1e-6);
+  game.dispose();
+});
