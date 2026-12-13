@@ -3,7 +3,7 @@
 // 从 LudoScreen 拆出来——对局屏本体已经很长（交互/协议/动画闸门/结算），
 // 棋盘美术是自成一体的另一件事。几何换算全在 ../ludoBoard。
 import React from 'react';
-import { View, StyleSheet, Animated } from 'react-native';
+import { View, StyleSheet, Animated, Text } from 'react-native';
 import Svg, { Circle, Rect, Path, Line, Polygon, G } from 'react-native-svg';
 import { PlaneGlyph } from '../icons';
 import { ludoColors, colors, gameSurfaces, withAlpha } from '../theme';
@@ -150,6 +150,9 @@ export default function LudoBoard({
                 靠图案与描边区分（WCAG 1.4.1） */}
             <PlaneGlyph size={d * 0.68} />
           </View>
+          {isMovable && <View testID={`ludo-piece-number-${seat}-${pi}`} pointerEvents="none" style={styles.number}>
+            <Text style={styles.numberText}>{pi + 1}</Text>
+          </View>}
         </Animated.View>,
       );
     });
@@ -356,6 +359,9 @@ const styles = StyleSheet.create({
   // 棋子：以 (0,0) 为圆心，靠 transform 平移到格心
   piece: { position: 'absolute' },
   disc: { alignItems: 'center', justifyContent: 'center' },
+  number: { position: 'absolute', bottom: '100%', alignSelf: 'center', minWidth: 15, paddingHorizontal: 2,
+    alignItems: 'center', borderRadius: 4, backgroundColor: colors.text },
+  numberText: { color: colors.white, fontSize: 11, fontWeight: '800' },
   halo: {
     position: 'absolute',
     backgroundColor: 'rgba(17,24,39,0.30)',

@@ -8,6 +8,7 @@ Web E2E：飞行棋人机冒烟（建房 → 添加人机 → 开局 → 真人�
 用法：先启动后端(50541)与前端 web(50540)，然后
   python test/e2e_ludo_bot_smoke.py
 """
+import os
 import re
 import sys
 import time
@@ -21,10 +22,6 @@ PWD = 'test123456'
 TS = int(time.time())
 UA = f'lb_a_{TS}'
 STEP = 0
-
-# 棋子用 testID 定位（ludo-piece-<seat>-<pi>），不用像素坐标——
-# 棋盘格子尺寸现在是按可用空间自适应的，写死坐标会随屏幕/布局变化而失效。
-
 
 def ok(msg):
     global STEP
@@ -51,30 +48,12 @@ def body(page):
     return page.locator('body').inner_text()
 
 
-def click_base_piece(page):
-    """点座位 0（红方）的飞机：掷 6 时基地飞机必然是可动的那个。
-
-    4 架都点一遍，点中可动的那架后提示会从「点击飞机移动」变走。
-    """
-    for pi in range(4):
-        loc = page.locator(f'[data-testid="ludo-piece-0-{pi}"]')
-        if loc.count() == 0:
-            continue
-        try:
-            loc.first.click(timeout=2000)
-        except Exception:
-            continue
-        page.wait_for_timeout(500)
-        if '点击飞机移动' not in body(page):
-            return True
-    return False
-
-
 def main():
     print('=== Web E2E: 飞行棋人机冒烟 ===')
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         pa.set_default_timeout(15000)
@@ -118,8 +97,8 @@ def main():
             if '点击骰子掷骰' in text:
                 pa.get_by_text('掷骰子', exact=False).first.click()
                 pa.wait_for_timeout(700)
-            elif '点击飞机移动' in text:
-                assert click_base_piece(pa), '轮到移动却找不到可点的基地飞机'
+            elif pa.get_by_test_id('ludo-move-choices').is_visible():
+                pa.get_by_test_id('ludo-move-choices').get_by_role('button').first.click()
                 pa.wait_for_timeout(700)
             else:
                 pa.wait_for_timeout(400)
