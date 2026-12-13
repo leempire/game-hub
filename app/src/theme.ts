@@ -589,11 +589,18 @@ export const duelColors = {
   edges: ['#FF8790', '#83BCFF', '#61DCAE', '#FBD47E'],
 };
 
-/** 数衍沿用原项目的青蓝色光效和深色半透明面板。 */
+/** 数衍各面板共用底色，选中页的标签、产速和主操作使用同一种强调色。 */
 export const revolutionColors = {
-  night: '#03091D', glass: 'rgba(7,20,52,0.92)', deep: '#081431', panel: '#102750',
-  shade: 'rgba(3,10,30,0.50)', shadeStrong: 'rgba(3,10,30,0.84)', halo: 'rgba(78,234,245,0.10)',
-  rail: '#273E62', line: '#385782', edge: '#6386AE', cyan: '#66F4F0', active: '#164368',
-  ink: '#EAF5FF', mist: '#B5CBE7', gold: '#FFE3A3', purple: '#C7B4FF', red: '#FFADAC',
-  blue: '#80BFFF', bar: '#5785F1',
+  night: '#03081B', glass: 'rgba(10,21,49,0.90)', deep: '#0B142B', panel: '#152845',
+  shade: 'rgba(2,6,20,0.22)', shadeStrong: 'rgba(4,11,29,0.93)', halo: 'rgba(78,234,245,0.10)',
+  rail: '#2B4262', line: '#425A7D', edge: '#7295BD', cyan: '#69F2DE', active: '#153D54',
+  ink: '#F0F7FF', mist: '#BCCFE7', gold: '#FFCC72', red: '#FFB1A6', well: '#061127',
+  blue: '#78C1FF', purple: '#C6A8FF',
+  systems: {
+    items: { accent: '#69F2DE', tint: '#103B46' },
+    thunder: { accent: '#78C1FF', tint: '#123660' },
+    dirt: { accent: '#FFCC72', tint: '#423121' },
+    wisdom: { accent: '#C6A8FF', tint: '#352355' },
+    dark: { accent: '#FFA2E8', tint: '#401D46' },
+  },
 };

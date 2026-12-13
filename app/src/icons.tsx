@@ -26,12 +26,19 @@ export function RevolutionIcon({ size = 56 }: { size?: number }) {
   const c = revolutionColors;
   return <Svg width={size} height={size} viewBox="0 0 64 64">
     <Rect x={2} y={2} width={60} height={60} rx={14} fill={c.deep} />
-    <Path d="M12 22L32 11L52 22V43L32 54L12 43Z" fill={c.panel} stroke={c.blue} strokeWidth={2} />
-    <Path d="M32 11V32M12 43L32 32L52 43M12 22L32 32L52 22M32 32V54" stroke={c.cyan}
-      strokeWidth={2} strokeLinejoin="round" fill="none" />
-    {[[12,22],[32,11],[52,22],[52,43],[32,54],[12,43],[32,32]].map(([x,y]) =>
-      <Circle key={x+'-'+y} cx={x} cy={y} r={x === 32 && y === 32 ? 7 : 4} fill={c.active}
-        stroke={x === 32 ? c.cyan : c.purple} strokeWidth={2.5} />)}
+    <Circle cx={32} cy={32} r={22} fill={c.active} />
+    <G stroke={c.gold} strokeWidth={2.4} fill="none">
+      <Ellipse cx={32} cy={32} rx={27} ry={10} rotation={32} origin="32,32" />
+      <Ellipse cx={32} cy={32} rx={27} ry={10} rotation={-32} origin="32,32" />
+    </G>
+    <Path d="M32 7L48 33L32 57L16 33Z" fill={c.cyan} stroke={c.ink} strokeWidth={1.5} />
+    <Path d="M32 8V33H47ZM17 33H32V56Z" fill={c.blue} />
+    <Path d="M32 33L47 33L32 56Z" fill={c.active} />
+    <Path d="M32 8V56M17 33L32 28L47 33L32 37Z" stroke={c.ink} strokeWidth={1.3} fill={c.ink} />
+    <Path d="M9 18Q6 31 37 46Q55 55 55 46M55 18Q58 31 27 46Q9 55 9 46"
+      stroke={c.gold} strokeWidth={2.4} fill="none" />
+    <Circle cx={17} cy={33} r={3.4} fill={c.deep} stroke={c.gold} strokeWidth={2} />
+    <Circle cx={43} cy={49} r={2.5} fill={c.ink} />
   </Svg>;
 }
 

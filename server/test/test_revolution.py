@@ -167,3 +167,40 @@ def test_oversized_resources_stay_precise_and_finite():
     game.advance(s, game.OFFLINE_CAP)
     assert all(v.is_finite() and v >= 0 for v in s["amounts"].values())
     assert len(json.dumps(s, default=str)) < 900
+
+
+def test_catalog_uses_existing_save_indices_and_authoritative_quotes():
+    from app.game.revolution_view import view, fmt
+
+    s = game.new_save()
+    s.update(items=22, dirt=11, mind_open=True, restarts=2)
+    s["levels"].update(chaos=41, thinking=4)
+    s["amounts"].update(bits=D("1e100"), power=D("1e21"), mind=D("1e6"))
+    for prefix, n in (("item", 22), ("dirt", 11)):
+        s["amounts"].update({prefix+str(i): D(10)**(i+3) for i in range(n)})
+    original = deepcopy(s)
+    assert [price for _, price in game.TECH] == [1600, 500, 1600, 1600, 12000]
+    assert len(game.ABILITIES) == 10 and game.MAX_PROCESS == 24
+
+    for panel in game.TABS:
+        recipes = game.recipes(s, game.rates(s), panel)
+        for batch in game.BATCHES:
+            data = view(s, panel, batch)
+            cards = {c["art"]: c for c in data["cards"]}
+            assert len(cards) == len(data["cards"])
+            offers = {o["key"]: o for c in cards.values() for o in c["offers"]}
+            assert offers.keys() == recipes.keys()
+            for key, recipe in recipes.items():
+                quote = game.quote(s, recipe, batch)
+                assert offers[key]["enabled"] == bool(quote.count)
+                assert bool(offers[key]["confirm"]) == bool(recipe.confirm)
+                assert [cost["need"] for cost in offers[key]["costs"]] == list(map(fmt, quote.costs.values()))
+        if panel == "items":
+            assert len(cards) == 22 and cards["item7"]["title"] == "数据包"
+            assert "数据包" in cards["item8"]["status"]
+            assert offers["compile:8"]["costs"][-1]["label"] == "数据包"
+        elif panel == "dirt":
+            assert len(cards) == 11 and cards["dirt1"]["title"] == "硅锭"
+            assert "硅晶" in cards["dirt1"]["status"]
+            assert "硅锭" in offers["process:1"]["confirm"] and "重新制造" in offers["process:1"]["confirm"]
+    assert s == original

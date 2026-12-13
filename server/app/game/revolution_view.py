@@ -28,7 +28,7 @@ def _offer(gs, r, recipe, batch):
     costs = [dict(label=_label(k), need=fmt(v), have=fmt(a[k]), short=a[k] < v)
              for k, v in q.costs.items()]
     action, _, index = recipe.key.partition(":")
-    label = recipe.label
+    label = "制造" if action == "build" else recipe.label
     count = max(D(1), q.count)
     if action in ("compile", "build"):
         clone = "clone" if action == "compile" else "hardware_clone"
@@ -48,8 +48,13 @@ def _offer(gs, r, recipe, batch):
             effect = "获得 " + fmt(current-before) + " 算力"
         else:
             effect = "获得 " + fmt(count*r.tech[i]) + " " + game.RESOURCES[game.TECH_RESOURCE[i]]
+    confirm = recipe.confirm
+    if action == "hardware_clone":
+        effect = "每级让每次制造的数量翻倍"
+    if action == "process":
+        confirm = confirm.replace("重新编译", "重新制造")
     return dict(key=recipe.key, label=label, enabled=bool(q.count), costs=costs,
-                effect=effect, confirm=recipe.confirm)
+                effect=effect, confirm=confirm)
 
 
 def _cards(gs, r, panel, batch):
@@ -67,7 +72,7 @@ def _cards(gs, r, panel, batch):
             output = PROGRAMS[i-1][0] if i else "编码"
             run, clone = f"run:{i}", f"clone:{i}"
             status = f"每秒产出 {fmt(a[k] * r.program[i])} {output}"
-            info = (f"{intro} 每个{name}每秒产出 {fmt(r.program[i])} {output}。"
+            info = (f"{intro}\n每个{name}每秒产出 {fmt(r.program[i])} {output}。"
                     f"运行 {game.level(gs, run)} 级，克隆 {game.level(gs, clone)} 级。")
             yield card(k, name, fmt(a[k]), status, info, f"compile:{i}", run, clone)
     elif panel == "dirt":
@@ -76,7 +81,7 @@ def _cards(gs, r, panel, batch):
             name, intro = HARDWARE[i]
             process, clone = f"process:{i}", f"hardware_clone:{i}"
             status = f"每秒产出 {fmt(a[k] * r.hardware[i])} 硅晶"
-            info = (f"{intro} 每件每秒产出 {fmt(r.hardware[i])} 硅晶。"
+            info = (f"{intro}\n每件每秒产出 {fmt(r.hardware[i])} 硅晶。"
                     f"制程 {game.level(gs, process)}/{MAX_PROCESS}，克隆 {game.level(gs, clone)} 级。")
             yield card(k, name, fmt(a[k]), status, info, f"build:{i}", clone, process)
     elif panel == "thunder":
@@ -129,6 +134,7 @@ def _cards(gs, r, panel, batch):
             boost = " · ".join(label+" +"+fmt(n)+"%" for label, n in zip(indices or ("效果",), r.bonuses[i]))
             yield card(f"dark{i}", title, value, intro if invested is None else boost,
                        intro+"。能力在系统重启后保留。", f"unlock:{i}", f"enhance:{i}")
+
 
 def _goal(gs, panel):
     a = gs["amounts"]
