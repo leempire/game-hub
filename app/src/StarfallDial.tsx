@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, G, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
 import { starfallColors as c } from './theme';
 
-const accents = [c.teams[0],c.mint,c.violet,c.teams[1],c.gold];
+const accents = [c.teams[0],c.mint,c.violet,c.teams[1],c.gold,c.mint,c.teams[0]];
 
 export const Dial = React.memo(function Dial({ id, hero, ultimate, cooldown=0, stick=false }: {
   id: string; hero: number; ultimate?: boolean; cooldown?: number; stick?: boolean;

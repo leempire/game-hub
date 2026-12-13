@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, RevolutionIcon,
 } from './icons';
 
 /**
@@ -24,7 +24,7 @@ import {
 export type GameKey =
   | 'gomoku' | 'minesweeper' | 'reversi' | 'battleship' | 'dots' | 'ludo'
   | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'stasis' | 'luzhanqi' | 'spider' | 'uttt' | 'abyss'
-  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall';
+  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel';
 
 export type GameCategoryKey = 'board' | 'table' | 'solo' | 'coop' | 'single' | 'arena';
 
@@ -69,6 +69,8 @@ export const GAMES: GameEntry[] = [
     badge: '2 人 · 对战', category: 'board', ionicon: 'disc', Icon: ReversiIcon },
   { key: 'connect4', title: '重力四子棋', short: '重力四子棋', desc: '选列落子，先连四子者胜',
     badge: '2 人 · 对战', category: 'board', ionicon: 'apps', Icon: ConnectFourIcon },
+  { key: 'color_duel', title: '藏色对决', short: '藏色对决', desc: '暗排一列彩棋，轮流报色清空对手棋列',
+    badge: '2 人 · 暗棋推理', category: 'board', ionicon: 'color-palette-outline', Icon: ColorDuelIcon },
   { key: 'uttt', title: '终极井字棋', short: '终极井字棋', desc: '落子指定对手战场，赢下三盘连成一线',
     badge: '2 人 · 对战', category: 'board', ionicon: 'apps-outline', Icon: UltimateTicTacToeIcon },
   { key: 'dots', title: '点格棋', short: '点格棋', desc: '画边封格，格子多者胜',
@@ -107,8 +109,8 @@ export const GAMES: GameEntry[] = [
     badge: '1–4 人 · 同图竞速', category: 'solo', ionicon: 'fish-outline', Icon: FishIcon },
   { key: 'gold_miner', title: '矿脉竞速', short: '矿脉竞速', desc: '看准角度出钩，在计时结束前收回高分矿物',
     badge: '1–3 人 · 同井抢矿', category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
-  { key: 'starfall', title: '星陨峡谷', short: '星陨峡谷', desc: '选英雄、清兵打野，和队友一起攻破敌方核心',
-    badge: '10 人 · 5v5 推塔', category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
+  { key: 'starfall', title: '星陨峡谷', short: '星陨峡谷', desc: '七位英雄，两档天赋，推塔或争夺灵脉',
+    badge: '10 人 · 5v5 对战', category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
   { key: 'abyss', title: '深渊回声', short: '深渊回声', desc: '潜入沉没回收站，合力打退深海怪潮',
     badge: '1–4 人 · 合作', category: 'coop', ionicon: 'water-outline', Icon: AbyssIcon },
   { key: 'stasis', title: '深空休眠', short: '深空休眠', desc: '实时合作守舱，打死静默体',
@@ -138,10 +140,12 @@ export const HOME_GAME_CATEGORIES: typeof GAME_CATEGORIES = [
   { key: 'single', name: '单机游戏', blurb: '一个人玩，随时续玩' },
 ];
 
-export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' };
+export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' };
 
 export const HOME_GAMES: HomeGameEntry[] = [
   ...GAMES,
+  { key: 'revolution', title: '数衍', short: '数衍', desc: '从比特走向奇点，离线也能积累资源',
+    badge: '1 人 · 放置进化', category: 'single', ionicon: 'hardware-chip-outline', Icon: RevolutionIcon },
   {
     key: 'lighthouse', title: '潮汐灯塔', short: '潮汐灯塔',
     desc: '修复海岛灯塔，经营群岛航线', badge: '1 人 · 放置经营',

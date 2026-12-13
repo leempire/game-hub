@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from app import room_settings
 
 ROOM_GAMES = (
-    "gomoku", "reversi", "xiangqi", "luzhanqi", "connect4", "uttt", "dots",
+    "color_duel", "gomoku", "reversi", "xiangqi", "luzhanqi", "connect4", "uttt", "dots",
     "battleship", "ludo", "uno", "minesweeper", "2048", "tetris", "stasis", "spider",
     "starfall", "abyss", "concentration", "doudizhu", "fish", "fruit_bell", "gold_miner", "guandan", "turtle_soup", "undercover",
 )

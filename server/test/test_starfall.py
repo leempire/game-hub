@@ -110,15 +110,17 @@ def test_ten_connections_core_finish_history_and_reconnect(client):
     accounts = [user(client, f"arena_{i}") for i in range(10)]
     accounts[0][2]["X-GameHub-Game-Capability"] = "starfall"
     assert client.post("/api/rooms", json={"game": "starfall"}, headers=accounts[0][2]).status_code == 409
+    accounts[0][2]["X-GameHub-Game-Capability"] = "starfall_world"
+    assert client.post("/api/rooms", json={"game": "starfall"}, headers=accounts[0][2]).status_code == 409
     for _, _, headers in accounts:
-        headers["X-GameHub-Game-Capability"] = "starfall_world"
+        headers["X-GameHub-Game-Capability"] = "starfall_conduit"
     room = client.post("/api/rooms", json={"game": "starfall"}, headers=accounts[0][2]).json()
     code = room["code"]
     for _, _, headers in accounts[1:]:
         assert client.post(f"/api/rooms/{code}/join", json={}, headers=headers).status_code == 200
     with ExitStack() as stack:
         def connect(token):
-            return stack.enter_context(client.websocket_connect(f"/ws/room/{code}?token={token}&game_capability=starfall_world"))
+            return stack.enter_context(client.websocket_connect(f"/ws/room/{code}?token={token}&game_capability=starfall_conduit"))
         sockets = [connect(token) for _, token, _ in accounts]
         for ws in sockets:
             recv(ws, "sync")
@@ -310,3 +312,153 @@ def test_migrate_old_arena_once():
     assert not any(u["hp"] for u in gs["units"] if u["key"] in ("t100","t110"))
     assert not next(u for u in gs["units"] if u["key"] == "b1")["locked"]
     game.advance(gs, {1})
+
+
+def test_moving_cast_fallback_keeps_direction_and_distinguishes_errors():
+    gs = battle()
+    rogue = gs["players"][3]
+    mage = gs["players"][2]
+    with pytest.raises(ValueError, match="方向"):
+        game.action(gs, 3, dict(op="skill", index=0))
+    with pytest.raises(ValueError, match="没有目标"):
+        game.action(gs, 2, dict(op="skill", index=1))
+    game.action(gs, 3, dict(op="move", dx=1, dy=0))
+    x = rogue["x"]
+    game.action(gs, 3, dict(op="skill", index=0))
+    assert rogue["x"] == x+172 and rogue["dx"] == 1
+    with pytest.raises(ValueError, match="冷却"):
+        game.action(gs, 3, dict(op="skill", index=0))
+    game.advance(gs, {3})
+    assert rogue["x"] > x+172
+    mage["stunned"] = 35
+    with pytest.raises(ValueError, match="眩晕"):
+        game.action(gs, 2, dict(op="skill", index=0))
+
+
+def test_guardian_pull_slow_and_waves_heal_without_reviving():
+    gs = battle()
+    p, ally, dead, target = (gs["players"][i] for i in (0, 2, 3, 7))
+    for hero in gs["players"].values():
+        hero.update(auto=False)
+    p.update(hero=5, x=1050, y=1180)
+    target.update(x=1160, y=1180, hp=3000, maximum=3000)
+    ally.update(x=1190, y=1180, hp=400)
+    dead.update(x=1200, y=1180, hp=0)
+    game.action(gs, 0, dict(op="skill", index=0))
+    game.action(gs, 0, dict(op="skill", index=1))
+    assert ally["shield"] and not dead["shield"] and target["slowed"] > 0
+    game.action(gs, 0, dict(op="skill", index=2, dx=1, dy=0))
+    for _ in range(9):
+        game.advance(gs, {0})
+    assert target["x"] > 1160 and target["stunned"] > 9
+    p.update(hero=6, cd=[0]*3)
+    game.action(gs, 0, dict(op="skill", index=1, dx=.4, dy=0))
+    game.action(gs, 0, dict(op="skill", index=0, dx=.5, dy=0))
+    game.action(gs, 0, dict(op="skill", index=2, dx=.45, dy=0))
+    assert p["x"] > 1100 and p["shield"]
+    pulses = []
+    for _ in range(19):
+        hp = target["hp"]
+        game.advance(gs, {0})
+        if hp > target["hp"]:
+            pulses.append(gs["frame"])
+    assert pulses == [16, 22, 28] and not gs["pending"]
+    assert ally["hp"] > 700 and not dead["hp"]
+
+
+def test_talents_unlock_per_tier_and_survive_checkpoints():
+    gs = battle()
+    hero = gs["players"][4]
+    for i in (True, -1, 3, 4.1, 0):
+        with pytest.raises(ValueError):
+            game.action(gs, 4, dict(op="talent", tier=0, index=i))
+    game._reward(gs, hero, 0, 850)
+    assert game.rules.ready_tier(hero) == 0
+    power = hero['power']
+    game.action(gs, 4, dict(op="talent", tier=0, index=0))
+    assert hero["power"] == power+18
+    for tier, index in [(0, 0), (True, 0), (1, True), (1, 3)]:
+        with pytest.raises(ValueError):
+            game.action(gs, 4, dict(op="talent", tier=tier, index=index))
+    game.action(gs, 4, dict(op="talent", tier=1, index=1))
+    hero.update(hp=300)
+    game._damage(gs, gs["players"][5], hero, 100)
+    assert hero["hp"] == 215 and hero["shield"] == 420
+    game.restore(gs)
+    assert hero["talents"] == [0, 1] and game.rules.ready_tier(hero) is None
+    assert all("talents" not in p for p in game.snapshot(gs, 7)["players"] if p["id"] < 5)
+    assert game.snapshot(gs, 4)["players"][4]["guard"] == 240
+    del gs["mode"]
+    game.restore(gs)
+    assert not hero["talents"] and gs["mode"] == "classic"
+
+
+def test_assassin_dash_kill_refunds_its_own_cooldown():
+    gs = battle()
+    gs["frame"] = 100
+    assassin, rival = gs["players"][3], gs["players"][5]
+    rival.update(x=assassin["x"] + 22, y=assassin["y"], hp=1)
+    assassin["hp"] = 800
+    game.action(gs, 3, dict(op="skill", index=0))
+    assert rival["hp"] == 0 and assassin["kills"] == 1
+    assert assassin["hp"] == 800 + assassin["maximum"] * 16 // 100
+    assert assassin["cd"][0] == gs["frame"] + 8
+
+
+def test_cooldown_dials_serve_the_actual_cast_duration():
+    gs = battle()
+    p = gs["players"][1]
+    game.action(gs, 1, dict(op="skill", index=1))
+    normal = game.HEROES[1]["casts"][1]["cd"]
+    p["talents"] = [0, 0]
+    assert game.snapshot(gs, 1)["players"][1]["cd_max"][1] == normal
+    gs["frame"] = p["cd"][1]
+    game.action(gs, 1, dict(op="skill", index=1))
+    row = game.snapshot(gs, 1)["players"][1]
+    assert row["cd_max"][1] == row["cd"][1] == round(normal*.82)
+    assert "cd_max" not in game.snapshot(gs, 7)["players"][1]
+
+
+def test_conduit_melee_closes_on_contested_rim_without_chasing_out():
+    gs = battle()
+    gs.update(mode="conduit", frame=game.rules.START)
+    p, enemy = gs["players"][3], gs["players"][6]
+    p.update(x=1180, y=1180)
+    enemy.update(x=1180+game.rules.RADIUS, y=1180)
+    for _ in range(18):
+        game.rules.rotate(gs, p, 10, None)
+    assert game.distance(p, enemy) <= p["reach"]
+    assert 0 < p["x"] - 1180 < game.rules.RADIUS
+    p.update(x=1180, y=1180)
+    enemy.update(x=1480)
+    game.rules.rotate(gs, p, 10, None)
+    assert p["x"] == 1180
+
+
+def test_conduit_only_uncontested_alive_heroes_can_score():
+    gs = battle()
+    gs.update(mode="conduit", frame=game.rules.START-1)
+    p, enemy = gs["players"][2], gs["players"][8]
+    for a in gs["players"].values():
+        a["auto"] = False
+    assert not game.snapshot(gs, 0)["zone"]["open"]
+    p.update(x=1180, y=1180)
+    enemy.update(x=1180, y=1180)
+    for _ in range(12):
+        game.advance(gs, {0})
+    assert game.snapshot(gs, 8)["zone"]["contested"] and gs["scores"] == [0, 0]
+    enemy["hp"] = 0
+    for _ in range(10):
+        game.advance(gs, {0})
+    assert gs["scores"] == [1, 0] and p["control"] == 1
+    gs.update(frame=game.rules.START+game.rules.ROUND-1)
+    game.advance(gs, {0})
+    assert game.snapshot(gs, 0)["zone"]["name"] == "上游" and gs["owner"] is None
+    gs.update(frame=game.rules.DOUBLE, scores=[game.rules.GOAL-2, 0])
+    _, p["x"], p["y"] = game.rules.target(gs)
+    for _ in range(10):
+        game.advance(gs, {0})
+    assert gs["winner"] == 0 and gs["reason"] == "conduit"
+    gs.update(finished=False, frame=game.rules.END-1, scores=[1, 8], kills=[11, 0])
+    game.advance(gs, {0})
+    assert gs["winner"] == 1 and gs["reason"] == "time"

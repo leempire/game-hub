@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rec
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
 import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
-  starfallColors, goldMinerColors } from './theme';
+  starfallColors, goldMinerColors, duelColors, revolutionColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -21,6 +21,36 @@ const STONE_EDGE = '#D4D4D4';
 const TILE = '#C7CDD6';
 const TILE_LIGHT = '#EDF1F5';
 const TILE_DARK = '#98A2B3';
+
+export function RevolutionIcon({ size = 56 }: { size?: number }) {
+  const c = revolutionColors;
+  return <Svg width={size} height={size} viewBox="0 0 64 64">
+    <Rect x={2} y={2} width={60} height={60} rx={14} fill={c.deep} />
+    <Path d="M12 22L32 11L52 22V43L32 54L12 43Z" fill={c.panel} stroke={c.blue} strokeWidth={2} />
+    <Path d="M32 11V32M12 43L32 32L52 43M12 22L32 32L52 22M32 32V54" stroke={c.cyan}
+      strokeWidth={2} strokeLinejoin="round" fill="none" />
+    {[[12,22],[32,11],[52,22],[52,43],[32,54],[12,43],[32,32]].map(([x,y]) =>
+      <Circle key={x+'-'+y} cx={x} cy={y} r={x === 32 && y === 32 ? 7 : 4} fill={c.active}
+        stroke={x === 32 ? c.cyan : c.purple} strokeWidth={2.5} />)}
+  </Svg>;
+}
+
+export function ColorDuelIcon({ size = 56 }: { size?: number }) {
+  const c = duelColors;
+  return <Svg width={size} height={size} viewBox="0 0 64 64">
+    <Rect x="2" y="2" width="60" height="60" rx="14" fill={c.board} />
+    <Rect x="9" y="6" width="22" height="52" rx="9" fill={c.rail} stroke={c.rim} />
+    {[15, 32, 49].map((y, i) => <Circle key={y} cx="20" cy={y} r="7"
+      fill={c.faces[i]} stroke={c.edges[i]} strokeWidth="1.6" />)}
+    <Path d="M20 11L24 18H16ZM20 28L24 32L20 36L16 32Z" fill={colors.white} />
+    <Circle cx="20" cy="49" r="3" fill="none" stroke={colors.white} strokeWidth="2" />
+    <Rect x="36" y="6" width="19" height="52" rx="9" fill={c.inner} stroke={c.rim} />
+    <Path d="M45.5 10L50 15L45.5 20L41 15ZM45.5 44L50 49L45.5 54L41 49Z" fill={c.rim} />
+    <Path d="M41 31V28a4.5 4.5 0 0 1 9 0V31" stroke={c.gold} strokeWidth="2.5" fill="none" />
+    <Rect x="39" y="30" width="13" height="10" rx="2" fill={c.gold} />
+    <Circle cx="45.5" cy="35" r="2" fill={c.rail} />
+  </Svg>;
+}
 
 export function SpiderIcon({ size = 56 }: { size?: number }) {
   return <Svg width={size} height={size} viewBox="0 0 64 64">

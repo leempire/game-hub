@@ -39,6 +39,7 @@ const ROUTE_BY_PATH: Record<string, string> = {
   'turtle-soup': 'TurtleSoup',
   doudizhu: 'Doudizhu',
   guandan: 'Guandan',
+  'color-duel': 'ColorDuel',
   concentration: 'Concentration',
   'fruit-bell': 'FruitBell',
   'gold-miner': 'GoldMiner',
@@ -72,6 +73,7 @@ function parseUrl(url: string | null | undefined): PendingRoute | null {
     segments = url.split('/').filter(Boolean).map(decodeURIComponent);
   }
 
+  if (segments.length === 1 && segments[0] === 'revolution') return { screen: 'Revolution', params: {} };
   if (segments.length === 1 && segments[0] === 'lighthouse') return { screen: 'Lighthouse', params: {} };
   if (segments.length !== 2) return null;
 
@@ -116,7 +118,7 @@ export function takePendingRoute(): Promise<PendingRoute | null> {
 /** A room's startup link is already fulfilled once its game is on top. */
 export function destinationAlreadyOpen(target: PendingRoute,
   current: { name?: string; params?: Record<string, string | number> } | undefined): boolean {
-  if (target.screen === 'Lighthouse') return current?.name === 'Lighthouse';
+  if (target.screen === 'Lighthouse' || target.screen === 'Revolution') return current?.name === target.screen;
   if (target.screen === 'Chat') return current?.name === 'Chat' && current.params?.userId === target.params.userId;
   if (!current || current.params?.code !== target.params.code) return false;
   if (current.name === target.screen) return true;

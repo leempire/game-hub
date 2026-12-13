@@ -3,6 +3,7 @@
 import json
 import asyncio
 import logging
+import random
 from copy import deepcopy
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -23,7 +24,7 @@ from app.game.game2048 import game_to_sync as g2048_game_to_sync
 from app.game.game2048 import leaderboard as g2048_leaderboard
 from app.game.xiangqi import game_to_sync as xiangqi_game_to_sync
 from app.game import luzhanqi as lzq
-from app.game import uttt, uttt_ai, gomoku as gomoku_engine, connect4 as connect4_engine
+from app.game import color_duel, color_duel_ai, uttt, uttt_ai, gomoku as gomoku_engine, connect4 as connect4_engine
 from app.game.ai_difficulty import normalize_difficulty
 from app.game.luzhanqi import view_for as luzhanqi_view_for
 from app.game.luzhanqi import mask_battle as luzhanqi_mask_battle
@@ -87,6 +88,10 @@ def _register_dc_timeout_callback():
                     _send_concentration_update(room, lobby=True)
                 else:
                     await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(room)})
+            return
+        if room and room["game"] == "color_duel":
+            if timeout_event and room["game_state"] is timeout_event["game_state"]:
+                _send_color_duel(room)
             return
         if room and room["game"] == "undercover":
             gs = room["game_state"]
@@ -165,13 +170,13 @@ async def ws_room(websocket: WebSocket, code: str):
     is_undercover = room["game"] == "undercover"
     is_fruit_bell = room["game"] == "fruit_bell"
     is_gold_miner = room["game"] == "gold_miner"
-    if room["game"] in ("fruit_bell", "gold_miner", "undercover", "starfall"):
+    if room["game"] in ("color_duel", "fruit_bell", "gold_miner", "undercover", "starfall"):
         from app.routers.rooms import game_update_required
         if message := game_update_required(room["game"], websocket.query_params.get("game_capability", "")):
             await _send_ws(websocket, {"type": "error", "message": message})
             await websocket.close(code=4003, reason=message)
             return
-    private_round = is_undercover or room["game"] in ("starfall", "turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
+    private_round = is_undercover or room["game"] in ("color_duel", "starfall", "turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
     if private_round and (rm.get_room(code) is not room
                           or not any(p["id"] == user_id for p in room["players"])):
         await websocket.close(code=4003, reason="你不在房间中")
@@ -195,7 +200,7 @@ async def ws_room(websocket: WebSocket, code: str):
             _stasis_enqueue(websocket, _build_sync(room, user_id))
             if was_paused and (rm.room_timing.undercover_online(room) or room["status"] == "waiting"):
                 _send_undercover_update(room, exclude={user_id})
-        elif room["game"] in ("starfall", "turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
+        elif room["game"] in ("color_duel", "starfall", "turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
             if not reconnected:
                 await websocket.close(code=4003, reason="你不在房间中")
                 return
@@ -204,7 +209,7 @@ async def ws_room(websocket: WebSocket, code: str):
                 _send_fruit_bell_update(room, exclude={user_id})
             if miner_was_playing:
                 send_gold_miner_update(room, exclude={user_id})
-            if room["game"] == "guandan" and room["status"] == "playing":
+            if room["game"] in ("guandan", "color_duel") and room["status"] == "playing":
                 _maybe_schedule_bot_turn(code, room, room["game_state"])
         else:
             await websocket.send_json(_build_sync(room, user_id))
@@ -308,6 +313,13 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
     room = rm.get_room(code)
     if not room:
         return
+    if room["game"] == "color_duel":
+        if msg_type == "color_duel_action":
+            _color_action(room, user_id, data)
+            return
+        if msg_type not in ("ping", "ready", "unready", "start", "add_bot", "remove_bot", "room_setting",
+                            "swap_request", "swap_respond", "surrender", "leave"):
+            return
     if room["game"] == "starfall":
         if msg_type in ("starfall_pick", "starfall_action"):
             try:
@@ -316,12 +328,12 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
                     send_arena_lobby(room)
                 elif rm.user_in_game(room, user_id):
                     starfall.action(room["game_state"], user_id, data)
-                    if data.get("op") in ("buy", "forge", "skill", "recall", "auto"):
+                    if data.get("op") in ("buy", "forge", "skill", "recall", "auto", "talent"):
                         rm._touch_activity(room)
             except ValueError as exc:
                 await _send_error(code, user_id, str(exc))
             return
-        if msg_type not in ("ping", "ready", "unready", "start", "add_bot", "remove_bot",
+        if msg_type not in ("ping", "ready", "unready", "start", "add_bot", "remove_bot", "room_setting",
                             "swap_request", "swap_respond", "surrender", "leave"):
             return
     if msg_type in ('soup_submit', 'soup_reveal'):
@@ -620,6 +632,9 @@ async def _handle_start(code: str, user_id: int):
         return
     if room["game"] == "undercover":
         _send_undercover_update(room, kind="game_start")
+        return
+    if room["game"] == "color_duel":
+        _send_color_duel(room, kind="game_start")
         return
     if room["game"] == "concentration":
         _send_concentration_update(room, kind="game_start")
@@ -1077,6 +1092,10 @@ async def _handle_surrender(code: str, user_id: int):
         if room["status"] == "playing":
             await _handle_leave(code, user_id)
         return
+    if room["game"] == "color_duel":
+        if rm.surrender(code, user_id):
+            _send_color_duel(room)
+        return
     if room["game"] == "concentration":
         if rm.concentration_forfeit(room, user_id, "surrender"):
             _send_concentration_update(room)
@@ -1220,7 +1239,7 @@ async def _handle_leave(code: str, user_id: int):
     if ws is not None and conns.get(user_id) is ws:
         conns.pop(user_id)
         try:
-            if room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
+            if room["game"] in ("color_duel", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
                 await tail
             await ws.close()
         except Exception:
@@ -1229,6 +1248,9 @@ async def _handle_leave(code: str, user_id: int):
 
 async def _broadcast_leave(code: str, user_id: int, action: str,
                            updated_room: dict | None, game_state: dict | None):
+    if action == "game_over" and updated_room and updated_room["game"] == "color_duel":
+        _send_color_duel(updated_room)
+        return
     if action == "game_over" and updated_room and updated_room["game"] == "doudizhu":
         _send_doudizhu_update(updated_room)
         return
@@ -1353,7 +1375,7 @@ async def _broadcast(code: str, message: dict, exclude: set[int] | None = None):
     conns = _connections.get(code, {})
     room = rm.get_room(code)
     exclude = exclude or set()
-    if room and room["game"] in ("turtle_soup", "undercover", "guandan", "concentration", "fruit_bell"):
+    if room and room["game"] in ("color_duel", "turtle_soup", "undercover", "guandan", "concentration", "fruit_bell"):
         for p in room["players"]:
             uid = p["id"]
             if uid not in exclude and uid in conns:
@@ -1410,6 +1432,8 @@ def _build_sync(room: dict, user_id: int) -> dict:
             game_info = xiangqi_game_to_sync(room["game_state"], user_id)
         elif room["game"] == "connect4":
             game_info = _connect4_state_for_sync(room["game_state"], user_id)
+        elif room["game"] == "color_duel":
+            game_info = color_duel.view(room["game_state"], user_id)
         elif room["game"] == "uttt":
             game_info = uttt.game_to_sync(room["game_state"], user_id)
         elif room["game"] == "tetris":
@@ -1457,6 +1481,10 @@ def _build_sync(room: dict, user_id: int) -> dict:
     return {
         "type": "sync", "room": room_dict, "game": game_info,
         "in_game": rm.user_in_game(room, user_id),
+        **({"color_duel_result": color_duel.view(room["game_state"], user_id)}
+           if room["game"] == "color_duel" and room["status"] == "waiting"
+           and (room.get("game_state") or {}).get("winner")
+           and user_id in room["game_state"]["player_colors"] else {}),
         **({"starfall_result": starfall.snapshot(room["game_state"], user_id)}
            if room["game"] == "starfall" and room["status"] == "waiting"
            and (room.get("game_state") or {}).get("finished") and user_id in room["game_state"]["players"] else {}),
@@ -1490,6 +1518,35 @@ def _concentration_result(room: dict, user_id: int) -> dict | None:
     if room["status"] == "waiting" and gs and gs.get("finished") and user_id in gs["scores"]:
         return concentration.view(gs)
     return None
+
+
+def _send_color_duel(room, *, kind="color_duel_state", only=None):
+    gs = room["game_state"]
+    connections = _connections.get(room["code"], {})
+    for player in room["players"]:
+        uid = player["id"]
+        ws = connections.get(uid)
+        if ws is None or uid not in gs["player_colors"] or (only is not None and only != uid):
+            continue
+        _stasis_enqueue(ws, dict(type=kind, game=color_duel.view(gs, uid), room=rm.room_to_dict(room)))
+        if gs["winner"]:
+            _stasis_enqueue(ws, dict(type="game_over", game="color_duel", match_id=gs["match_id"],
+                                     winner=gs["winner"], reason=gs["reason"]))
+            _stasis_enqueue(ws, dict(type="lobby", room=rm.room_to_dict(room)))
+    if only is None and not gs["winner"]:
+        _maybe_schedule_bot_turn(room["code"], room, gs)
+
+
+def _color_action(room, uid, data):
+    try:
+        private = rm.color_duel_action(room, uid, data)
+    except ValueError as exc:
+        ws = _connections.get(room["code"], {}).get(uid)
+        if ws is not None:
+            _stasis_enqueue(ws, dict(type="error", message=str(exc)))
+            _stasis_enqueue(ws, _build_sync(room, uid))
+        return
+    _send_color_duel(room, only=uid if private else None)
 
 
 def _send_concentration_update(room: dict, *, only=None, kind="concentration_state", lobby=False):
@@ -2858,7 +2915,7 @@ def _maybe_schedule_bot_turn(code: str, room: dict, gs: dict):
             if color == next_color and _is_bot(room, pid):
                 rm.schedule_bot_turn(code, pid)
                 return
-    elif room["game"] in ("gomoku", "reversi", "xiangqi", "connect4", "luzhanqi", "uttt"):
+    elif room["game"] in ("gomoku", "reversi", "xiangqi", "connect4", "luzhanqi", "uttt", "color_duel"):
         next_color = gs["next"]
         for pid, color in gs["player_colors"].items():
             if color == next_color and _is_bot(room, pid):
@@ -2916,6 +2973,14 @@ async def _bot_do_turn(code: str, bot_id: int):
         await _bot_xiangqi_move(code, bot_id, room, gs)
     elif room["game"] == "connect4":
         await _bot_connect4_move(code, bot_id, room, gs)
+    elif room["game"] == "color_duel":
+        view = color_duel.view(gs, bot_id)
+        if not view["legal"]:
+            return
+        choice = await asyncio.to_thread(color_duel_ai.choose, view, _bot_difficulty(room, bot_id), random.SystemRandom())
+        if rm.get_room(code) is room and room["game_state"] is gs and not gs["winner"]:
+            _color_action(room, bot_id, dict(op="call", color=choice, match_id=view["match_id"],
+                                            revision=view["revision"]))
     elif room["game"] == "uttt":
         await _bot_uttt_move(code, bot_id, room, gs)
     elif room["game"] == "luzhanqi":
@@ -3660,7 +3725,7 @@ def _broadcast_lobby_after_game_end(room: dict):
     callback preserves the old lobby-only notification while reading the final
     membership, rather than capturing stale room_to_dict data during the save.
     """
-    if room["game"] in ("turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner"):
+    if room["game"] in ("color_duel", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner"):
         return  # The result and lobby are enqueued together for each recipient.
     room["_lobby_after_game_over"] = True
     try:
