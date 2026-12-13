@@ -1,18 +1,22 @@
 /** 通用「点一下弹窗选一个值」的字段与弹窗。
  *
- * 游戏有 15 款，建房 / 排行榜如果全铺成一排排芯片，一屏全是按钮还找不到目标。
+ * 建房和排行榜共用游戏搜索，默认按分类显示候选。
  * 这里把「当前值」收成一行字段，点开才显示候选；候选按分类分组。建房弹窗是
  * 嵌套在 Modal 里的，所以那一处用内联展开的 `GameChoiceGrid`（不叠第二层 Modal）。
  */
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  StyleSheet, Text, TouchableOpacity, View,
+  StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppModal } from './ui';
 import { GAMES, GAME_CATEGORIES, type GameKey } from './games';
 import { colors, fontSize, radius, spacing } from './theme';
+import { findGames, indexGames } from './gameFinder';
+
+// 只索引可以建房的游戏，排行榜的额外排除项在下方统一过滤。
+const roomIndex = indexGames(GAMES, GAME_CATEGORIES);
 
 export interface ChoiceOption<K extends string | number = string> {
   key: K;
@@ -114,30 +118,8 @@ export function GameChoiceModal({ visible, value, onPick, onClose, exclude }: {
   return (
     <AppModal visible={visible} onClose={onClose} testID="game-choice-modal">
       <Text style={styles.title}>选择游戏</Text>
-      {GAME_CATEGORIES.map((category) => (
-        <View key={category.key} style={styles.group}>
-          <Text style={styles.groupTitle}>{category.name}</Text>
-          <View style={styles.options}>
-            {GAMES.filter((game) => game.category === category.key && !exclude?.includes(game.key)).map((game) => {
-              const active = game.key === value;
-              return (
-                <TouchableOpacity
-                  key={game.key}
-                  testID={`choose-game-${game.key}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  style={[styles.gameOption, active && styles.optionActive]}
-                  onPress={() => { onPick(game.key); onClose(); }}
-                >
-                  <Ionicons name={game.ionicon} size={18}
-                    color={active ? colors.white : colors.textSecondary} />
-                  <Text style={[styles.optionText, active && styles.optionTextActive]}>{game.short}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-      ))}
+      {visible && <GameChoiceGrid value={value} exclude={exclude} prefix="choose"
+        onPick={key => { onPick(key); onClose(); }} />}
       <TouchableOpacity style={styles.close} onPress={onClose} accessibilityRole="button">
         <Text style={styles.closeText}>取消</Text>
       </TouchableOpacity>
@@ -146,14 +128,31 @@ export function GameChoiceModal({ visible, value, onPick, onClose, exclude }: {
 }
 
 /** 游戏候选（内联版，建房弹窗里展开用；不叠第二层 Modal）。 */
-export function GameChoiceGrid({ value, onPick }: {
+export function GameChoiceGrid({ value, onPick, exclude, prefix = 'create' }: {
   value: GameKey;
   onPick: (key: GameKey) => void;
+  exclude?: readonly GameKey[];
+  prefix?: 'choose' | 'create';
 }) {
+  const [query, setQuery] = useState('');
+  const hits = new Set(findGames(roomIndex, query, 'all', 0).map(game => game.key));
+  const candidates = GAMES.filter(game => hits.has(game.key) && !exclude?.includes(game.key));
   return (
     <View style={styles.grid}>
+      <View style={styles.search}>
+        <Ionicons name="search" size={18} color={colors.textSecondary} />
+        <TextInput value={query} onChangeText={setQuery} testID={prefix + '-search'}
+          accessibilityLabel="搜索可选游戏" returnKeyType="search"
+          placeholder="游戏名、拼音或玩法" placeholderTextColor={colors.textMuted}
+          maxLength={64} autoCorrect={false} autoCapitalize="none" style={styles.input}/>
+        {!!query && <TouchableOpacity testID={prefix + '-clear'} onPress={() => setQuery('')}
+          accessibilityRole="button" accessibilityLabel="清空搜索" style={styles.clear}>
+          <Ionicons name="close-circle" color={colors.textSecondary} size={18}/>
+        </TouchableOpacity>}
+      </View>
+      {candidates.length === 0 && <Text style={styles.hint} accessibilityLiveRegion="polite">没有匹配的可选游戏</Text>}
       {GAME_CATEGORIES.map((category) => {
-        const games = GAMES.filter((game) => game.category === category.key);
+        const games = candidates.filter((game) => game.category === category.key);
         if (!games.length) return null;
         return (
           <View key={category.key} style={styles.group}>
@@ -164,7 +163,7 @@ export function GameChoiceGrid({ value, onPick }: {
                 return (
                   <TouchableOpacity
                     key={game.key}
-                    testID={`create-game-${game.key}`}
+                    testID={`${prefix}-game-${game.key}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     style={[styles.gameOption, active && styles.optionActive]}
@@ -172,7 +171,7 @@ export function GameChoiceGrid({ value, onPick }: {
                   >
                     <Ionicons name={game.ionicon} size={18}
                       color={active ? colors.white : colors.textSecondary} />
-                    <Text style={[styles.optionText, active && styles.optionTextActive]}>{game.short}</Text>
+                    <Text style={[styles.optionText, styles.gameText, active && styles.optionTextActive]}>{game.short}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -222,6 +221,8 @@ const styles = StyleSheet.create({
   optionHint: { color: colors.textMuted, fontSize: fontSize.xs },
   optionHintActive: { color: colors.white, opacity: 0.85 },
   gameOption: {
+    // Provide room for the icon plus five Chinese characters. Larger modals can fit three.
+    minWidth: 106,
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: '30%',
@@ -236,7 +237,14 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.bg,
   },
+  gameText: { flexShrink: 1, textAlign: 'center' },
   grid: { gap: spacing.sm },
+  search: {
+    flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingLeft: spacing.sm,
+    borderWidth: 1, borderRadius: radius.md, borderColor: colors.borderStrong, gap: spacing.xs,
+  },
+  input: { flex: 1, minWidth: 0, minHeight: 44, color: colors.text, fontSize: 16, paddingHorizontal: spacing.xs },
+  clear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   close: {
     minHeight: 48,
     justifyContent: 'center',

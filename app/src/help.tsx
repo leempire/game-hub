@@ -600,9 +600,11 @@ interface GameHelpButtonProps {
   game: keyof typeof GAME_HELP;
   size?: number;
   entry?: HelpEntry;
+  roomy?: boolean;
 }
 
-function GameHelpButtonImpl({ game, size = 28, entry = GAME_HELP[game] }: GameHelpButtonProps) {
+function GameHelpButtonImpl({ game, size = 28, entry = GAME_HELP[game], roomy }: GameHelpButtonProps) {
+  const target = roomy ? Math.max(44,size) : size;
   const [visible, setVisible] = useState(false);
   useModalBackGuard(visible, () => setVisible(false));
 
@@ -620,11 +622,12 @@ function GameHelpButtonImpl({ game, size = 28, entry = GAME_HELP[game] }: GameHe
     <>
       <TouchableOpacity
         testID={`help-btn-${game}`}
-        style={[styles.trigger, { width: size, height: size, borderRadius: size / 2 }]}
+        style={[styles.trigger, { width: target, height: target, borderRadius: target / 2 },
+          roomy && {backgroundColor: 'transparent'}]}
         onPress={() => setVisible(true)}
         activeOpacity={0.7}
-        // 视觉 28px 太小，靠 hitSlop 撑到 44×44（HIG 下限）
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        // 紧凑位置额外扩大可触区，目录卡片已有独立的 44pt 按钮。
+        hitSlop={roomy ? undefined : { top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityRole="button"
         accessibilityLabel={`${entry.title}规则帮助`}
       >

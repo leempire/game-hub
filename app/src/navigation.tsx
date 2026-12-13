@@ -10,6 +10,7 @@ import { useExitBackGuard } from './backGuard';
 import { useAuth } from './auth';
 import AuthScreen from './screens/AuthScreen';
 import GamesTab from './screens/GamesTab';
+import { rememberGame } from './homeLibrary';
 import RoomsTab from './screens/RoomsTab';
 import RoomScreen from './screens/RoomScreen';
 import GomokuScreen from './screens/GomokuScreen';
@@ -292,12 +293,14 @@ function ProfileTabWrapper() {
 
 // Room screen wrapper
 function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any }) {
+  const { user } = useAuth();
   const { code } = route.params;
   return (
     <RoomScreen
       code={code}
       onLeave={() => navigation.goBack()}
       onGameStart={(c: string, game?: string) => {
+        if (game && user) rememberGame(user.id,game);
         if (game === 'minesweeper') {
           navigation.navigate('Minesweeper', { code: c });
         } else if (game === 'reversi') {
