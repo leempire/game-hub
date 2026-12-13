@@ -33,7 +33,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
-from app.game import abyss, battleship, color_duel, concentration, doudizhu, minesweeper, starfall_rules, stasis as stasis_engine, stasis_map, undercover, uno_rules
+from app.game import abyss, battleship, color_duel, isle_pack, concentration, doudizhu, minesweeper, starfall_rules, stasis as stasis_engine, stasis_map, undercover, uno_rules
 
 KIND_CHOICE = "choice"
 KIND_TOGGLE = "toggle"
@@ -407,6 +407,11 @@ def _apply_concentration_cards(room, value):
 
 
 _GAMES: dict[str, list[Setting]] = {
+    "isle_pack": [Setting(
+        key="voyage", label="航程长度", kind=KIND_CHOICE, store="voyage",
+        default="standard", in_summary=True,
+        choices=tuple(dict(value=value, label=label) for value, (_, _, label) in isle_pack.PRESETS.items()),
+        blurb="轻航最多 5 轮，巡航 7 轮，远航 9 轮。先达到目标就获胜，打满后比较胜轮数。")],
     "color_duel": [Setting(
         key="stack_size", label="棋子数量", kind=KIND_CHOICE, store="stack_size",
         default="standard", in_summary=True,

@@ -614,3 +614,17 @@ export const libraryColors = {
   coop: ['#235799', '#E5F2FF'],
   single: ['#883F84', '#FBECFA'],
 } as const;
+
+/** 浮岛兽团。纸张与草坡承托伙伴，青色和珊瑚色只区分左右阵营。 */
+export const isleColors = {
+  ink: '#213945', muted: '#465B63', navy: '#193949', deep: '#102D3C',
+  sky: '#B5DBF4', fog: '#E4F3F9', wind: '#7199B0', cloud: '#FFFCF3', light: '#FFFFFF',
+  cream: '#FFF6DA', paper: '#FFFDF4', sand: '#F1DFB3', wood: '#83502E', bark: '#593D31',
+  gold: '#FFCD54', goldLight: '#FFEB94', brass: '#BB702C', amber: '#F19936',
+  mint: '#96E5C6', mintFog: '#DDFAEA', teal: '#086553', sea: '#0C8369', seaEdge: '#074B44',
+  coral: '#C04438', red: '#A42F30', berry: '#942E51',
+  earth: '#996148', moss: '#35784D',
+  lime: '#CCEB85', pearl: '#FFF5BE', plate: '#E7F6FB', blue: '#225989', slate: '#46657B',
+  dim: 'rgba(23,51,65,0.90)', tint: 'rgba(249,252,243,0.90)', mist: 'rgba(237,249,255,0.68)',
+  sun: 'rgba(255,242,141,0.55)', clear: 'transparent',
+} as const;

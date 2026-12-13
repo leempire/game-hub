@@ -16,7 +16,7 @@ from app import talents
 from app.quick_phrases import phrases_for as quick_phrases_for
 from app import room_timing
 from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, utc_today
-from app.game import color_duel, color_duel_ai, spider, uttt, uttt_ai, xiangqi as xiangqi_engine
+from app.game import color_duel, color_duel_ai, isle_pack, spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
 from app.game import turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, starfall, stasis_ai, undercover
@@ -715,7 +715,7 @@ def add_bot(code: str, host_id: int, difficulty: str | None = None, *, team=None
         raise ValueError("只能在等待大厅添加人机")
     if room["game"] not in ("gomoku", "reversi", "battleship", "dots", "ludo", "xiangqi",
                             "connect4", "uno", "stasis", "luzhanqi", "uttt", "doudizhu", "guandan", "undercover",
-                            "fruit_bell", "gold_miner", "starfall", "color_duel"):
+                            "fruit_bell", "gold_miner", "starfall", "isle_pack", "color_duel"):
         raise ValueError("该游戏不支持人机")
     # 满员即止：双人游戏 max_players=2，加一个 bot 后自然无法再加；
     # 飞行棋/UNO max_players=4，可连加 3 个凑满 4 人局
@@ -1102,6 +1102,8 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         return _start_xiangqi(room)
     if room["game"] == "connect4":
         return _start_connect4(room)
+    if room["game"] == "isle_pack":
+        return _start_isle_pack(room)
     if room["game"] == "color_duel":
         return _start_color_duel(room)
     if room["game"] == "uttt":
@@ -1346,6 +1348,28 @@ def _start_luzhanqi(room: dict) -> dict | None:
     room["empty_since"] = None
     _touch_activity(room)
     return gs
+
+
+def _start_isle_pack(room):
+    players = room["players"]
+    if len(players) != 2 or not all(p["connected"] for p in players):
+        raise ValueError("需要两名在线的船长，可添加人机")
+    gs = isle_pack.create([p["id"] for p in players], uuid4().hex, random.SystemRandom(),
+                          room.get("voyage", "standard"))
+    room.update(status="playing", game_started_at=_now_iso(), game_state=gs, empty_since=None)
+    return gs
+
+
+def isle_pack_action(room, uid, data):
+    if room["game"] != "isle_pack" or not user_in_game(room, uid):
+        raise ValueError("本局已结束")
+    gs = room["game_state"]
+    result = isle_pack.apply(gs, uid, data, random.SystemRandom())
+    if gs["winner"]:
+        _set_game_over(room, gs["winner"], gs["reason"])
+    else:
+        _touch_activity(room)
+    return result
 
 
 def _start_color_duel(room):
@@ -4348,7 +4372,7 @@ def handle_player_reconnect(code: str, user_id: int):
     key = (code, user_id)
     seat_reserved = room["game"] in ("fruit_bell", "gold_miner") and key in _dc_tasks
     resume = False
-    if (room["game"] in ("undercover", "color_duel", "fruit_bell", "gold_miner") and room["status"] == "playing"
+    if (room["game"] in ("undercover", "isle_pack", "color_duel", "fruit_bell", "gold_miner") and room["status"] == "playing"
             or seat_reserved):
         player = next((p for p in room["players"] if p["id"] == user_id), None)
         if player is None:
@@ -4381,7 +4405,7 @@ def handle_player_reconnect(code: str, user_id: int):
                     _commit_undercover(room, phase_id)
                     return True
                 room_timing.reset_deadline(room)
-            if room["game"] in ("color_duel", "turtle_soup", "doudizhu", "guandan") and room["status"] == "playing":
+            if room["game"] in ("isle_pack", "color_duel", "turtle_soup", "doudizhu", "guandan") and room["status"] == "playing":
                 for other in room["players"]:
                     if not other.get("is_bot") and not other["connected"] and (code, other["id"]) not in _dc_tasks:
                         _start_dc_timer(code, other["id"], asyncio.get_running_loop())
@@ -4422,7 +4446,7 @@ def _start_dc_timer(code: str, user_id: int, loop: asyncio.AbstractEventLoop):
     async def _timeout():
         try:
             await asyncio.sleep(_disconnect_timeout)
-            if room and room["game"] in ("color_duel", "starfall", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
+            if room and room["game"] in ("isle_pack", "color_duel", "starfall", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
                 _rooms.get(code) is not room or room.get("game_state") is not state
                 or _dc_tasks.get(key) is not asyncio.current_task()
             ):
@@ -4660,11 +4684,11 @@ def _on_dc_timeout(code: str, user_id: int):
     if not color:
         return
     winner = _opponent_color(color, room["game"])
-    if room["game"] == "color_duel" and not any(
+    if room["game"] in ("isle_pack", "color_duel") and not any(
             p["id"] == user_id and not p["connected"] for p in room["players"]):
         return
     _set_game_over(room, winner, "disconnect")
-    if room["game"] == "color_duel":
+    if room["game"] in ("isle_pack", "color_duel"):
         # 先结算保留两席战绩，再释放超时座位，在线一方可直接补人续局。
         room["players"] = [p for p in room["players"] if p["id"] != user_id]
         _transfer_host(room)
@@ -4673,7 +4697,7 @@ def _on_dc_timeout(code: str, user_id: int):
         try:
             loop = asyncio.get_event_loop()
             if loop.is_running():
-                if room["game"] == "color_duel":
+                if room["game"] in ("isle_pack", "color_duel"):
                     asyncio.ensure_future(_dc_timeout_callback(code, winner, {"game_state": room["game_state"]}))
                 else:
                     asyncio.ensure_future(_dc_timeout_callback(code, winner))
@@ -4714,7 +4738,7 @@ def schedule_bot_turn(code: str, bot_id: int):
         import random as _rng
         try:
             await asyncio.sleep(_rng.uniform(0.8, 1.2))
-            if room and room["game"] in ("doudizhu", "guandan", "color_duel") and (
+            if room and room["game"] in ("doudizhu", "guandan", "color_duel", "isle_pack") and (
                 _rooms.get(code) is not room or room.get("game_state") is not state
             ):
                 return

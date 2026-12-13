@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 ROOM_NAME_MAX = 20
 ROOM_PASSWORD_MAX = 32
 GAME_UPDATE_MESSAGES = {
+    "isle_pack": "请更新 GameHub 后加入浮岛兽团",
     "color_duel": "请更新 GameHub 后加入藏色对决",
     "starfall": "请更新 GameHub 后加入星陨峡谷",
     "undercover": "请更新 GameHub 后加入谁是卧底",
@@ -114,7 +115,7 @@ async def join_room(
             raise HTTPException(409, msg)
         raise HTTPException(409, msg)
     # Mark player connected if reconnecting
-    if room["game"] not in ("color_duel", "starfall", "turtle_soup", "undercover", "guandan", "concentration", "fruit_bell", "gold_miner"):
+    if room["game"] not in ("isle_pack", "color_duel", "starfall", "turtle_soup", "undercover", "guandan", "concentration", "fruit_bell", "gold_miner"):
         rm.handle_player_reconnect(code, user["id"])
     return rm.room_to_dict(room)
 
@@ -126,7 +127,7 @@ async def leave_room(code: str, background_tasks: BackgroundTasks, user_id: int 
         return {"ok": True}
     if not any(p["id"] == user_id for p in room["players"]):
         raise HTTPException(403, "你不在房间中")
-    if room["game"] in ("color_duel", "starfall", "turtle_soup", "uttt", "abyss", "undercover", "doudizhu", "guandan", "fish", "concentration", "fruit_bell", "gold_miner"):
+    if room["game"] in ("isle_pack", "color_duel", "starfall", "turtle_soup", "uttt", "abyss", "undercover", "doudizhu", "guandan", "fish", "concentration", "fruit_bell", "gold_miner"):
         from app.ws import _handle_leave
         await _handle_leave(code, user_id)
         return {"ok": True}
