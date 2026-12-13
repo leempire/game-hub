@@ -10,7 +10,7 @@ import time as _time
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from app import gold_miner_timing, isle_logbook, persistence
+from app import gold_miner_timing, harvest_records, isle_logbook, persistence
 from app.database import get_conn
 from app import room_settings
 from app import talents
@@ -1140,7 +1140,13 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         _ensure_arena_tick(room)
         return gs
     if room["game"] == "harvest":
-        gs = harvest.create(room["players"], random.randrange(2**32), room.get("harvest_mode", "standard"))
+        conn = get_conn()
+        try:
+            medals = harvest_records.medals(conn, (p["id"] for p in room["players"]))
+        finally:
+            conn.close()
+        gs = harvest.create(room["players"], random.randrange(2**32),
+                            room.get("harvest_mode", "standard"), medals=medals)
         room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
         _ensure_arena_tick(room)
         return gs

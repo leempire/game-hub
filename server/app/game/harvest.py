@@ -4,7 +4,7 @@ import math
 import random
 
 from .landscape import clamp
-from . import harvest_pilot as pilot, harvest_years as years
+from . import harvest_pilot as pilot, harvest_years as years, harvest_career as career
 from .harvest_world import CELL, CROPS, FIELDS, FIELD_BOUNDS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
 
 HZ = RULES["rate"]
@@ -162,11 +162,13 @@ def _helper(p, frame, orders=0):
         units *= 2
     if mechanical >= 4 and p["overtime"] > frame:
         units *= 2
+    units = units * (100 + career.power(p, career.FITTER)) // 100
     return years.process(p, units, orders) if "seals" in p else units
 
 
 def catalog():
     return dict(
+        career=career.CATALOG,
         years=years.CATALOG,
         pilot=pilot.PILOT,
         research=RESEARCH,
@@ -178,7 +180,7 @@ def catalog():
     )
 
 
-def create(players, seed, mode="standard"):
+def create(players, seed, mode="standard", *, medals=None):
     n = len(players)
     if not 1 <= n <= MAX_PLAYERS or mode not in MODES:
         raise ValueError("农场人数或产量设置不正确")
@@ -235,6 +237,7 @@ def create(players, seed, mode="standard"):
         cuts={},
         recent={},
     )
+    career.attach(gs, medals or {})
     years.init(gs)
     return gs
 
@@ -276,6 +279,10 @@ def _active(gs, uid):
     if not gs or gs["finished"] or uid not in gs["players"] or gs["players"][uid]["departed"]:
         raise ValueError("当前不在收获季")
     return gs["players"][uid]
+
+
+def assign(gs, uid, index, revision):
+    career.switch(gs, _active(gs, uid), index, revision)
 
 
 def drive(gs, uid, dx, dz, seq):
@@ -406,7 +413,7 @@ def _gather(gs, p, f, rect, r, frame):
     _, breed, mechanical = p.get("tech", NONE)
     base_value = gs["yields"][f["crop"]] if "yields" in gs else crop["value"]
     unit = base_value + (1 if breed >= 4 else 0)
-    rare = 12 if breed else RARE
+    rare = (12 if breed else RARE) + career.power(p, career.BREEDER)
     cols = f["cols"]
     first = max(0, math.floor((x - r - a) / CELL))
     end = min(cols, math.ceil((x + r - a) / CELL))
@@ -442,6 +449,8 @@ def _gather(gs, p, f, rect, r, frame):
     if order := gs.get("order"):
         priority = order["crop"] == f["crop"]
         fill = cells * (RESEARCH["priority"] if priority else 1)
+        if priority and career.power(p, career.TRADER):
+            fill += cells
         p["fulfilled"] += fill
         order["current"] += fill
     if mechanical >= 4:
@@ -450,6 +459,7 @@ def _gather(gs, p, f, rect, r, frame):
     if breed >= 3 and p["fertile"] > frame:
         amount = amount * 125 // 100
     amount += 50 * cells if mechanical >= 2 else 0
+    amount = career.field(p, amount, priority)
     return years.cut(gs, p, f["crop"], cells, priority, amount) if "years" in gs else amount
 
 
@@ -586,6 +596,7 @@ def summary(gs):
                 )
                 if k in p
             }
+            | ({"career": career.stamp(gs, p)} if "career" in p else {})
             for p in gs["players"].values()
         ],
     )
@@ -627,6 +638,10 @@ def snapshot(gs, since=None):
         ],
         full=full,
     )
+    for row in result["players"]:
+        p = gs["players"][row["id"]]
+        if "career" in p:
+            row["career"] = career.report(gs, p)
     if papers is not None:
         result["order"] = gs["order"].copy()
         if "yields" in gs:

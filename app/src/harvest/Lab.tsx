@@ -3,14 +3,15 @@ import { View, Text, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { harvestColors as c } from '../theme';
 import { meters } from '../ridge/world';
+import { License } from './License';
 import { Years } from './Years';
 import { amount } from './farm';
 import { Key, Label, Meter, s, type Layout, type Glyph } from './ui';
 
 // 田地名称、作物和所有研发信息均来自同一季的服务端。这里只做排序与导航。
-export function Lab({ game, state, width }: Layout) {
+export function Lab({ game, state, width, height }: Layout) {
   const [choice, setChoice] = useState(0);
-  const [annual, showAnnual] = useState(false);
+  const [tab, selectTab] = useState<'tech' | 'annual' | 'career'>('tech');
   const { match: m, me } = state;
   const { v } = game;
   const { order } = m,
@@ -19,7 +20,8 @@ export function Lab({ game, state, width }: Layout) {
   if (!order || !tech || !r) return null;
   const { crop, current, goal, until } = order;
   const focus = v.data.crops[crop];
-  const annualMode = m.years && v.data.years && me.seals;
+  const annualMode = !!(m.years && v.data.years && me.seals);
+  const license = !!(me.career && v.data.career);
   const left = Math.ceil((until - m.frame) / v.rules.rate);
   const papers = me.papers ?? 0;
   const compact = width < 460;
@@ -44,25 +46,38 @@ export function Lab({ game, state, width }: Layout) {
   }
   return (
     <>
-      {!!annualMode && (
+      {(annualMode || license) && (
         <View style={[s.row, { gap: 6 }]}>
           <Key
             id="year-tech"
             label="图纸"
-            press={() => showAnnual(false)}
-            main={!annual}
+            press={() => selectTab('tech')}
+            main={tab === 'tech'}
             style={[s.fill, { paddingHorizontal: 4, minHeight: 46 }]}
           />
-          <Key
-            id="year-legacy"
-            label={'丰收印 ' + (me.available ?? 0)}
-            press={() => showAnnual(true)}
-            main={annual}
-            style={[s.fill, { paddingHorizontal: 4, minHeight: 46 }]}
-          />
+          {annualMode && (
+            <Key
+              id="year-legacy"
+              label={'丰收印 ' + (me.available ?? 0)}
+              press={() => selectTab('annual')}
+              main={tab === 'annual'}
+              style={[s.fill, { paddingHorizontal: 4, minHeight: 46 }]}
+            />
+          )}
+          {license && (
+            <Key
+              id="licenses"
+              label="执照"
+              press={() => selectTab('career')}
+              main={tab === 'career'}
+              style={[s.fill, { paddingHorizontal: 4, minHeight: 46 }]}
+            />
+          )}
         </View>
       )}
-      {annualMode && annual ? (
+      {license && tab === 'career' ? (
+        <License game={game} state={state} width={width} height={height} />
+      ) : annualMode && tab === 'annual' ? (
         <Years game={game} state={state} />
       ) : (
         <>

@@ -26,6 +26,24 @@ export type Research = {
   duration: number;
   festival: number;
 };
+export type License = {
+  stars: number;
+  rank: number;
+  job: number;
+  revision: number;
+  ready: number;
+  gain: number;
+  after: number;
+};
+export type Career = {
+  ranks: { title: string; need: number }[];
+  jobs: { name: string; icon: string; need: number; hint: string; effects: string[] }[];
+  season: Record<string, number>;
+  required: number;
+  manual: number;
+  rare: number;
+  switch: number;
+};
 export type Years = {
   stages: { name: string; verb: string; crop: number; orders: number; bonus: number[] }[];
   tracks: Research['tracks'];
@@ -54,6 +72,7 @@ export type Pilot = {
 export type Farm = Region & {
   pilot?: Pilot;
   years?: Years;
+  career?: Career;
   research?: Research;
   fields: Field[];
   cell: number;
@@ -83,7 +102,9 @@ export type Totals = {
   seals?: number[];
   extra_seals?: number;
 };
+export type Recap = Totals & { career?: { name: string; title: string; gain: number } };
 export type Driver = Totals & {
+  career?: License;
   x: number;
   z: number;
   yaw: number;
@@ -140,6 +161,7 @@ export type Action =
   | 'home'
   | 'wind'
   | 'research'
+  | 'assign'
   | 'navigator'
   | 'work'
   | 'dispatch'
@@ -148,7 +170,7 @@ export type Action =
   | 'brake';
 export type Request =
   | { type: 'harvest_drive'; seed: number; dx: number; dz: number; seq: number }
-  | { type: 'harvest_action'; seed: number; op: Action; index?: number; level?: number };
+  | { type: 'harvest_action'; seed: number; op: Action; index?: number; level?: number; revision?: number };
 export type Status = 'connecting' | 'connected' | 'disconnected';
 export type UI = {
   ready: boolean;

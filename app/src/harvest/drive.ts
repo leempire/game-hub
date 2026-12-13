@@ -152,7 +152,7 @@ export class Drive {
   private canDrive() {
     return this.online && this.ready && !this.hidden && !this.panel && !this.disposed && !this.match.finished;
   }
-  private command(op: Action, args: { index?: number; level?: number } = {}) {
+  private command(op: Action, args: { index?: number; level?: number; revision?: number } = {}) {
     if (this.online && !this.disposed && !this.match.finished)
       return this.send({ type: 'harvest_action', seed: this.match.seed, op, ...args });
     return false;
@@ -206,6 +206,7 @@ export class Drive {
     if (
       op === 'buy' ||
       op === 'research' ||
+      op === 'assign' ||
       op === 'navigator' ||
       op === 'seal' ||
       op === 'invest' ||
@@ -217,6 +218,10 @@ export class Drive {
     if (op === 'navigator' || op === 'invest' || op === 'seal') {
       this.audio.play('upgrade');
       this.hint(op === 'invest' ? '印记已生效' : op === 'seal' ? '丰收印 +1' : '导航仪已升级');
+    }
+    if (op === 'assign' && me.career && this.v.data.career) {
+      this.audio.play('upgrade');
+      this.hint('岗位生效 · ' + this.v.data.career.jobs[me.career.job].name, 2.1);
     }
     if ((op === 'work' || op === 'dispatch') && me.pilot) {
       this.mark = -1;
@@ -472,6 +477,15 @@ export class Drive {
     const level = this.me.tech?.[index];
     if (level != null && this.command('research', { index, level })) {
       this.pending = this.v.data.upgrades.length + index;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  assign(index: number) {
+    const badge = this.me.career;
+    if (!badge || this.panel !== 'lab' || this.pending !== -1) return;
+    if (this.command('assign', { index, revision: badge.revision })) {
+      this.pending = this.v.data.upgrades.length + 20 + index;
       this.pendingFrame = this.match.frame;
       this.publish();
     }

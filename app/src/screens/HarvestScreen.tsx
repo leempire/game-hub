@@ -108,6 +108,18 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
             >
               收获 {amount(p.stock)} 份 · {amount(p.area)} 格 · 珍稀 {amount(p.rare)} 格
             </Text>
+            {p.career && game.v.data.career && (
+              <Text
+                testID={'harvest-earned-' + p.seat}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ color: colors.textSecondary, fontVariant: ['tabular-nums'] }}
+              >
+                {game.v.data.career.jobs[p.career.job]?.name ?? '未选岗'} · 穗星 +{p.career.gain}　
+                {game.v.data.career.ranks[p.career.rank].title}
+                {p.career.after > p.career.rank ? ' → ' + game.v.data.career.ranks[p.career.after].title : ''}
+              </Text>
+            )}
             {!!p.seals && (
               <Text numberOfLines={1} style={{ color: colors.textSecondary }}>
                 田野 {p.seals[0]}　加工 {p.seals[1]}　集市 {p.seals[2]}

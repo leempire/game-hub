@@ -145,6 +145,13 @@ def main():
             assert tech["players"][1]["tech"] == [0, 0, 1]
             image(a, "research")
             image(b, "crew")
+            for page, role, name in ((a, 0, "领机手"), (b, 1, "育种师")):
+                el(page, "licenses").click()
+                el(page, "job-" + str(role)).click()
+                el(page, "assign").click()
+                expect(el(page, "rank")).to_contain_text(name)
+                el(page, "year-tech").click()
+            game(host, lambda s: [p["career"]["job"] for p in s["players"]] == [0, 1])
             el(b, "order-guide").tap()
             expect(el(b, "guide")).to_be_visible()
             # 途中已有目的地时仍能从驾驶界面继续研究。
@@ -221,6 +228,9 @@ def main():
             el(b, "lab").tap()
             expect(el(b, "panel-lab")).to_be_visible(timeout=2400)
             image(b, "portrait-lab")
+            el(b, "licenses").tap()
+            expect(el(b, "rank")).to_contain_text("育种师")
+            image(b, "portrait-license")
             el(b, "close").tap()
             b.set_viewport_size(dict(width=592, height=272))
             el(b, "resume").tap()
@@ -237,6 +247,16 @@ def main():
             el(b, "lab").tap()
             expect(el(b, "panel-lab")).to_be_visible(timeout=2400)
             image(b, "compact-lab")
+            el(b, "licenses").tap()
+            expect(el(b, "rank")).to_contain_text("育种师")
+            for k in range(4):
+                card = el(b, "job-" + str(k))
+                bounds = card.bounding_box()
+                assert min(bounds["width"], bounds["height"]) >= 44
+                card.tap()
+                expect(el(b, "assign")).to_be_in_viewport(ratio=.99)
+                assert el(b, "job-effect").evaluate("e => e.scrollWidth <= e.clientWidth+1")
+            image(b, "compact-license")
             el(b, "close").tap()
             el(b, "garage").tap()
             image(b, "small-garage")
