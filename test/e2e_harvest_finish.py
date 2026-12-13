@@ -59,6 +59,19 @@ def main():
 
         deadline = monotonic() + 570
         player.message("harvest_state", lambda m: m["game"]["frame"] > 0)
+        page.keyboard.press("t")
+        item("harvest-licenses").click()
+        expect(item("harvest-rank")).to_contain_text("学徒")
+        expect(item("harvest-stars")).to_contain_text("0 / 3")
+        item("harvest-job-2").click()
+        expect(item("harvest-assign")).to_be_disabled()
+        item("harvest-job-0").click()
+        item("harvest-assign").click()
+        expect(item("harvest-rank")).to_contain_text("领机手")
+        item("harvest-job-1").click()
+        expect(item("harvest-assign")).to_be_disabled()
+        expect(item("harvest-assign")).to_contain_text("秒")
+        item("harvest-close").click()
         previous = 0
         learned = False
         held = ""
@@ -157,6 +170,10 @@ def main():
         assert learned and final["players"][0]["tech"] == [0, 1, 0]
         assert final["finished"] and final["reason"] == "restored" and final["mills"] == 5
         expect(item("game-result")).to_contain_text("五座磨坊全部复工")
+        gain = final["players"][0]["career"]["gain"]
+        assert 3 <= gain <= 4
+        expect(item("harvest-earned-0")).to_contain_text(f"穗星 +{gain}")
+        expect(item("harvest-earned-0")).to_contain_text("熟手")
         page.screenshot(path=OUTPUT / "harvest-success.png")
         item("game-result-room").click()
         expect(page.get_by_text("开始游戏", exact=True)).to_be_visible()
@@ -167,6 +184,16 @@ def main():
         assert current["stock"] == 0 and current["seed"] != final["seed"] and current["cuts"] == []
         assert current["order"]["batch"] == 0
         assert current["players"][0]["tech"] == [0, 0, 0] and current["players"][0]["papers"] == 0
+        badge = current["players"][0]["career"]
+        assert badge["stars"] == gain and badge["job"] == -1 and badge["revision"] == 0
+        item("harvest-lab").click()
+        item("harvest-licenses").click()
+        expect(item("harvest-stars")).to_contain_text(f"{gain} / 8")
+        item("harvest-job-2").click()
+        expect(item("harvest-assign")).to_be_enabled()
+        item("harvest-assign").click()
+        expect(item("harvest-rank")).to_contain_text("熟手 · 经纪人")
+        page.screenshot(path=OUTPUT / "harvest-license.png")
         assert not errors, errors
         browser.close()
         print("harvest full solo season and fresh season passed")

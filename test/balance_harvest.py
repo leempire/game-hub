@@ -25,8 +25,14 @@ def plan(index):
     return points + points[::-1]
 
 
-def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=None, legacy="mixed"):
-    gs = g.create([dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)], seed, mode)
+def simulate(
+    world, n, mode="standard", style="balanced", seed=123, navigation=None, legacy="mixed", job=-1, stars=0
+):
+    players = [dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)]
+    gs = g.create(players, seed, mode, medals={p["id"]: stars for p in players})
+    if job >= 0:
+        for uid in gs["players"]:
+            g.assign(gs, uid, (uid - 1) % 4 if job == 4 else job, 0)
     online = set(gs["players"])
     paths = {
         uid: [(p["x"], 40.0)] + plan([0, 1, 5, 13, 4, 12][i]) + plan([13, 11, 6, 8, 5, 9][i])
@@ -136,6 +142,9 @@ def simulate(world, n, mode="standard", style="balanced", seed=123, navigation=N
     assert gs["stock"] == sum(p["stock"] for p in gs["players"].values())
     return dict(
         players=n,
+        job=job,
+        stars=stars,
+        gains=[d["career"]["gain"] for d in g.snapshot(gs)["players"]],
         strategy=navigation,
         navigation=gs["players"][1]["navigator"],
         coverage=round(
@@ -174,8 +183,24 @@ def main():
     parser.add_argument("--seeds", nargs="+", type=int, default=[123])
     parser.add_argument("--pilot", action="store_true", help="比较手动、定田和跟单等路线")
     parser.add_argument("--years", action="store_true", help="比较三年模式下的路线、人数与印记分配")
+    parser.add_argument("--jobs", action="store_true", help="比较累计星级、作业岗位、混合车队和路线")
     args = parser.parse_args()
     w = Prairie((ROOT / "server/app/game/harvest_land.bin").read_bytes())
+    if args.jobs:
+        for seed in args.seeds:
+            for n in (1, 4):
+                for mode in ("standard", "years"):
+                    for route in (None, "order"):
+                        for job in range(-1, 4 if n == 1 else 5):
+                            print(
+                                json.dumps(
+                                    simulate(w, n, mode, seed=seed, navigation=route, job=job, stars=48)
+                                ),
+                                flush=True,
+                            )
+            for job in (-1, 0, 1):
+                print(json.dumps(simulate(w, 1, "short", seed=seed, job=job)), flush=True)
+        return
     if args.years:
         for seed in args.seeds:
             for n in (1, 2, 4, 6):

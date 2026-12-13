@@ -340,3 +340,28 @@ test('渲染长帧后先处理队列内的状态消息，真正断网时仍会�
   for (const at of [27600, 29100, 30600, 32100]) assert.equal(expired(at, 26100), false);
   assert.equal(expired(33600, 26100), true);
 });
+
+test('执照只提交岗位和当前修订，收到确认再更新，旧房不提交', () => {
+  const { game, sent, audio } = session();
+  game.assign(0);
+  assert.equal(sent.length, 0);
+  game.keyDown('t');
+  game.assign(1);
+  game.assign(1);
+  assert.deepEqual(structuredClone(sent), [
+    { type: 'harvest_action', op: 'assign', index: 1, revision: 0, seed: match.seed },
+  ]);
+  assert.equal(game.get().me.career.job, -1);
+  const ack = change(2, 0);
+  ack.players[0].career = { ...ack.players[0].career, job: 1, revision: 1, ready: 902 };
+  game.sync(ack, 'assign');
+  assert.equal(game.get().me.career.job, 1);
+  assert.equal(game.get().pending, -1);
+  assert.ok(audio.includes('upgrade'));
+  const old = change(4, 2);
+  delete old.players[0].career;
+  game.sync(old, 'sync');
+  game.assign(0);
+  assert.equal(sent.length, 1);
+  game.dispose();
+});

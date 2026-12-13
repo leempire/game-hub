@@ -127,6 +127,12 @@ function Roster({ game, state }: Layout) {
           <Label small style={{ color: c.dim }}>
             收割 {amount(p.area)} 格　珍稀 {amount(p.rare)}　助手 {amount(p.assisted)} 份
           </Label>
+          {p.career && v.career && (
+            <Label small style={{ color: c.mint }}>
+              {v.career.ranks[p.career.rank].title} · {v.career.jobs[p.career.job]?.name ?? '未选岗'}
+              　预计穗星 +{p.career.gain}
+            </Label>
+          )}
           {p.seals && (
             <Label small>
               田野 {p.seals[0]}　加工 {p.seals[1]}　集市 {p.seals[2]}
