@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon,
 } from './icons';
 
 /**
@@ -80,7 +80,7 @@ export const GAMES: GameEntry[] = [
   { key: 'battleship', title: '海战棋', short: '海战棋', desc: '布阵炮击，击沉对方全部舰船',
     ...playerBadge(2, 2, '对战'), category: 'board', ionicon: 'boat', Icon: BattleshipIcon },
 
-  { key: 'isle_pack', title: '浮岛兽团', short: '浮岛兽团', desc: '招募伙伴、升星换将，双路布阵自动交锋',
+  { key: 'isle_pack', title: '浮岛兽团', short: '浮岛兽团', desc: '五宠排队，召唤、追击、破盾连携',
     ...playerBadge(2, 2, '宠物自走棋'), category: 'table', ionicon: 'paw-outline', Icon: IslePackIcon },
   { key: 'uno', title: 'UNO 卡牌', short: 'UNO', desc: '经典卡牌对战，先出完手牌者胜',
     ...playerBadge(2, 4, '轮流行动'), category: 'table', ionicon: 'albums', Icon: UnoIcon },
@@ -144,10 +144,12 @@ export const HOME_GAME_CATEGORIES: typeof GAME_CATEGORIES = [
   { key: 'single', name: '单机游戏', blurb: '一个人玩，随时续玩' },
 ];
 
-export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' };
+export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' };
 
 export const HOME_GAMES: HomeGameEntry[] = [
   ...GAMES,
+  { key: 'cape', title: '岬湾航线', short: '岬湾航线', desc: '驾驶巡航艇出港、接客与搜救',
+    ...playerBadge(1, 1, '3D 驾驶'), category: 'single', ionicon: 'boat-outline', Icon: CapeIcon },
   { key: 'revolution', title: '数衍', short: '数衍', desc: '从比特走向奇点，离线也能积累资源',
     ...playerBadge(1, 1, '放置进化'), category: 'single', ionicon: 'hardware-chip-outline', Icon: RevolutionIcon },
   {

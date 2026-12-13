@@ -207,3 +207,67 @@ def test_catalog_uses_existing_save_indices_and_authoritative_quotes():
             assert "硅晶" in cards["dirt1"]["status"]
             assert "硅锭" in offers["process:1"]["confirm"] and "重新制造" in offers["process:1"]["confirm"]
     assert s == original
+
+
+@pytest.mark.parametrize("text", ["1", "9007199254740993", "9"*40, "175e538", "1234e9999"])
+def test_exact_count_roundtrip(text):
+    n = game.parse_count(text)
+    assert game.parse_count(game.count_text(n)) == n
+
+
+@pytest.mark.parametrize("invalid", [1, True, "0", "03", "+3", "-1", "1.5", "1e-3", "1e1000000", "10e999999",
+                                     "9"*41, "NaN", " Infinity", "１２", "2\n"])
+def test_parse_count_rejects_malformed_or_unbounded_input(invalid):
+    with pytest.raises(ValueError):
+        game.parse_count(invalid)
+
+
+def test_custom_quantities_across_every_panel_and_preset():
+    from app.game import revolution_view as ui
+    s = game.new_save()
+    s.update(items=2, dirt=2, mind_open=True, restarts=2)
+    s["levels"].update(thinking=4, chaos=41, material=80)
+    s["amounts"].update(item1=D("1e80"), item0=D("1e250"), dirt1=D(100), dirt0=D(10),
+                        power=D("1e2000"), cache=D(387), root=D("1e31"), ability0=D(3),
+                        bits=D("1e9999"), mind=D("1e42"), silicon=D("1e120"))
+    for tab in game.TABS:
+        menu = game.recipes(s, game.rates(s), tab)
+        for key, recipe in menu.items():
+            for batch, step in game.BATCH_STEPS.items():
+                q = game.quote(s, recipe, batch)
+                p = ui.selection(s, tab, key, step, None)
+                assert p["enabled"] == bool(q.count)
+                assert game.parse_count(p["count"]) == max(D(1), q.count)
+                assert [c["need"] for c in p["costs"]] == [ui.fmt(v) for v in q.costs.values()]
+            p = ui.selection(s, tab, key, 373, None)
+            if p["enabled"]:
+                assert game.apply(deepcopy(s), tab, key, "one", True, random.Random(2),
+                                  p["count"]) == game.parse_count(p["count"])
+
+
+def test_slider_clamps_to_one_and_caps_exponential_series_before_power():
+    from app.game import revolution_view as ui
+    s = game.new_save()
+    s["amounts"].update(bits=D("1e500"), power=D(37))
+    for step, result in ((0, 1), (1, 1), (377, 13), (999, 36), (1000, 37)):
+        p = ui.selection(s, "items", "compile:0", step, None)
+        assert p["count"] == str(result) and p["maximum"] == "37"
+    p = ui.selection(s, "thunder", "chaos", None, "1e99999")
+    assert not p["enabled"] and p["excess"] and p["costs"][0]["need"] == "—"
+    before = deepcopy(s)
+    with pytest.raises(ValueError):
+        game.apply(s, "thunder", "chaos", "one", False, random.Random(), "1e99999")
+    assert before == s
+    p = ui.selection(s, "thunder", "chaos", None, "3")
+    assert p["count"] == "3" and p["costs"][0]["need"] == "33300"
+    assert ui.selection(s, "items", "compile:0", None, "10")["position"] == 270
+
+
+def test_compact_cells_never_round_the_display_up():
+    from app.game.revolution_view import compact
+    for text in ("0", "0.001", "9.99e-13", "10.002", "100.02", "1000.04", "99999.99", "999999.99",
+                 "1e6", "1.001e103", "7.832e421", "9.999e9999"):
+        display = compact(D(text))
+        assert len(display) <= 7 and D(display) <= D(text)
+        if D(text):
+            assert D(display) >= D(text) / 2

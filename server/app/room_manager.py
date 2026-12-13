@@ -10,7 +10,8 @@ import time as _time
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from app import gold_miner_timing, persistence
+from app import gold_miner_timing, isle_logbook, persistence
+from app.database import get_conn
 from app import room_settings
 from app import talents
 from app.quick_phrases import phrases_for as quick_phrases_for
@@ -382,6 +383,8 @@ def restore_rooms() -> int:
             if not _has_human_player(room):
                 persistence.delete_room(code)
                 continue
+        if room["game"] == "isle_pack":
+            isle_pack.migrate(room.get("game_state"))
         if room["game"] == "spider":
             _restore_spider(room)
         elif room["game"] == "abyss":
@@ -406,6 +409,8 @@ def restore_rooms() -> int:
         _rooms[code] = room
         if room["game"] in ("undercover", "turtle_soup") and (room.get("game_state") or {}).get("summary"):
             # The final room checkpoint can survive an interruption before history commits.
+            _notify_game_end(room)
+        if room["game"] == "isle_pack" and (room.get("game_state") or {}).get("winner"):
             _notify_game_end(room)
         if room["game"] == "doudizhu" and (room.get("game_state") or {}).get("finished"):
             _notify_game_end(room)
@@ -1354,8 +1359,13 @@ def _start_isle_pack(room):
     players = room["players"]
     if len(players) != 2 or not all(p["connected"] for p in players):
         raise ValueError("需要两名在线的船长，可添加人机")
+    conn = get_conn()
+    try:
+        badges, starter = isle_logbook.preferences(conn, players)
+    finally:
+        conn.close()
     gs = isle_pack.create([p["id"] for p in players], uuid4().hex, random.SystemRandom(),
-                          room.get("voyage", "standard"))
+                          room.get("voyage", "standard"), badges=badges, starter=starter)
     room.update(status="playing", game_started_at=_now_iso(), game_state=gs, empty_since=None)
     return gs
 

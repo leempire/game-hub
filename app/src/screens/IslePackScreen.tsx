@@ -14,6 +14,7 @@ import { isleColors as c } from '../theme';
 import { useIsleAudio, type Cue } from '../islePackAudio';
 import { IsleButton, Sky } from '../IslePackArt';
 import IslePackBoard from '../IslePackBoard';
+import { LogbookButton } from '../IslePackLogbook';
 import { IsleReplay } from '../IslePackReplay';
 import GameShell, { GameResult } from '../GameShell';
 import { AppModal } from '../ui';
@@ -284,6 +285,7 @@ export default function IslePackScreen({ code }: { code: string }) {
               requestAnimationFrame(() => nav.navigate('History'));
             }}
           >
+            <LogbookButton earned={game.earned} />
             {game.last && (
               <IsleButton id="isle-final-replay" label="重看最后一战" tone="navy" press={() => setReplay(true)} />
             )}

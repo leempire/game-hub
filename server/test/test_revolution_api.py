@@ -121,3 +121,61 @@ def test_ranking_large_numbers_ties_and_no_private_fields(client, accounts):
         assert not conn.execute("SELECT 1 FROM revolution_saves WHERE user_id=?", (peer,)).fetchone()
     finally:
         conn.close()
+
+
+def test_quote_is_read_only_and_confirm_spends_exact_number_once(client, accounts):
+    (uid, _, headers), (_, _, other), clock = accounts
+    url = PATH + "/quote?panel=items&action=compile:0"
+    assert client.get(url+"&step=0").status_code == 401
+    start = client.get(PATH, headers=headers).json()
+    assert start["resources"][0]["compact"] == "10"
+    empty = client.get(url+"&step=0", headers=headers).json()
+    assert not empty["enabled"] and empty["costs"][1]["short"]
+    assert empty["costs"][1]["missing"] == "1"
+    excess = client.get(url+"&count=2", headers=headers).json()
+    assert excess["excess"] and all(row["need"] == "—" and "missing" not in row for row in excess["costs"])
+    assert client.get(url+"&step=500", headers=other).json() == dict(empty, position=500)
+    cmd = dict(action="compile:0", operation_id="buy-first", revision=0)
+    clock[0] += 1
+    assert client.post(POST, headers=headers, json=cmd).status_code == 200
+    clock[0] += 1000
+    preview = client.get(url+"&step=375", headers=headers).json()
+    assert preview["count"] == "37" and preview["maximum"] == "100"
+    assert preview["revision"] == 1 and preview["position"] == 375
+    assert preview["costs"][0]["need"] == "370" and preview["costs"][0]["have"] == "1000"
+    conn = database.get_conn()
+    try:
+        assert api._read(conn, uid)["saved_at"] == clock[0] - 1000
+        assert conn.execute("SELECT COUNT(*) FROM revolution_saves").fetchone()[0] == 1
+    finally:
+        conn.close()
+    clock[0] += 200
+    cmd.update(operation_id="buy-quantity", count=preview["count"], revision=preview["revision"])
+    first = client.post(POST, headers=headers, json=cmd).json()
+    assert first["cards"][0]["value"] == "38"
+    assert first["resources"][0]["value"] == "830" and first["offline"]["seconds"] == 1200
+    assert client.post(POST, headers=headers, json=cmd).json() == dict(first, offline=None)
+    cmd.update(count="38")
+    assert client.post(POST, headers=headers, json=cmd).status_code == 409
+    cmd.update(operation_id="new-at-stale-revision")
+    assert client.post(POST, headers=headers, json=cmd).status_code == 409
+
+
+def test_quote_and_exact_purchase_bounds(client, accounts):
+    (_, _, headers), _, clock = accounts
+    url = PATH + "/quote?panel=items&action=compile:0"
+    client.get(PATH, headers=headers)
+    for suffix in ("", "&step=-1", "&step=1001", "&step=1.1", "&count=-1", "&count=1&step=1",
+                   "&count=Inf", "&count=0", "&count=1e1000000", "&count=1e-2"):
+        assert client.get(url+suffix, headers=headers).status_code == 422
+    for panel in ("bad", "thunder"):
+        assert client.get(url.replace("items", panel)+"&count=1", headers=headers).status_code == 422
+    cmd = dict(action="compile:0", operation_id="exact-quantity", revision=0)
+    clock[0] += 1
+    for wrong in (True, 1, "0", "100", "1e73333", "8"*48, "1 / 2"):
+        assert client.post(POST, headers=headers, json=dict(cmd, count=wrong)).status_code in (409, 422)
+    cmd.update(count="1")
+    assert client.post(POST+"?batch=max", headers=headers, json=cmd).status_code == 422
+    assert client.post(POST, headers=headers, json=dict(cmd, action="backup", confirm=True)).status_code == 422
+    assert client.get(PATH, headers=headers).json()["revision"] == 0
+    assert client.post(POST, headers=headers, json=cmd).status_code == 200

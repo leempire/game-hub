@@ -64,6 +64,7 @@ function harness() {
     '../roomCapacity': require('../app/src/roomCapacity.ts'),
     '../spider': require('../app/src/spider.ts'),
     '../InviteFriendsModal': { __esModule: true, default: () => null },
+    '../IslePackLogbook': { LogbookButton: () => null },
     '../StarfallLobby': { StarfallLobby: () => null, teams: ['苍蓝', '赤曜'] },
     '../TalentTree': { TalentTreeRow: () => null, TalentTreeSheet: () => null },
   };

@@ -622,9 +622,20 @@ export const isleColors = {
   cream: '#FFF6DA', paper: '#FFFDF4', sand: '#F1DFB3', wood: '#83502E', bark: '#593D31',
   gold: '#FFCD54', goldLight: '#FFEB94', brass: '#BB702C', amber: '#F19936',
   mint: '#96E5C6', mintFog: '#DDFAEA', teal: '#086553', sea: '#0C8369', seaEdge: '#074B44',
-  coral: '#C04438', red: '#A42F30', berry: '#942E51',
+  coral: '#C04438', red: '#A42F30', berry: '#942E51', rose: '#FFC8C1', lilac: '#D8C4FF',
   earth: '#996148', moss: '#35784D',
   lime: '#CCEB85', pearl: '#FFF5BE', plate: '#E7F6FB', blue: '#225989', slate: '#46657B',
   dim: 'rgba(23,51,65,0.90)', tint: 'rgba(249,252,243,0.90)', mist: 'rgba(237,249,255,0.68)',
   sun: 'rgba(255,242,141,0.55)', clear: 'transparent',
+} as const;
+
+/** 岬湾航线。驾驶界面使用固定对比度的深色仪表，日落和薄雾中仍能读清数值。 */
+export const capeColors = {
+  deep: '#061B25', night: '#0B2836', panel: '#0C3040', slate: '#234655', edge: '#51808A',
+  ink: '#082331', white: '#F8FCFA', paper: '#F1EFDB', silver: '#BAD6DE', steel: '#8EAEB8',
+  glass: 'rgba(5,29,40,.88)', glassDeep: 'rgba(4,24,35,.955)', tint: 'rgba(10,47,62,.78)',
+  veil: 'rgba(0,16,25,.61)', shadow: 'rgba(0,13,26,.82)', outline: 'rgba(212,244,255,.26)',
+  mint: '#77F4D8', teal: '#167B7B', sea: '#0C5265', chart: '#0B394A', shallow: '#4A8B8E',
+  island: '#789873', land: '#C1C495', sky: '#64C6E5', sun: '#FFCB72', orange: '#EF702F',
+  coral: '#FF9570', red: '#C94A38', moss: '#2D6164', glow:'rgba(108,242,216,.17)', clear:'transparent',
 } as const;

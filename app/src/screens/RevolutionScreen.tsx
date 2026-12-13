@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ImageBackground, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, ImageBackground, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -14,7 +14,7 @@ import { background } from '../revolutionArt';
 import { useRevolution, type Unit, type Offer } from '../revolution';
 import { useRevolutionSound } from '../revolutionSound';
 import { Core, Illustration } from '../RevolutionArtView';
-import { Batches, Overview, Reserves, SystemTabs, UnitCard } from '../RevolutionLab';
+import { Overview, SystemTabs, UnitCard } from '../RevolutionLab';
 import { RevolutionDialogs, type Dialog } from '../RevolutionDialogs';
 
 export default function RevolutionScreen() {
@@ -27,26 +27,26 @@ export default function RevolutionScreen() {
   const usableWidth = width - safe.left - safe.right;
   const wide = (usableWidth >= 740 && fontScale < 1.5) || (small && usableWidth >= 568 && fontScale <= 1.15);
   const sound = useRevolutionSound();
-  const { data, panel, setPanel, batch, setBatch, offline, clearOffline, error, reload, submit, loading, posting } =
+  const { data, panel, setPanel, offline, clearOffline, error, reload, submit, loading, posting } =
     useRevolution(token);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [feedback, setFeedback] = useState<{ art: string; title?: string }>();
-  const scroll = useRef<ScrollView | null>(null);
+  const scroll = useRef<FlatList<Unit>>(null);
   const busy = loading || !!posting || !!error;
   const switchTo = (tab: string) => {
     sound.play('click');
     setFeedback(undefined);
     setPanel(tab);
-    scroll.current?.scrollTo({ y: 0, animated: false });
+    scroll.current?.scrollToOffset({ offset: 0, animated: false });
   };
   useEffect(() => {
     if (!feedback) return;
     const id = setTimeout(() => setFeedback(undefined), feedback.title ? 2100 : 460);
     return () => clearTimeout(id);
   }, [feedback]);
-  const commit = async (action: string, revision?: number) => {
+  const commit = async (action: string, revision: number, count?: string) => {
     setDialog(null);
-    const next = await submit(action, revision !== undefined, revision);
+    const next = await submit(action, true, revision, count);
     if (!next || !data) { sound.play('error'); return; }
     if (action === 'backup' || action === 'restore') {
       notify(action === 'backup' ? '已备份当前进度' : '已恢复备份');
@@ -74,16 +74,13 @@ export default function RevolutionScreen() {
     if (action === 'restart' || action === 'restore') {
       setFeedback(undefined);
       setPanel('items');
-      scroll.current?.scrollTo({ y: 0, animated: false });
+      scroll.current?.scrollToOffset({ offset: 0, animated: false });
     }
   };
   const act = (offer: Offer, unit: Unit) => {
-    if (!data || !offer.enabled || busy) return;
-    if (offer.confirm) {
-      sound.play('click');
-      setDialog({ kind: 'confirm', action: offer.key, revision: data.revision, title: unit.title + ' · ' + offer.label,
-        text: offer.confirm + ' ' + offer.costs.map(v => v.need + ' ' + v.label).join('、') });
-    } else void commit(offer.key);
+    if (!data || busy) return;
+    sound.play('click');
+    setDialog({ kind: 'order', action: offer.key, art: unit.art, title: unit.title, revision: data.revision, offer });
   };
   const open = (d: Dialog) => { sound.play('click'); setDialog(d); };
   const icon = (id: string, name: React.ComponentProps<typeof Ionicons>['name'], label: string, press: () => void) =>
@@ -92,14 +89,9 @@ export default function RevolutionScreen() {
       <Ionicons name={name} size={22} color={c.ink} />
     </Pressable>;
   const browse = () => open({ kind: 'gallery' });
-  const batches = data?.cards.length ? <Batches data={data} batch={batch} disabled={!!posting}
-    choose={b => { sound.play('click'); setBatch(b); }} /> : null;
-  const cards = data && (data.panel !== panel && !error ? <ActivityIndicator color={c.cyan} style={s.spinner} /> : data.cards.length ? <>
-    {data.cards.map(unit => <UnitCard key={unit.art} unit={unit} act={act} busy={busy} posting={posting}
-      panel={data.panel} highlighted={feedback?.art === unit.art}
-      inspect={selected => open({ kind: 'gallery', art: selected.art })} />)}
-    <Text style={s.hint}>点物品查看详情 · 百分比按可购买数量计算</Text>
-  </> : <View testID="evo-locked" style={s.locked}>
+  const switching = data?.panel !== panel && !error;
+  const empty = data && (switching ? <ActivityIndicator color={c.cyan} style={s.spinner} /> :
+    <View testID="evo-locked" style={s.locked}>
     {!small && <Core name={data.resources.find(t => t.tab === data.panel)!.art} panel={data.panel} size={116} />}
     <Text style={s.title}>尚未解锁</Text>
     <Text style={s.hint}>{data.goal.title} · {data.goal.detail}</Text>
@@ -108,6 +100,19 @@ export default function RevolutionScreen() {
       <Text style={s.unlockText}>{data.panel === 'dark' ? '提高算力' : '编译程序'}</Text>
     </Pressable>
   </View>);
+  // Keep only nearby cards mounted on Android. All 22 program counters may change every second.
+  const list = data && <FlatList ref={scroll} data={switching ? [] : data.cards} keyExtractor={unit => unit.art}
+    initialNumToRender={Platform.OS === 'web' ? data.cards.length || 1 : Math.max(4, Math.ceil(usableHeight / 130))}
+    windowSize={3} maxToRenderPerBatch={5} bounces={false} style={s.scroll}
+    contentContainerStyle={wide ? s.group : s.layout}
+    ListHeaderComponent={wide ? null :
+      <Overview data={data} wide={false} compact={usableHeight < 660 || width < 355} browse={browse} />}
+    ListEmptyComponent={empty}
+    ListFooterComponent={!switching && data.cards.length ?
+      <Text style={s.hint}>点物品看图鉴，点操作查看消耗并选择次数</Text> : null}
+    renderItem={({ item }) => <UnitCard unit={item} act={act} busy={busy} posting={posting}
+      panel={data.panel} highlighted={feedback?.art === item.art}
+      inspect={selected => open({ kind: 'gallery', art: selected.art })} />} />;
   return <ImageBackground style={s.scene} source={background} resizeMode="cover" testID="evo-screen">
     <StatusBar style="light" />
     <View style={[s.safe, { paddingTop: safe.top, paddingBottom: safe.bottom, paddingLeft: safe.left, paddingRight: safe.right }]}>
@@ -119,7 +124,7 @@ export default function RevolutionScreen() {
             <Illustration name={feedback.art} size={32} />
             <View style={s.noticeLabel}>
               <Text style={s.sync}>已解锁</Text>
-              <Text style={s.noticeText}>{feedback.title}</Text>
+              <Text numberOfLines={1} style={s.noticeText}>{feedback.title}</Text>
             </View>
           </View> : <View style={s.brand}>
             <Text accessibilityRole="header" numberOfLines={1} style={s.title}>数衍</Text>
@@ -141,21 +146,9 @@ export default function RevolutionScreen() {
           {wide ? <View style={[s.layout, s.wide, small && s.compact]}>
             <ScrollView style={[s.sidebar, small && s.smallSidebar]} contentContainerStyle={s.group} bounces={false}>
               <Overview data={data} wide={!small} compact={small} slim={usableWidth < 700} browse={browse} />
-              <Reserves data={data} wide={!small} />
             </ScrollView>
-            <View style={[s.group, s.units]}>
-              {batches}
-              <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={s.group} bounces={false}>{cards}</ScrollView>
-            </View>
-          </View> : <ScrollView ref={scroll} style={s.scroll} contentContainerStyle={s.layout}
-            stickyHeaderIndices={[1]} bounces={false}>
-            <Overview data={data} wide={false} compact={usableHeight < 660 || width < 355} browse={browse} />
-            <View style={s.sticky}>
-              <Reserves data={data} wide={false} />
-              {batches}
-            </View>
-            <View style={s.group}>{cards}</View>
-          </ScrollView>}
+            <View style={s.units}>{list}</View>
+          </View> : list}
           <RevolutionDialogs token={token} data={data} dialog={dialog} setDialog={setDialog}
             report={offline} clearReport={clearOffline} busy={busy} commit={commit} sound={sound} />
         </> : !error && <ActivityIndicator size="large" color={c.cyan} style={s.spinner} />}
@@ -180,7 +173,6 @@ const s = StyleSheet.create({
   red: { color: c.red },
   scroll: { flex: 1, minHeight: 0 },
   layout: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: 10, padding: 10, paddingTop: 4, paddingBottom: 32 },
-  sticky: { backgroundColor: c.deep, borderRadius: radius.md, overflow: 'hidden' },
   wide: { flex: 1, maxWidth: 1050, flexDirection: 'row', gap: 18, paddingTop: 10 },
   compact: { paddingTop: 0, paddingBottom: 6, gap: 10 },
   group: { gap: 10 },

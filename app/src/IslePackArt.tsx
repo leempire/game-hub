@@ -5,10 +5,11 @@ import Svg, { Circle, Path, Polygon } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { isleColors as c } from './theme';
 
-const art: Record<string, { source: ImageSourcePropType; col: number; row: number }> = {};
-function atlas(source: ImageSourcePropType, keys: string[]) {
+const art: Record<string, { source: ImageSourcePropType; x: number; y: number; span: number }> = {};
+function atlas(source: ImageSourcePropType, keys: string[], crops?: number[][]) {
   keys.forEach((key, i) => {
-    art[key] = { source, col: i % 3, row: Math.floor(i / 3) };
+    const [x, y, span] = crops?.[i] ?? [209 + (i % 3) * 418, 209 + Math.floor(i / 3) * 418, 418];
+    art[key] = { source, x, y, span };
   });
 }
 atlas(require('../assets/isle_pack/hill.webp'), [
@@ -44,6 +45,37 @@ atlas(require('../assets/isle_pack/supply.webp'), [
   'cloud',
   'moon',
 ]);
+// 两张新图集留白较宽，用各伙伴的中心及边长将绘制范围统一。
+atlas(
+  require('../assets/isle_pack/grove.webp'),
+  ['frog', 'squirrel', 'pup', 'panda', 'penguin', 'bat', 'crab', 'bee', 'alpaca'],
+  [
+    [229, 234, 254],
+    [625, 230, 251],
+    [1014, 232, 249],
+    [236, 624, 256],
+    [624, 621, 260],
+    [1017, 611, 272],
+    [232, 1016, 258],
+    [626, 1006, 231],
+    [1016, 1005, 251],
+  ],
+);
+atlas(
+  require('../assets/isle_pack/tide.webp'),
+  ['chameleon', 'heron', 'jelly', 'octopus', 'dragon', 'seal', 'dew', 'nectar', 'ember'],
+  [
+    [229, 228, 300],
+    [632, 232, 315],
+    [1015, 227, 275],
+    [224, 628, 300],
+    [625, 610, 308],
+    [1016, 627, 292],
+    [227, 1003, 249],
+    [614, 1007, 264],
+    [1003, 999, 269],
+  ],
+);
 const ground = require('../assets/isle_pack/isles.webp');
 const vertical = require('../assets/isle_pack/vertical.webp');
 const scenery = require('../assets/isle_pack/horizon.webp');
@@ -74,7 +106,7 @@ export const Sprite = memo(function Sprite({
   const part = art[id];
   if (!part) return <Ionicons name="paw" color={c.muted} size={size} />;
   // 每张图集 3 × 3 格。裁口向内缩约一个显示像素，避免安卓小数像素相邻格渗色。
-  const cell = size + 2;
+  const scale = (size + 1) / part.span;
   return (
     <View
       pointerEvents="none"
@@ -87,15 +119,32 @@ export const Sprite = memo(function Sprite({
         resizeMode="stretch"
         style={{
           position: 'absolute',
-          width: cell * 3,
-          height: cell * 3,
-          left: -part.col * cell - 1,
-          top: -part.row * cell - 1,
+          width: 1254 * scale,
+          height: 1254 * scale,
+          left: size / 2 - part.x * scale,
+          top: size / 2 - part.y * scale,
         }}
       />
     </View>
   );
 });
+
+export function badgeTone(theme?: string) {
+  switch (theme) {
+    case 'sun':
+      return c.gold;
+    case 'leaf':
+      return c.lime;
+    case 'tide':
+      return c.mint;
+    case 'rose':
+      return c.rose;
+    case 'violet':
+      return c.lilac;
+    default:
+      return c.fog;
+  }
+}
 
 export function Gold({ value, small = false }: { value: number; small?: boolean }) {
   const size = small ? 14 : 21;
@@ -180,19 +229,20 @@ export function Stars({ count }: { count: number }) {
 
 export function StatStrip({ attack, health, small = false }: { attack: number; health: number; small?: boolean }) {
   const size = small ? 11 : 13;
+  const large = small && Math.max(attack, health) >= 10;
   return (
     <View style={s.strip}>
       <View style={[s.stat, { backgroundColor: c.brass }]}>
-        <Svg width={size} height={size} viewBox="0 0 14 14">
+        <Svg width={large ? 7 : size} height={size} viewBox="0 0 14 14">
           <Path d="M9 0L1 8H6L5 14L13 5H8Z" fill={c.light} />
         </Svg>
-        <Text maxFontSizeMultiplier={1.15} style={[s.statText, { fontSize: size }]}>
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={[s.statText, { fontSize: size }]}>
           {attack}
         </Text>
       </View>
       <View style={[s.stat, { backgroundColor: c.red }]}>
-        <Ionicons name="heart" color={c.light} size={size} />
-        <Text maxFontSizeMultiplier={1.15} style={[s.statText, { fontSize: size }]}>
+        <Ionicons name="heart" color={c.light} size={large ? 7 : size} />
+        <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={[s.statText, { fontSize: size }]}>
           {health}
         </Text>
       </View>
@@ -282,7 +332,7 @@ const s = StyleSheet.create({
     borderColor: c.cloud,
   },
   stat: {
-    minWidth: 24,
+    minWidth: 22,
     justifyContent: 'center',
     alignItems: 'center',
     gap: 1,

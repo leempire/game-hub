@@ -5,7 +5,7 @@ import { AppModal } from './ui';
 import { IsleButton, Sky, Sprite } from './IslePackArt';
 import { BattleField, Score } from './IslePackField';
 import { useIsleAudio, type IsleAudio } from './islePackAudio';
-import { offset, opposite, resultName, stepTime } from './islePack';
+import { offset, opposite, resultName, stepTime, normalizeReport, size } from './islePack';
 import type { PackSnapshot, Report, Side, Sides } from './islePack';
 import { isleColors as c } from './theme';
 
@@ -21,7 +21,7 @@ type ReplayProps = {
 
 function contribution(report: Report, side: Side) {
   const start = offset(side);
-  const values = report.damage.slice(start, start + 4);
+  const values = report.damage.slice(start, start + size);
   const best = Math.max(...values);
   const partner = report.lineup[start + values.indexOf(best)];
   return partner && best > 0 ? partner.name + ' · ' + best + ' 点伤害' : '未造成伤害';
@@ -76,6 +76,7 @@ export function IsleReplay({ report, side, names, audio, close, exitLabel, pause
     heard.current = index;
     if (done) play(report.winner === side ? 'win' : 'rest');
     else if (step.kind === 'clash' || step.kind === 'spark') play('clash');
+    else if (step.kind === 'summon') play('join');
     else if (step.kind === 'flag' || step.kind === 'heal' || (step.kind === 'buff' && speed === 1)) play('magic');
   }, [active, play, step, index, report.winner, side, done, speed]);
   function go(next: number, run = false) {
@@ -88,7 +89,7 @@ export function IsleReplay({ report, side, names, audio, close, exitLabel, pause
   const board = Math.max(165, Math.min(left * 0.99, box.height - (landscape ? 57 : 264), 540));
   const tight = board < 225;
   const live = (team: Side) =>
-    step.state.slice(offset(team), offset(team) + 4).filter(frame => frame && frame[1] > 0).length;
+    step.state.slice(offset(team), offset(team) + size).filter(frame => frame && frame[1] > 0).length;
   const count = { black: live('black'), white: live('white') };
   const next = () => (done ? go(0, true) : setPlaying(on => !on));
   return (
@@ -105,7 +106,7 @@ export function IsleReplay({ report, side, names, audio, close, exitLabel, pause
                 title={'第 ' + report.number + ' 轮'}
                 status={{ black: '在场伙伴', white: '在场伙伴' }}
                 tight={tight}
-                subtitle={report.flag_name + '航标'}
+                subtitle={report.legacy ? '旧版战报' : report.flag_name + '航标'}
               />
               <BattleField
                 report={report}
@@ -126,15 +127,28 @@ export function IsleReplay({ report, side, names, audio, close, exitLabel, pause
                   <Text accessibilityLiveRegion="polite" style={s.outcome}>
                     本轮{resultName(report.winner, side)}
                   </Text>
+                  {report.feats && (
+                    <Text style={s.leader}>
+                      我方最高 {report.feats[offset(side) / size].chain} 连携 · 召唤{' '}
+                      {report.feats[offset(side) / size].summons} 次
+                    </Text>
+                  )}
                   <Text style={s.leader}>我方最高输出　{contribution(report, side)}</Text>
                   <Text style={s.leader}>对方最高输出　{contribution(report, opposite(side))}</Text>
                 </View>
               ) : (
                 <View style={s.event}>
                   <Text style={s.order}>
-                    战报　{index + 1} / {n}
+                    {step.beat ? '交锋 ' + step.beat : report.legacy ? '历史战报' : '开战'}　·　{index + 1} / {n}
                   </Text>
                   <Text testID="isle-comment" accessibilityLiveRegion="polite" style={s.narrative}>
+                    {step.kind !== 'clash' &&
+                    step.sources.length &&
+                    step.sources.every(i => Math.floor(i / size) === Math.floor(step.sources[0] / size))
+                      ? Math.floor(step.sources[0] / size) === offset(side) / size
+                        ? '我方 · '
+                        : '对方 · '
+                      : ''}
                     {step.text}
                   </Text>
                 </View>
@@ -215,7 +229,7 @@ export function IsleHistory({ view, side, names }: { view: PackSnapshot; side: S
             第 {r.number} 轮 · {r.flag_name}
           </Text>
           <Text style={[s.leader, s.expand]}>
-            在场 {r.remaining[offset(side) / 4]} ∶ {r.remaining[offset(opposite(side)) / 4]}
+            在场 {r.remaining[offset(side) / size]} ∶ {r.remaining[offset(opposite(side)) / size]}
           </Text>
           <Text style={s.leader}>{resultName(r.winner, side)}</Text>
         </View>
@@ -238,7 +252,7 @@ export function IsleHistory({ view, side, names }: { view: PackSnapshot; side: S
           cardStyle={[s.dialog, { height: Math.max(245, Math.min(810, height - insets.top - insets.bottom - 54)) }]}
         >
           <IsleReplay
-            report={view.last}
+            report={normalizeReport(view.last)}
             side={side}
             names={names}
             audio={audio}

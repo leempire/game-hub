@@ -11,7 +11,7 @@ from datetime import datetime, timezone, timedelta
 
 from app.ai_pricing import CREDIT_UNITS
 from app.game import color_duel, isle_pack
-from app import turtle_soup_schema, ai_credit_schema, participants, competition_records, social_schema, talent_schema
+from app import isle_logbook, turtle_soup_schema, ai_credit_schema, participants, competition_records, social_schema, talent_schema
 
 
 _db_path: str = "data/gamehub.db"
@@ -139,6 +139,14 @@ def _create_tables(conn: sqlite3.Connection):
     competition_records.create_schema(conn)
     social_schema.create_schema(conn)
     talent_schema.create_schema(conn)
+    isle_logbook.init_schema(conn)
+    conn.execute("""CREATE TABLE IF NOT EXISTS cape_voyages (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        voyage_json TEXT NOT NULL,
+        records_json TEXT NOT NULL,
+        receipt TEXT NOT NULL
+    )""")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS revolution_saves (
             user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -282,6 +290,7 @@ def save_game_record(room: dict):
                 room.get("challenge_date"),
             ),
         )
+        earnings = None
         if cursor.rowcount:
             has_bots = participants.write_participants(
                 conn, cursor.lastrowid, players, results, snapshot, room["code"],
@@ -289,7 +298,11 @@ def save_game_record(room: dict):
             conn.execute("""UPDATE game_records SET has_bots = ?, participants_indexed = 1
                             WHERE id = ?""", (int(has_bots), cursor.lastrowid))
             competition_records.enrich_record(conn, cursor.lastrowid, room, players, snapshot)
+            if room["game"] == "isle_pack" and not room.get("practice"):
+                earnings = isle_logbook.settle(conn, gs)
         conn.commit()
+        if earnings:
+            gs["earnings"] = earnings
     finally:
         conn.close()
 

@@ -4,23 +4,32 @@ import useForegroundPolling from './useForegroundPolling';
 import { notify } from './utils';
 
 export type Supply = {
-  tab: string; label: string; name: string; art: string; value: string; rate: string | null; locked: boolean;
+  tab: string; label: string; name: string; art: string; value: string; compact: string; rate: string | null; locked: boolean;
 };
 export type Offer = {
-  key: string; label: string; confirm: string; effect: string; enabled: boolean;
-  costs: { label: string; need: string; have: string; short: boolean; missing?: string }[];
+  key: string; label: string; verb: string; batchable: boolean; summary: string; confirm: string; effect: string; enabled: boolean;
+  costs: { art: string; label: string; need: string; have: string; short: boolean; missing?: string }[];
 };
-export type Unit = { art: string; title: string; value: string; status: string; intro: string; offers: Offer[] };
+export type Price = Offer & {
+  revision: number; count: string; amount: string; maximum: string; maxLabel: string;
+  position: number; excess: boolean;
+};
+export type Unit = { art: string; title: string; value: string; status: string; intro: string; stats: string; offers: Offer[] };
 export type Rank = { place: number; me: boolean; tier: number; title: string; count: string; name: string };
 export type Report = { seconds: number; capped: boolean; gains: { name: string; value: string }[] };
 export type Progress = {
   revision: number; backup_at: number | null; offline: Report | null;
-  panel: string; batch: string; batches: { id: string; label: string }[];
+  panel: string; batch: string; batches: { id: string; label: string; step: number }[];
   resources: Supply[]; cards: Unit[];
   goal: { title: string; detail: string; ratio: number };
 };
 
 const root = '/api/revolution';
+
+export function getPrice(token: string, panel: string, action: string, choice: string, signal: AbortSignal) {
+  const path = '/quote?panel=' + encodeURIComponent(panel) + '&action=' + encodeURIComponent(action);
+  return apiFetch<Price>(root + path + '&' + choice, { signal }, token);
+}
 
 export async function ranking(token: string) {
   return (await apiFetch<{ items: Rank[] }>(root + '/rank', {}, token)).items;
@@ -39,7 +48,6 @@ async function request(token: string, query: string, body?: string) {
 
 export function useRevolution(token: string | null) {
   const [panel, setPanel] = useState('items');
-  const [batch, setBatch] = useState('one');
   const [data, setData] = useState<Progress>();
   const [offline, setOffline] = useState<Report | null>(null);
   const [error, setError] = useState('');
@@ -47,7 +55,7 @@ export function useRevolution(token: string | null) {
   const lock = useRef(false);
   const generation = useRef(0);
   const mounted = useRef(true);
-  const query = '?panel=' + encodeURIComponent(panel) + '&batch=' + encodeURIComponent(batch);
+  const query = '?panel=' + encodeURIComponent(panel);
 
   useEffect(() => {
     mounted.current = true;
@@ -70,8 +78,8 @@ export function useRevolution(token: string | null) {
     }
   }, err => setError(err instanceof Error ? err.message : '无法读取存档'), 1000);
 
-  const loading = data?.panel !== panel || data?.batch !== batch;
-  const submit = async (action: string, confirm = false, revision = data?.revision) => {
+  const loading = data?.panel !== panel;
+  const submit = async (action: string, confirm = false, revision = data?.revision, count?: string) => {
     if (!data || !token || lock.current || loading || revision == null) return false;
     if (revision !== data.revision) {
       notify('进度已更新，请重新确认');
@@ -81,7 +89,7 @@ export function useRevolution(token: string | null) {
     generation.current++;
     setPosting(action);
     const operation_id = 'evo-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-    const body = JSON.stringify({ action, confirm, revision, operation_id });
+    const body = JSON.stringify({ action, confirm, revision, operation_id, count });
     try {
       let next: Progress;
       try {
@@ -106,5 +114,5 @@ export function useRevolution(token: string | null) {
   };
 
   return { data, offline, clearOffline: () => setOffline(null), error, reload, posting, submit,
-    panel, batch, setPanel, setBatch, loading };
+    panel, setPanel, loading };
 }
