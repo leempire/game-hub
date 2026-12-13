@@ -71,6 +71,7 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     move(x, y) { calls.push(['move', x, y]); } drop(...args) { calls.push(['drop', ...args]); }
     xiangqiUndo() { calls.push(['undo']); } unoChallengeWild4() { calls.push(['challenge']); }
     unoCatch(target) { calls.push(['catch', target]); }
+    unoPlay(card, color, jump) { calls.push(['unoPlay', card, color, jump]); }
   }
   const room = customRoom ?? { game, status: 'playing', host_id: 1,
     players: [{ id: 1, username: 'human', connected: true, is_host: true }, { id: 2, username: 'opponent', connected: true }], settings: [] };

@@ -16,6 +16,7 @@ Web 端浏览器级 E2E：UNO 卡牌冒烟（三人局 —— 认输只出局、
 用法：先启动后端(50541)和前端 web(50540)，然后 python test/e2e_uno_smoke.py
 """
 import json
+import os
 import re
 import sys
 import time
@@ -144,6 +145,20 @@ def check_hand_effects(mouse, touch):
     assert hand_cards(touch) == 7, '长按松手不应出牌'
     assert not touch.get_by_test_id('u-color-R').is_visible(), '长按松手不应打开选色框'
     ok('竖屏触屏长按可查看效果，松手不出牌')
+
+    inspect = touch.get_by_test_id('u-inspect-hand')
+    expect(inspect).to_be_in_viewport(ratio=0.99)
+    inspect.tap()
+    expect(inspect).to_have_attribute('aria-checked', 'true')
+    card.tap(position={'x': 20, 'y': 35})
+    expect(touch_hint).to_have_text(short_effect)
+    expect(touch.get_by_test_id('u-turn')).to_have_text(seat_before)
+    assert hand_cards(touch) == 7
+    assert not touch.get_by_test_id('u-color-R').is_visible()
+    inspect.tap()
+    expect(inspect).to_have_attribute('aria-checked', 'false')
+    expect(card).not_to_have_accessible_name(re.compile(r'^查看 '))
+    ok('查看模式允许单点手牌，恢复出牌后回到正常操作')
 
 
 def hand_count_of(page, seat):
@@ -547,6 +562,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         ctx_args = {'viewport': {'width': 390, 'height': 844}}
         pa = browser.new_context(**ctx_args, is_mobile=True, has_touch=True).new_page()

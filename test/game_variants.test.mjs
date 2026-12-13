@@ -272,6 +272,28 @@ test('UNO 鼠标悬停、触屏长按和普通点击都能查看不可出的手�
   assert.deepEqual(view.calls, []);
 });
 
+for (const { turn, playable, jumpable, id } of [
+  { turn: 0, playable: ['R5'], jumpable: [], id: 'u-play-0' },
+  { turn: 1, playable: [], jumpable: ['R5'], id: 'u-jump-0' },
+]) {
+  test(`UNO 查看模式拦住 ${id}，恢复后发送同一张牌`, () => {
+    const game = {
+      num_players: 2, seat_uids: [1, 2], your_seat: 0, out: [], turn, next_seat: 1,
+      winner: null, finished: false, hand: ['R5'], playable, jumpable,
+      hand_effects: { R5: '跟红色或 5' },
+    };
+    const view = mountGame('Uno', game, { game: 'uno' });
+    view.press('u-inspect-hand');
+    view.press(id);
+    assert.equal(view.get('u-hand-effect').children, game.hand_effects.R5);
+    assert.deepEqual(view.calls, []);
+    view.press('u-inspect-hand');
+    assert.ok(!view.get('u-hand-effect'));
+    view.press(id);
+    assert.deepEqual(view.calls, [['unoPlay', 'R5', undefined, turn === 1]]);
+  });
+}
+
 test('UNO 牌桌箭头按当前座位和服务端下家改变指向', () => {
   const room = { game: 'uno', status: 'playing', host_id: 1, players: [
     { id: 1, username: 'host', connected: true }, { id: 2, username: 'peer', connected: true },
