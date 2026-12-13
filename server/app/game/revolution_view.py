@@ -16,23 +16,43 @@ def fmt(x):
     return f"{n.quantize(D('.001'), rounding=ROUND_FLOOR).normalize():f}"
 
 
+RESOURCE_ART = {"bits": "particle", "power": "thunder", "silicon": "dirt", "mind": "brain",
+                "code": "dark", "cache": "storage", "root": "darkEnergy"}
+
+
+def compact(n, width=7):
+    """Round down to fit a narrow cell, never round a near-threshold balance up."""
+    value = fmt(n)
+    if len(value) <= width:
+        return value
+    if "e" not in value:
+        return value[:width].rstrip("0").rstrip(".") if "." in value[:width] else value[:width]
+    base, exp = value.split("e")
+    prefix = base[:max(1, width-1-len(exp))]
+    if "." in prefix:
+        prefix = prefix.rstrip("0").rstrip(".")
+    return prefix + "e" + exp
+
+
 def _label(k):
     if k.startswith("item"):
         return PROGRAMS[int(k[4:])][0]
     return game.RESOURCES[k]
 
 
-def _offer(gs, r, recipe, batch):
-    q = game.quote(gs, recipe, batch)
+def _offer(gs, r, recipe, batch, q=None):
+    if q is None:
+        q = game.quote(gs, recipe, batch)
     a = gs["amounts"]
-    costs = [dict(label=_label(k), need=fmt(v), have=fmt(a[k]), short=a[k] < v)
+    costs = [dict(label=_label(k), art=RESOURCE_ART.get(k, k), need=fmt(v), have=fmt(a[k]), short=a[k] < v)
              for k, v in q.costs.items()]
     action, _, index = recipe.key.partition(":")
-    label = "制造" if action == "build" else recipe.label
+    verb = label = "制造" if action == "build" else recipe.label
     count = max(D(1), q.count)
     if action in ("compile", "build"):
         clone = "clone" if action == "compile" else "hardware_clone"
-        label += " +" + fmt(count * D(2)**(game.level(gs, f"{clone}:{index}")-1))
+        gain = fmt(count * D(2)**(game.level(gs, f"{clone}:{index}")-1))
+        label += " +" + gain
     elif count > 1:
         label += " ×" + fmt(count)
     effect = recipe.effect
@@ -53,16 +73,45 @@ def _offer(gs, r, recipe, batch):
         effect = "每级让每次制造的数量翻倍"
     if action == "process":
         confirm = confirm.replace("重新编译", "重新制造")
-    return dict(key=recipe.key, label=label, enabled=bool(q.count), costs=costs,
-                effect=effect, confirm=confirm)
+    return dict(key=recipe.key, verb=verb, label=label, enabled=bool(q.count), costs=costs,
+                batchable=recipe.limit != 1, effect=effect, confirm=confirm,
+                summary=effect + " +" + gain if action in ("compile", "build") else effect)
+
+
+@game.precise
+def selection(gs, panel, action, step, count):
+    """Read-only price for a slider position or an exact, unscaled number of purchases."""
+    if (step is None) == (count is None):
+        raise ValueError("请指定比例或次数中的一项")
+    r = game.rates(gs)
+    recipe = game.recipes(gs, r, panel).get(action)
+    if recipe is None:
+        raise ValueError("当前进度无法进行此操作")
+    most = game.quote(gs, recipe, "max")
+    n = game.portion(most.count, step) if count is None else game.parse_count(count)
+    if step is None:
+        step = 0 if n == 1 else 1000 if n >= most.count else int(n / most.count * 1000)
+    excess = n > max(D(1), most.count)
+    if most.count and not excess:
+        q = game.exact_quote(gs, recipe, n, most.count)
+    else:
+        q = game.Quote(D(0), recipe.costs)
+    offer = _offer(gs, r, recipe, "one", q)
+    if excess:
+        # Never show the price or reward of a smaller batch beside an invalid input.
+        for row in offer["costs"]:
+            row["need"] = "—"
+        offer.update(label=offer["verb"], effect="超过当前可用次数", summary="超过当前可用次数")
+    return dict(offer, maximum=game.count_text(most.count), maxLabel=fmt(most.count),
+                count=game.count_text(n), amount=fmt(n), position=step, excess=excess)
 
 
 def _cards(gs, r, panel, batch):
     a = gs["amounts"]
     menu = game.recipes(gs, r, panel)
 
-    def card(art, title, value, status, intro, *actions):
-        return dict(art=art, title=title, value=value, status=status, intro=intro,
+    def card(art, title, value, status, intro, *actions, stats=""):
+        return dict(art=art, title=title, value=value, status=status, intro=intro, stats=stats,
                     offers=[_offer(gs, r, menu[key], batch) for key in actions if key in menu])
 
     if panel == "items":
@@ -74,7 +123,8 @@ def _cards(gs, r, panel, batch):
             status = f"每秒产出 {fmt(a[k] * r.program[i])} {output}"
             info = (f"{intro}\n每个{name}每秒产出 {fmt(r.program[i])} {output}。"
                     f"运行 {game.level(gs, run)} 级，克隆 {game.level(gs, clone)} 级。")
-            yield card(k, name, fmt(a[k]), status, info, f"compile:{i}", run, clone)
+            stats = f"单个 {fmt(r.program[i])}/秒 · 运行 {game.level(gs, run)} 级 · 克隆 {game.level(gs, clone)} 级"
+            yield card(k, name, fmt(a[k]), status, info, f"compile:{i}", run, clone, stats=stats)
     elif panel == "dirt":
         for i in reversed(range(gs["dirt"])):
             k = f"dirt{i}"
@@ -83,7 +133,9 @@ def _cards(gs, r, panel, batch):
             status = f"每秒产出 {fmt(a[k] * r.hardware[i])} 硅晶"
             info = (f"{intro}\n每件每秒产出 {fmt(r.hardware[i])} 硅晶。"
                     f"制程 {game.level(gs, process)}/{MAX_PROCESS}，克隆 {game.level(gs, clone)} 级。")
-            yield card(k, name, fmt(a[k]), status, info, f"build:{i}", clone, process)
+            stats = (f"单件 {fmt(r.hardware[i])}/秒 · 制程 {game.level(gs, process)}/{MAX_PROCESS}"
+                     f" · 克隆 {game.level(gs, clone)} 级")
+            yield card(k, name, fmt(a[k]), status, info, f"build:{i}", clone, process, stats=stats)
     elif panel == "thunder":
         chaos, material, secret = (game.level(gs, key) for key in ("chaos", "material", "secret"))
         for k, label, value, status, info in [
@@ -132,8 +184,13 @@ def _cards(gs, r, panel, batch):
             value = "未破解" if invested is None else fmt(invested)+" 级"
             indices = (("比特",), (), (), (), ("产速", "容量"), ("编码", "硅晶", "算力"), (), (), (), ())[i]
             boost = " · ".join(label+" +"+fmt(n)+"%" for label, n in zip(indices or ("效果",), r.bonuses[i]))
-            yield card(f"dark{i}", title, value, intro if invested is None else boost,
-                       intro+"。能力在系统重启后保留。", f"unlock:{i}", f"enhance:{i}")
+            detail = intro+"。能力在系统重启后保留。"
+            status = intro if invested is None else boost
+            if invested is not None and indices and len(indices) > 1:
+                detail += "\n"+boost
+                status = "、".join(indices)+"加成 · 点开查看"
+            yield card(f"dark{i}", title, value, status,
+                       detail, f"unlock:{i}", f"enhance:{i}")
 
 
 def _goal(gs, panel):
@@ -174,10 +231,11 @@ def view(gs, panel, batch):
         if key == "mind" and (a["bits"] < game.MIND_THRESHOLD or a["mind"] >= r.capacity):
             rate = D(0)
         resources.append(dict(tab=tab, label=game.TABS[tab], art=art, name=game.RESOURCES[key], value=fmt(a[key]),
+                              compact=compact(a[key]),
                               rate="+"+fmt(rate)+"/秒" if rate is not None else None, locked=locked))
     title, detail, progress = _goal(gs, panel)
     return dict(panel=panel, batch=batch, resources=resources,
-                batches=[dict(id=k, label=v) for k, v in game.BATCHES.items()],
+                batches=[dict(id=k, label=v, step=game.BATCH_STEPS[k]) for k, v in game.BATCHES.items()],
                 goal=dict(title=title, detail=detail, ratio=min(1, float(progress))),
                 cards=list(_cards(gs, r, panel, batch)))
 

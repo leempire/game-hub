@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from decimal import Context, Decimal as D, ROUND_FLOOR, localcontext
 from functools import wraps
 from math import comb
+import re
 
 from .revolution_config import ABILITIES, HARDWARE, MAX_PROCESS, PROGRAMS, TECH
 
@@ -15,6 +16,7 @@ PRECISION = Context(prec=40)
 MIND_THRESHOLD = D("3.33e12")
 OFFLINE_CAP = 86400
 BATCHES = {"one": "1 次", "p10": "10%", "p25": "25%", "p50": "50%", "max": "最大"}
+BATCH_STEPS = {"one": 0, "p10": 100, "p25": 250, "p50": 500, "max": 1000}
 RESOURCES = {"bits": "编码", "power": "算力", "silicon": "硅晶", "mind": "智能",
              "cache": "缓存", "root": "根权限", "code": "异常代码"}
 TABS = {"items": "程序", "thunder": "算力", "dirt": "硬件", "wisdom": "智能", "dark": "异常"}
@@ -311,10 +313,45 @@ def quote(gs, recipe, batch):
             maximum = min(a[k]/v for k, v in recipe.costs.items()).to_integral_value()
         if recipe.limit:
             maximum = min(maximum, D(recipe.limit))
-    count = maximum
-    if batch != "max":
-        count = max(D(1), (maximum*int(batch[1:])/100).to_integral_value(rounding=ROUND_FLOOR))
+    count = portion(maximum, BATCH_STEPS[batch])
     return Quote(count, _sum_costs(recipe, count))
+
+
+def portion(maximum, step):
+    """Step zero is the one-at-a-time preset, including a shortfall preview."""
+    if type(step) is not int or not 0 <= step <= 1000:
+        raise ValueError("比例应在 0 到 100% 之间")
+    with localcontext(PRECISION) as ctx:
+        ctx.rounding = ROUND_FLOOR
+        return max(D(1), (maximum*D(step).scaleb(-3)).to_integral_value())
+
+
+def parse_count(text):
+    # An integer significand lets clients replay even astronomical counts losslessly.
+    if not isinstance(text, str) or not re.fullmatch(r"[1-9][0-9]{0,39}(?:e[1-9][0-9]{0,5})?", text):
+        raise ValueError("请填写正整数次数")
+    n = D(text)
+    if n.adjusted() > PRECISION.Emax:
+        raise ValueError("次数过大")
+    return n
+
+
+def count_text(n):
+    if n.adjusted() < PRECISION.prec:
+        return format(n, "f")
+    t = n.as_tuple()
+    return "".join(map(str, t.digits)) + "e" + str(t.exponent)
+
+
+@precise
+def exact_quote(gs, recipe, n, maximum):
+    # Check the upper bound before evaluating an exponential recipe.
+    if n > maximum:
+        raise ValueError("超出当前可用次数")
+    q = Quote(n, _sum_costs(recipe, n))
+    if any(gs["amounts"][k] < v for k, v in q.costs.items()):
+        raise ValueError("资源不足，请稍后再试")
+    return q
 
 
 def _roll(gs, key, count, r, rng):
@@ -371,14 +408,19 @@ def _execute(gs, key, q, r, rng):
 
 
 @precise
-def apply(gs, panel, key, batch, confirmed, rng):
+def apply(gs, panel, key, batch, confirmed, rng, count=None):
     r = rates(gs)
     recipe = recipes(gs, r, panel).get(key)
     if recipe is None:
         raise ValueError("当前进度无法进行此操作")
     if recipe.confirm and confirmed is not True:
         raise ValueError("此操作需要确认")
-    q = quote(gs, recipe, batch)
+    if count is not None:
+        if batch != "one":
+            raise ValueError("不能同时指定次数和批量档位")
+        q = exact_quote(gs, recipe, parse_count(count), quote(gs, recipe, "max").count)
+    else:
+        q = quote(gs, recipe, batch)
     if not q.count:
         raise ValueError("资源不足，请稍后再试")
     _execute(gs, key, q, r, rng)
