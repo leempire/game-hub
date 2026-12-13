@@ -66,7 +66,7 @@ const aliases: Record<Key, readonly [string, ...string[]]> = {
   starfall: ['xing yun xia gu', '峡谷', 'moba', '推塔', '团战', '灵脉', '5v5', '对线', '多人对战'],
   abyss: ['shen yuan hui sheng', '深海', '生存', '打怪', '怪潮'],
   stasis: ['shen kong xiu mian', '太空', '塔防', '守门', '防守', '守舱'],
-  wild: ['ye jing zhui zong', '游隼', 'you sun', 'falcon', '追风列岛', '回旋', '空中追逐', '归途', '试炼', '计时', '奖章', '野境', '虎鲸', 'hu jing', 'orca', '鲸湾', '海洋', '围猎', '雪豹', '雪岭', 'leopard', '灰狼', '金雕', '水獭', '潜水', '捕鱼', '游泳', 'otter', '飞行', '鹰', 'eagle', '动物', '捕猎', '狩猎', '追猎', '开放世界', '3d', '模拟器', 'wolf', 'wild'],
+  wild: ['ye jing zhui zong', '幼伴', '喂养', '同行', '育幼', '觅食', '游隼', 'you sun', 'falcon', '追风列岛', '回旋', '空中追逐', '归途', '试炼', '计时', '奖章', '野境', '虎鲸', 'hu jing', 'orca', '鲸湾', '海洋', '围猎', '雪豹', '雪岭', 'leopard', '灰狼', '金雕', '水獭', '潜水', '捕鱼', '游泳', 'otter', '飞行', '鹰', 'eagle', '动物', '捕猎', '狩猎', '追猎', '开放世界', '3d', '模拟器', 'wolf', 'wild'],
   ridge: ['wu ling xing ji', '雾岭', '爬山', '徒步', '摄影', '动物', '相机', '开放世界', '3d', '模拟器', 'hike', 'wildlife'],
   cape: ['jia wan hang xian', '航海', '海湾', '船', '开船', '驾驶', '船艇', '3d', '模拟器', '快艇', '搜救', '靠泊', 'boat'],
   revolution: ['shu yan', '数演', '数研', '增量', '进化', '奇点', '挂机', '经营', '放置'],

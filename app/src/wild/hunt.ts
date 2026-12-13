@@ -3,6 +3,7 @@ import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
 import { approach, arc, ledge } from './climb';
 import { echo } from './pack';
+import { copyPup } from './young';
 import { destination, copyTrail, medals, duration } from './trails';
 import { marked, timeOfDay } from './cycle';
 import { daylight } from './daylight';
@@ -50,6 +51,7 @@ export type Panel =
   | 'story'
   | 'cycle'
   | 'trials'
+  | 'young'
   | 'learn'
   | 'sync'
   | 'settings'
@@ -255,6 +257,7 @@ const keys = new Set([
   'j',
   't',
   'h',
+  'y',
   'p',
   'escape',
   'x',
@@ -372,6 +375,7 @@ export class Hunt {
       this.pending ||
       this.inflight?.learn != null ||
       this.inflight?.travel != null ||
+      this.inflight?.nurture != null ||
       this.inflight?.trial != null
     );
     this.state = {
@@ -389,6 +393,7 @@ export class Hunt {
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.sail ? { sail: { ...this.s.sail } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
+        ...(this.s.pup ? { pup: copyPup(this.s.pup) } : {}),
         ...(this.s.trail ? { trail: copyTrail(this.s.trail) } : {}),
         cycle: { offset: this.s.cycle.offset, marks: this.s.cycle.marks.slice() },
         kills: this.s.kills.slice(),
@@ -797,6 +802,9 @@ export class Hunt {
       case 't':
         this.open('cycle');
         break;
+      case 'y':
+        if (this.s.pup) this.open('young');
+        break;
       case 'h':
         this.open('trials');
         break;
@@ -1021,7 +1029,9 @@ export class Hunt {
     const prints = cat?.prints.length,
       drops = cat?.drops,
       previousShelf = cat?.shelf ?? -1;
+    const restores = p.pup?.restores;
     step(w, p, ax, az, flags);
+    if (p.pup && restores !== p.pup.restores) this.hint(w.data.cycle.pup!.name + ' · 同行恢复体力', 1.7);
     if (p.sail && p.sail.climbs !== climbs) {
       this.emit('talent');
       if (waypoint === -2 && this.sniff && this.options.assist) {
@@ -1428,6 +1438,12 @@ export class Hunt {
       this.publish();
     }
   }
+  nurture(index: number) {
+    if (this.panel !== 'young' || this.state.busy || !this.s.pup) return;
+    if (index >= 0 && (!this.s.pup.stage || this.s.pup.mode === index)) return;
+    this.pending = { nurture: index };
+    this.flush();
+  }
   trial(index: number) {
     if (!this.state.busy && this.s.trail) {
       this.pending = { trial: index };
@@ -1513,7 +1529,7 @@ export class Hunt {
           this.panel = this.back = null;
           this.sound();
           this.hint('已结束试炼 · 可以自由探索');
-        } else if (cmd.learn != null) this.emit('talent');
+        } else if (cmd.learn != null || cmd.nurture != null) this.emit('talent');
         if (this.flushNext || this.pending || this.count >= 76) this.flush();
         this.publish();
       })

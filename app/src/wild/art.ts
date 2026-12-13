@@ -1,3 +1,4 @@
+import { follower } from './follower';
 import type { BufferSet } from '../cape/gl';
 import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { animalModel } from '../ridge/animals';
@@ -135,6 +136,7 @@ export const wildArt: LandscapeArt = {
       for (let j = 10 + i * data.length; j < (i + 1) * data.length; j += 11) reduced[j] = i;
     }
     const path = device.buffer(reduced, [3, 3, 3, 2]);
+    const child = follower(w);
     return (frame, eye, hide) => {
       const f = frame as WildFrame;
       const s = f.wolf;
@@ -148,6 +150,19 @@ export const wildArt: LandscapeArt = {
           shape: wolf,
           pose: quadrupedRig(w, s, f.clock, f.heading, f.gaze),
         });
+      const pup = child(f);
+      if (pup && Math.hypot(pup.p.x - eye[0], pup.p.z - eye[2]) > 0.6) {
+        const { p, size, clock } = pup;
+        actors.push({
+          x: p.x,
+          y: p.y + 0.38,
+          z: p.z,
+          radius: 1.9,
+          shape: wolf,
+          reflect: false,
+          pose: quadrupedRig(w, p, clock, p.yaw, f.heading, size),
+        });
+      }
       const pack = s.pack;
       if (pack?.joined) {
         const y = w.ground(pack.x, pack.z);
