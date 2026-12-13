@@ -45,7 +45,8 @@ function statusText(game: GoldMinerView | null, connected: boolean, pending: Gol
   if (game.hook.phase === 'empty') return game.last_blast?.at_ms === game.hook.started_ms
     && (game.last_blast.seat == null || game.last_blast.seat === game.your_seat)
     ? '炸药桶爆开 · 空钩回收' : '空钩回收';
-  if (game.hook.cargo) return `收绳中 · ${goldMinerKindLabels[game.hook.cargo.kind]}`;
+  const cargo = game.hook.cargo;
+  if (cargo) return `收绳中 · ${goldMinerKindLabels[cargo.kind]} · 价值 ${cargo.value} 分`;
   return game.objects.length ? '看准角度，出钩' : '本层已挖完';
 }
 
@@ -219,6 +220,8 @@ export default function GoldMinerScreen({ code }: { code: string }) {
   const busy = statusText(game, connected, pending);
   const castReady = Boolean(active && !pending && game?.can_cast);
   const releaseReady = Boolean(active && !pending && game?.can_release);
+  const target = game?.solo ? game.target : null;
+  const goalRemaining = game && target != null ? Math.max(0, target - game.stage_score) : null;
   const result = me?.finish_reason ? goldMinerFinishLabel(me.finish_reason)
     : game?.solo || game?.reason === 'aborted' ? goldMinerReasonLabels[game.reason ?? 'aborted']
     : game && game.standings.filter(row => row.rank === me?.rank).length > 1 ? `并列${rank}` : rank;
@@ -250,9 +253,14 @@ export default function GoldMinerScreen({ code }: { code: string }) {
         <View style={styles.hud}>
           <Text testID="gold-miner-stage" style={styles.hudLabel}>第 {game.stage}/{game.stage_count} 层</Text>
           <Countdown game={game} clock={clock} active={Boolean(active)} />
-          <Text testID="gold-miner-stage-score" style={styles.hudLabel}>本层 {game.stage_score}</Text>
+          <Text testID="gold-miner-stage-score" style={styles.hudLabel}>本层 {game.stage_score}{target != null ? `/${target}` : ''}</Text>
           <Text testID="gold-miner-score" style={styles.hudScore}>总分 {game.score}</Text>
-          {game.solo ? <Text style={styles.hudLabel}>目标 {game.target}</Text> : !wide &&
+          {goalRemaining != null ? (
+            <Text testID="gold-miner-goal" accessibilityLiveRegion="polite"
+              style={[styles.hudLabel, goalRemaining === 0 && styles.goalReached]}>
+              {goalRemaining === 0 ? '已达标' : `还差 ${goalRemaining} 分`}
+            </Text>
+          ) : !game.solo && !wide &&
             <Pressable accessibilityRole="button" onPress={() => setRanks(true)} testID="gold-miner-rankings" style={styles.ranks}>
               <Text style={styles.hudLabel}>{rank} ›</Text>
             </Pressable>}
@@ -302,6 +310,7 @@ const styles = StyleSheet.create({
     minHeight: 42, gap: spacing.xs, paddingVertical: spacing.xs },
   hudLabel: { color: c.muted, fontSize: 12, fontWeight: '700' },
   hudScore: { color: c.gold, fontSize: 13, fontWeight: '800' },
+  goalReached: { color: c.crystal },
   timer: { color: c.text, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
   urgent: { color: c.warning },
   ranks: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.xs },
