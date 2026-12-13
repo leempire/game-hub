@@ -100,6 +100,12 @@ export interface Target {
 export class Device {
   private releaseItems: (() => void)[] = [];
   constructor(readonly gl: GL) {}
+  // 随父设备释放，也可在转屏时单独回收尺寸相关的附件。
+  temporary() {
+    const pool = new Device(this.gl);
+    this.releaseItems.push(() => pool.release());
+    return pool;
+  }
   program(vs: string, fs: string) {
     const result = new Program(this.gl, vs, fs);
     this.releaseItems.push(() => result.release());

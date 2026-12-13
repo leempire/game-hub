@@ -115,6 +115,10 @@ def main():
         assert s['pack']['joined'] and s['pack']['meters'] > 0
         assert s['talents'][0] == 1 and s['meters'] > data['meters']
         tap('to-settings')
+        tap('opt-adaptive')
+        expect(item('opt-adaptive')).to_contain_text('已关闭')
+        tap('opt-adaptive')
+        expect(item('opt-adaptive')).to_contain_text('已开启')
         tap('opt-fps')
         tap('low')
         expect(item('loading')).to_have_count(0, timeout=60000)

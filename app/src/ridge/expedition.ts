@@ -17,12 +17,19 @@ import {
 import type { Frame, Quality } from './view';
 
 export interface Options {
+  adaptive: boolean;
   sound: boolean;
   quality: Quality;
   guides: boolean;
   sensitivity: number;
 }
-export const defaults: Options = { sound: true, quality: 'high', guides: true, sensitivity: 1 };
+export const defaults: Options = {
+  adaptive: true,
+  sound: true,
+  quality: 'high',
+  guides: true,
+  sensitivity: 1,
+};
 export type Panel = 'pause' | 'map' | 'journal' | 'guide' | 'settings' | 'leave' | 'sync' | 'review' | null;
 export interface Audio {
   resume(): void;
@@ -144,6 +151,9 @@ export class Expedition {
     };
   };
   get = () => this.state;
+  get adaptive() {
+    return this.options.adaptive;
+  }
   private publish() {
     if (this.gone) return;
     const focus = this.photo ? sight(this.v, this.trip, this.lens) : undefined;

@@ -1,0 +1,53 @@
+// 统计真正提交的帧。浏览器等待 GPU 的多次动画回调仍可处理输入，不能算作新帧。
+const ratios = [1, 0.84, 0.71, 0.6] as const;
+export const firstReduction = ratios[1];
+
+export function pictureScale(level: number, width: number, height: number) {
+  const floor = 236 / Math.max(1, Math.min(width, height));
+  return Math.min(1, Math.max(floor, ratios[level] ?? 1));
+}
+
+export class FrameBudget {
+  private last: number | null = null;
+  private level = 0;
+  private samples = 0;
+  private total = 0;
+  private late = 0;
+  private stable = 0;
+
+  private reset() {
+    this.samples = 0;
+    this.late = 0;
+    this.total = 0;
+  }
+
+  pause() {
+    this.last = null;
+    this.stable = 0;
+    this.reset();
+  }
+
+  submit(now: number) {
+    const delta = this.last == null ? 0 : now - this.last;
+    this.last = now;
+    if (delta <= 0) return this.level;
+    // 单次系统调度或资源解码不能单独触发降档。极慢设备须有连续的慢帧。
+    this.total += Math.min(165, delta);
+    this.samples++;
+    if (delta >= 40) this.late++;
+    if (this.total < 780 || this.samples < 5) return this.level;
+    const mean = this.total / this.samples;
+    if (mean > 39 && this.late * 2 >= this.samples) {
+      this.level = Math.min(ratios.length - 1, this.level + 1);
+      this.stable = 0;
+    } else if (mean < 23 && this.late * 10 < this.samples && this.level) {
+      // 一档恢复约需四秒余量，避免在目标帧率附近来回跳变。
+      if (++this.stable >= 5) {
+        this.level--;
+        this.stable = 0;
+      }
+    } else this.stable = 0;
+    this.reset();
+    return this.level;
+  }
+}

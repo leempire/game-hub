@@ -339,6 +339,12 @@ function Menu({ state, game, width, full, fullscreen }: Layout) {
               () => game.option('quality', o.quality === 'high' ? 'low' : 'high'),
             ],
             [
+              'adaptive',
+              o.adaptive ? '动态分辨率 · 开' : '动态分辨率 · 关',
+              'resize',
+              () => game.option('adaptive', !o.adaptive),
+            ],
+            [
               'counter',
               o.counter ? '隐藏帧率' : '显示帧率',
               'speedometer',

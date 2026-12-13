@@ -29,7 +29,13 @@ function Settings({ state, game }: Layout) {
           press={() => game.option('quality', 'low')}
         />
       </View>
-      <Text style={s.note}>流畅模式降低画面分辨率并减少近景枝叶，适合长时间徒步。</Text>
+      <Key
+        label={o.adaptive ? '动态分辨率已开' : '动态分辨率已关'}
+        icon="resize-outline"
+        testID="ridge-adaptive"
+        press={() => game.option('adaptive', !o.adaptive)}
+      />
+      <Text style={s.note}>流畅模式减少近景枝叶。动态分辨率在持续卡顿时降低场景清晰度，取景与回看照片保持原有分辨率。</Text>
       <Text style={s.section}>视角灵敏度</Text>
       <View style={s.row}>
         {[0.68, 1, 1.45].map((n, i) => (

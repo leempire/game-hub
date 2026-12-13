@@ -30,7 +30,7 @@ function run(factories) {
     factories[key](mod, require);
     return mod;
   }
-  window.landscape = async ({ game, world, state, quality, count }) => {
+  window.landscape = async ({ game, world, state, quality, count, step = 0, compare = false }) => {
     const { createScene, ids } = require('ridge/scene');
     const { Device } = require('cape/gl');
     const eagle = game === 'eagle';
@@ -89,7 +89,7 @@ function run(factories) {
         return invoke(...args);
       };
     }
-    function render(i) {
+    function render(i, level) {
       const start = farm ? state.players[1] : state;
       const p = { ...start, z: start.z - i * 0.18, yaw: i * 0.012, speed: 4.5 };
       p.y = v.ground(p.x, p.z);
@@ -149,30 +149,43 @@ function run(factories) {
           mount: { distance: 11.6, lift: 1.55, shoulder: 0, anchor: 1.55, eyes: 2.45 },
         });
       }
-      draw(frame);
+      draw(frame, level);
       // 读一像素让 CPU 等待 GPU 提交完成。结果用于同设备前后对比。
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       if (gl.getError() || gl.isContextLost()) throw Error('WebGL draw failed');
     }
-    for (let i = 0; i < 4; i++) render(i);
-    calls = triangles = 0;
-    const times = [];
-    for (let i = 0; i < count; i++) {
-      const t = performance.now();
-      render(i);
-      times.push(performance.now() - t);
+    // ABBA 排列两轮相同路线，均衡设备冷热、其他进程负载和启动缓存的影响。
+    const sequence = compare && step ? [0, step, step, 0] : [step];
+    const stats = new Map();
+    for (const level of sequence) {
+      const stat = stats.get(level) || { times: [], calls: 0, triangles: 0 };
+      for (let i = 0; i < 4; i++) render(i, level);
+      calls = triangles = 0;
+      for (let i = 0; i < count; i++) {
+        const t = performance.now();
+        render(i, level);
+        stat.times.push(performance.now() - t);
+      }
+      stat.calls += calls;
+      stat.triangles += triangles;
+      stats.set(level, stat);
     }
     device.release();
-    times.sort((a, b) => a - b);
-    return {
-      game,
-      quality,
-      frames: count,
-      median_ms: times[Math.ceil(0.5 * count) - 1],
-      p90_ms: times[Math.ceil(0.9 * count) - 1],
-      mean_draws: Math.round(calls / count),
-      mean_triangles: Math.round(triangles / count),
-    };
+    const results = [...stats].map(([step, { times, calls, triangles }]) => {
+      times.sort((a, b) => a - b);
+      const frames = times.length;
+      return {
+        game,
+        quality,
+        frames,
+        step,
+        median_ms: times[Math.ceil(0.5 * frames) - 1],
+        p90_ms: times[Math.ceil(0.9 * frames) - 1],
+        mean_draws: Math.round(calls / frames),
+        mean_triangles: Math.round(triangles / frames),
+      };
+    });
+    return compare ? results : results[0];
   };
 }
 for (const id of [

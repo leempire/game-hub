@@ -440,6 +440,7 @@ function Settings({ game, state, full, fullscreen }: Layout) {
           ['assist', '追踪辅助'],
           ['sound', '声音'],
           ['fps', '显示帧率'],
+          ['adaptive', '动态分辨率'],
         ] as const
       ).map(([k, label]) => (
         <Pressable
@@ -465,7 +466,7 @@ function Settings({ game, state, full, fullscreen }: Layout) {
           : state.wolf.air
             ? '打开鹰眼或标记地图后，上推摇杆可跟随目标。'
             : '嗅闻时上推摇杆会跟随前方目标。'}
-        拖动镜头可以暂时接管。帧率只统计实际绘制的画面。
+        拖动镜头可以暂时接管。帧率只统计实际绘制的画面。动态分辨率会在持续卡顿时暂时降低场景清晰度。
       </Text>
       <Text style={s.label}>镜头灵敏度</Text>
       <View style={s.row}>

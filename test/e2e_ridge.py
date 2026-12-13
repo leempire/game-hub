@@ -98,6 +98,10 @@ def main():
         expect(item('panel-pause')).to_contain_text('已保存', timeout=13_000)
         assert saved[-1].json()['trip']['meters'] > 1 and saved[-1].json()['trip']['shots'] == 1
         tap('settings')
+        tap('adaptive')
+        expect(item('adaptive')).to_contain_text('动态分辨率已关')
+        tap('adaptive')
+        expect(item('adaptive')).to_contain_text('动态分辨率已开')
         tap('low')
         expect(item('loading')).to_have_count(0, timeout=48_000)
         tap('close')

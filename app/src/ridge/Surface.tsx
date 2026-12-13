@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
 import SceneSurface from '../SceneSurface';
+import { FrameBudget } from './budget';
 import { loadTexture, type SurfaceProps } from '../sceneGL';
 import { Device } from '../cape/gl';
 import { createScene, ids, type Textures, type LandscapeArt } from './scene';
@@ -7,6 +8,7 @@ import type { Quality, Frame } from './view';
 export interface SceneGame {
   readonly v: import('./world').Valley;
   readonly art?: LandscapeArt;
+  readonly adaptive: boolean;
   loading(value: number): void;
   setReady(ready: boolean): void;
   tick(dt: number, aspect: number): Frame | null;
@@ -66,6 +68,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
         game.art,
       );
       if (stopped) return;
+      const budget = new FrameBudget();
       let last = 0,
         painted = 0,
         frozen = '';
@@ -81,6 +84,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
           if (ready && dt < 0.012) return;
           last = now;
           const frame = game.tick(dt, w / h);
+          if (!frame || !active || panel || !ready || !game.adaptive) budget.pause();
           if (!frame) return;
           // 浏览器慢 GPU 不排帧。等待时仍采样输入，暂停或看相册时只重绘发生变化的画面。
           const key = panel ? [panel, w, h, shot?.no ?? 0, revision].join('/') : '';
@@ -88,7 +92,8 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
           if (!canDraw()) return;
           frozen = key;
           painted = now;
-          draw(frame);
+          const step = active && ready && !panel && game.adaptive ? budget.submit(now) : 0;
+          draw(frame, step);
           present();
           game.painted?.(now);
           if (!ready) game.setReady(true);
