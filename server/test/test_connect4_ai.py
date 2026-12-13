@@ -105,6 +105,32 @@ class TestTactics:
                 c4.drop(board, c, c4.BLACK if i % 2 == 0 else c4.WHITE)
         assert ai.best_move(board, c4.BLACK) is None
 
+    def test_endgame_prefers_a_forced_draw_to_a_loss(self):
+        # 黑方还有四个空位。落第 1、3 列能守和；落第 5 列会输。
+        board = [
+            [0, 2, 0, 2, 0, 2, 1],
+            [0, 1, 2, 1, 1, 1, 2],
+            [2, 1, 1, 1, 2, 1, 1],
+            [1, 2, 2, 1, 2, 1, 2],
+            [2, 2, 1, 2, 2, 2, 1],
+            [1, 2, 2, 1, 1, 1, 2],
+        ]
+        assert c4.winning_players(board) == set()
+        assert ai.best_move(board, c4.BLACK, time_budget=0.1) in (0, 2)
+
+    @pytest.mark.parametrize('depth', [1, 2, 3])
+    def test_final_drop_that_fills_the_board_scores_zero_at_any_horizon(self, depth):
+        board = [
+            [2, 2, 0, 2, 1, 2, 1],
+            [1, 1, 2, 1, 1, 1, 2],
+            [2, 1, 1, 1, 2, 1, 1],
+            [1, 2, 2, 1, 2, 1, 2],
+            [2, 2, 1, 2, 2, 2, 1],
+            [1, 2, 2, 1, 1, 1, 2],
+        ]
+        assert c4.winning_players(board) == set()
+        assert ai._root_scores(board, ai._heights_of(board), c4.BLACK, depth, float('inf')) == {2: 0}
+
 
 class TestInvariants:
     def test_always_returns_a_legal_column(self):
