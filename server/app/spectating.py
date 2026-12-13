@@ -10,10 +10,10 @@ from copy import deepcopy
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app import room_manager as rm
-from app.game import uno, stasis
+from app.game import uno, stasis, starfall
 from app.security import decode_token_ws
 
-GAMES = ('uno', 'stasis')
+GAMES = ('uno', 'stasis', 'starfall')
 SAMPLE_SECONDS = 0.5
 SEND_TIMEOUT = 2.0
 AUTH_CHECK_SECONDS = 5.0
@@ -73,6 +73,8 @@ def public_game(room: dict) -> dict | None:
     gs = room.get('game_state')
     if not isinstance(gs, dict) or not gs:
         return None
+    if room['game'] == 'starfall':
+        return starfall.watch_snapshot(gs)
     if room['game'] == 'uno':
         view = uno.game_to_sync(gs, -999999999)
         # An allowlist ensures future action flags/private cards cannot leak.
@@ -84,7 +86,11 @@ def public_game(room: dict) -> dict | None:
 
 
 def state_payload(room: dict, kind='watch_state') -> dict:
-    return {'type': kind, 'read_only': True, 'room': rm.room_to_dict(room), 'game': public_game(room)}
+    lobby = rm.room_to_dict(room)
+    if room['game'] == 'starfall':
+        # The read-only map uses the public roster, not the lobby skill catalog.
+        lobby.pop('heroes', None)
+    return {'type': kind, 'read_only': True, 'room': lobby, 'game': public_game(room)}
 
 
 async def _send(socket, lock, payload, authorize=None) -> bool:
@@ -157,15 +163,25 @@ async def watch_socket(socket: WebSocket, code: str):
         await _close(socket, 4003, '观战许可无效或已关闭')
         return
     await socket.accept()
+    if not valid_grant(grant, user_id, code):
+        await _close(socket, 4003, '观战许可无效或已关闭')
+        return
     lock = asyncio.Lock()
     _watchers.setdefault(code, {})[id(socket)] = (socket, lock, grant, user_id)
+    try:
+        await _stream(socket, code, token, grant, user_id, lock)
+    finally:
+        # Even cancellation during the initial send must release the registration.
+        _unregister(code, socket)
+
+
+async def _stream(socket, code, token, grant, user_id, lock):
     room = rm.get_room(code)
     authorized = lambda: valid_grant(grant, user_id, code)
     initial = state_payload(room, 'watch_sync')
     baseline = json.dumps({**initial, 'type': 'watch_state'}, sort_keys=True, ensure_ascii=False)
     if not await _send(socket, lock, initial, authorize=authorized):
         await _close(socket, 4000, '连接不可用')
-        _unregister(code, socket)
         return
 
     async def sample():
@@ -223,5 +239,4 @@ async def watch_socket(socket: WebSocket, code: str):
     finally:
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        _unregister(code, socket)
+        await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))

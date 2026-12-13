@@ -8,6 +8,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
 import { useAuth } from '../auth';
 import { getRoom, joinRoom, leaveRoom, Room, RoomPlayer } from '../api';
+import { roomCount, roomFull } from '../roomCapacity';
 import { RoomSocket, SocketMessage } from '../socket';
 import { useModalBackGuard } from '../backGuard';
 import { colors, spacing, radius, fontSize } from '../theme';
@@ -296,7 +297,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   const isHost = me?.is_host ?? false;
   const isReady = me?.ready ?? false;
   const allReady = room.players.every((p) => p.ready || p.is_host);
-  const isFull = room.players.length >= room.max_players;
+  const isFull = roomFull(room);
   const isMine = room.game === 'minesweeper';
   const isLudo = room.game === 'ludo';
   const is2048 = room.game === '2048';
@@ -324,12 +325,12 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   const canAddBot = isHost && !isFull && isLobbyStatus && supportsBots;
   // 人数要求：扫雷 1 人即可开（单机）；2048 / 俄罗斯方块 / 蜘蛛纸牌 1-4 人各自独立盘
   // （1 人即可开）；飞行棋 / UNO / 深空休眠 / 精神衰弱至少 2 人，谁是卧底至少 4 人。
-  const minPlayers = isTurtleSoup || isGoldMiner ? 1 : isUndercover ? 4 : (isLudo || isUno || isStasis || isConcentration || isFruitBell) ? 2 : room.max_players;
+  const minPlayers = isTurtleSoup || isGoldMiner ? 1 : isUndercover ? 4 : (isLudo || isUno || isStasis || isConcentration || isFruitBell) ? 2 : room.max_players ?? 1;
   const needMorePlayers = isMine || is2048 || isTetris || room.game === 'spider' || room.game === 'abyss' || room.game === 'fish'
     ? false
     : room.players.length < minPlayers;
   const waitingForOnlinePlayers = needsEveryoneOnline && room.players.some(player => !player.connected && (!isGoldMiner || !player.is_bot));
-  const tooManyMinerPlayers = isGoldMiner && room.players.length > room.max_players;
+  const tooManyMinerPlayers = isGoldMiner && room.max_players != null && room.players.length > room.max_players;
   const canStart = allReady && !needMorePlayers && !waitingForOnlinePlayers && !tooManyMinerPlayers && !room.start_error;
   // 邀请好友：只在能进人的等待房出现。密码房 / 挑战房 / 练习房服务端也会拒，
   // 这里先不显示按钮，免得用户点开才看到一句「不能邀请」。
@@ -435,7 +436,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
           send={msg => socketRef.current?.send(msg)} />}
         {/* Players */}
         <Text style={styles.sectionTitle}>
-          玩家 ({room.players.length}/{room.max_players})
+          玩家 ({roomCount(room.players.length, room.max_players)})
         </Text>
         {(isStarfall ? [...room.players].sort((a,b) => a.team! - b.team!) : room.players).map((p: RoomPlayer) => {
           // 所有玩家（含房主、人机、自己）都只占**一行**：换位 / 移除收成 44pt

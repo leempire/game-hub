@@ -47,13 +47,14 @@ test('keyboard direction survives skill, joystick and opposite keys', () => {
 function android() {
   const out = {}, packets = [], moves = [], aims = [], cleanups = [];
   let onBackground;
+  const pads = input.createBattlePads();
   const modules = {
     react: {...React, useState: callback => [typeof callback === 'function' ? callback() : callback, () => {}],
       useRef: value => ({current:value}), useCallback: f => f, useEffect: f => cleanups.push(f())},
     'react-native': {View:'view', Text:'text', Platform:{OS:'android'}, StyleSheet:{create:v=>v},
       AppState:{addEventListener:(_, callback) => { onBackground=callback; return {remove(){}}; }}},
     '@expo/vector-icons':{Ionicons:'icon'}, './StarfallDial':{Dial:'dial'}, './StarfallField':{SkillSigil:'sigil'},
-    './backGuard':{useWebHeldKeys(){}}, './starfallInput':input, './theme':{starfallColors:{}},
+    './backGuard':{useWebHeldKeys(){}}, './starfallInput':{...input, createBattlePads:()=>pads}, './theme':{starfallColors:{}},
   };
   const source = readFileSync(new URL('../app/src/StarfallControls.tsx', import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS,
@@ -73,7 +74,7 @@ function android() {
     surface.props['onTouch'+kind]({nativeEvent:{identifier:888, target:'first', changedTouches:
       touches.map(([identifier,x,y=747]) => ({identifier,pageX:x,pageY:y}))}});
   };
-  return {packets,moves,aims,event,background:()=>onBackground('background'),exit:()=>cleanups.forEach(f=>f?.())};
+  return {pads,packets,moves,aims,event,background:()=>onBackground('background'),exit:()=>cleanups.forEach(f=>f?.())};
 }
 
 test('Android batched events release a skill while walking, then a second aimed skill after stopping', () => {
@@ -110,4 +111,65 @@ test('Android starting on a skill, moving, cancelling and backgrounding never fi
   assert.equal(aims.at(-1),null);
   assert.equal(packets.length,0);
   exit();
+});
+
+test('Android shop and map keep independent targets while walking or releasing another finger', () => {
+  const {pads,event,moves,packets,exit,background} = android();
+  const actions = [], peek = [];
+  const register = (x,y,priority,props) => pads.register({
+    priority, measure: set => set({x,y,width:64,height:60}), ...props,
+  });
+  register(84,84,1,{drag:point => peek.push(point)});
+  register(180,710,1,{press:()=>actions.push('map')});
+  register(180,710,4,{});
+  const order = register(180,710,5,{press:()=>actions.push('buy')});
+  register(278,160,5,{press:()=>actions.push('second')});
+  event('Start',[22,47]);
+  event('Move',[22,87]);
+  event('Start',[4,190],[5,298,199]);
+  event('End',[5,298,199],[4,190]);
+  assert.deepEqual(actions,['second','buy']);
+  assert.deepEqual(moves,[[1,0]]);
+  assert.deepEqual(packets,[]);
+  event('Start',[1,190]);
+  order(); // purchase re-render replaced this card under a finger
+  register(180,710,5,{press:()=>actions.push('forge')});
+  event('End',[1,190]);
+  event('Start',[1,190]);
+  event('Move',[1,214],[22,87]);
+  event('End',[1,190]);
+  event('Start',[1,190]);
+  event('Cancel',[1,190]);
+  assert.deepEqual(actions,['second','buy']);
+  event('Start',[2,107,124]);
+  assert.deepEqual(peek.at(-1),[23,40]);
+  event('Start',[1,190]);
+  event('End',[22,87],[1,190]);
+  assert.deepEqual(actions,['second','buy','forge']);
+  assert.deepEqual(moves,[[1,0],[0,0]]);
+  assert.deepEqual(peek.at(-1),[23,40]);
+  event('Start',[3,190]);
+  background();
+  event('End',[3,190],[2,107,124]);
+  assert.equal(peek.at(-1),null);
+  assert.deepEqual(actions,['second','buy','forge']);
+  exit();
+});
+
+test('unmounted and duplicate pads cannot fire through a newer layout', () => {
+  const p = input.createBattlePads();
+  let done, count = 0;
+  const pad = {priority: 4, measure: f => { done = f; }, press:()=>{ count++; }};
+  const rect = {x:10,y:20,width:56,height:50};
+  p.register(pad)();
+  done(rect);
+  assert.equal(p.hit(25,35),undefined);
+  p.register(pad);
+  done(rect);
+  assert.equal(p.hit(25,35),pad);
+  assert.equal(p.begin('a',pad,25,35),true);
+  assert.equal(p.begin('b',pad,25,35),false);
+  assert.equal(p.end('b',false,25,35),false);
+  p.end('a',false,25,35);
+  assert.equal(count,1);
 });

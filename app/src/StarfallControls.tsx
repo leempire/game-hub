@@ -3,7 +3,8 @@ import { AppState, Platform, StyleSheet, Text, View, type GestureResponderEvent,
 import { Ionicons } from '@expo/vector-icons';
 import { useWebHeldKeys } from './backGuard';
 import type { Aim, Battle } from './starfall';
-import { changedContacts, createBattleInput, type Control } from './starfallInput';
+import { changedContacts, createBattleInput, createBattlePads, type Control } from './starfallInput';
+import { PadContext } from './StarfallTouch';
 import { Dial } from './StarfallDial';
 import { SkillSigil } from './StarfallField';
 import { starfallColors as c } from './theme';
@@ -11,11 +12,13 @@ import { starfallColors as c } from './theme';
 export type Send = (op: string, index?: number, data?: Record<string, unknown>) => void;
 type Props = {
   game: Battle; enabled: boolean; aim: Aim|null; setAim: (aim: Aim|null) => void;
+  children?: React.ReactNode; overlay?: React.ReactNode;
   move: (x: number, y: number) => void; act: Send; feedback: (text: string) => void;
 };
 
 function useInputs({ game, enabled, move, act, setAim, feedback }: Props) {
   const [input] = useState(createBattleInput);
+  const [pads] = useState(createBattlePads);
   const [knob, setKnob] = useState([0, 0]);
   const last = useRef([0, 0]);
   const origin = useRef([0, 0]);
@@ -32,10 +35,11 @@ function useInputs({ game, enabled, move, act, setAim, feedback }: Props) {
   }, [input, move, setAim]);
   const stop = useCallback(() => {
     input.clear();
+    pads.clear();
     update();
-  }, [input, update]);
+  }, [input, pads, update]);
   useEffect(() => {
-    if (!enabled) { stop(); return; }
+    if (!enabled) stop();
     const timer = setInterval(() => {
       const [x, y] = last.current;
       if (x || y) move(x, y);
@@ -81,12 +85,15 @@ function useInputs({ game, enabled, move, act, setAim, feedback }: Props) {
     update();
   }
   function native(kind: 'start'|'move'|'end'|'cancel', event: GestureResponderEvent) {
-    if (!enabled) return;
     for (const { id, x, y } of changedContacts(event.nativeEvent)) {
-      if (kind === 'start') begin(id, x, y, input.hit(x-origin.current[0], y-origin.current[1]));
-      else if (kind === 'move') {
-        if (input.move(id, x, y)) update();
-      } else {
+      if (kind === 'start') {
+        const control = input.hit(x-origin.current[0], y-origin.current[1]);
+        const pad = pads.hit(x, y, control == null ? 0 : 3);
+        if (pad) pads.begin(id,pad,x,y);
+        else begin(id,x,y,control);
+      } else if (kind === 'move') {
+        if (!pads.move(id,x,y) && input.move(id,x,y)) update();
+      } else if (!pads.end(id,kind === 'cancel',x,y)) {
         if (kind === 'end') input.move(id, x, y);
         end(id, kind === 'cancel');
       }
@@ -95,6 +102,7 @@ function useInputs({ game, enabled, move, act, setAim, feedback }: Props) {
   const surface: ViewProps = Platform.OS === 'web' ? {} : {
     onLayout: () => {
       stop();
+      pads.measure();
       root.current?.measure((_x, _y, _w, _h, x, y) => { origin.current = [x,y]; });
     },
     onTouchStart: event => native('start', event), onTouchMove: event => native('move', event),
@@ -124,15 +132,19 @@ function useInputs({ game, enabled, move, act, setAim, feedback }: Props) {
       onPointerCancel: e => end(String(e.nativeEvent.pointerId), true),
     };
   }
-  return {root, surface, bind, knob, me};
+  return {root, surface, bind, knob, me, pads};
 }
 
 export function Controls(props: Props) {
   const {game, enabled, aim} = props;
-  const {root, surface, bind, knob, me} = useInputs(props);
+  const {root, surface, bind, knob, me, pads} = useInputs(props);
   const heroId = game.units.find(u => u[0] === 'h'+game.you)![7];
   const hero = game.heroes[heroId];
-  return <View ref={root} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none" {...surface}>
+  // Android resets all touches when the first target unmounts. Keep that target stable,
+  // even if the quick-buy card disappears while a second finger remains on the stick.
+  return <View ref={root} collapsable={false} style={StyleSheet.absoluteFill}
+    pointerEvents={Platform.OS === 'web' ? 'box-none' : 'box-only'} {...surface}>
+    {props.children && <PadContext.Provider value={pads}>{props.children}</PadContext.Provider>}
     <View testID="starfall-stick" style={s.stick} accessibilityLabel="拖动移动" {...bind('stick')}>
       <Dial id="stick" hero={heroId} stick/>
       <View pointerEvents="none" style={[s.knob, { transform: [{ translateX: knob[0]*31 }, { translateY: knob[1]*31 }] }]}>
@@ -159,6 +171,7 @@ export function Controls(props: Props) {
         <Text style={s.skillText}>{me.auto ? '自动普攻' : '普攻已关'}</Text>
       </View>
     </View>
+    {props.overlay && <PadContext.Provider value={pads}>{props.overlay}</PadContext.Provider>}
   </View>;
 }
 

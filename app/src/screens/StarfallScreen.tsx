@@ -12,6 +12,8 @@ import type { RootStackParamList } from '../navigation';
 import { RoomSocket } from '../socket';
 import { useBattleAudio, type Preferences } from '../starfallAudio';
 import { equipment, type Aim, type Battle } from '../starfall';
+import { BattlePad } from '../StarfallTouch';
+import { shopLayout, StarfallShop } from '../StarfallShop';
 import { Controls, type Send } from '../StarfallControls';
 import { ConduitGuide, TalentPanel } from '../StarfallConduit';
 import { StarfallField } from '../StarfallField';
@@ -82,7 +84,7 @@ export default function StarfallScreen({ code }: { code: string }) {
     return () => { clearInterval(timer); socket.current = null; ws.close(); };
   }, [token, code]);
   useEffect(() => {
-    const request = () => setPanel('leave');
+    const request = () => setPanel(active => active === 'shop' ? '' : 'leave');
     const native = nav.addListener('beforeRemove', e => {
       if (Platform.OS === 'web' || leaving.current) return;
       e.preventDefault();
@@ -136,63 +138,68 @@ export default function StarfallScreen({ code }: { code: string }) {
   const full = game.slots !== undefined && me.items.length >= game.slots;
   const recommended = full ? me.items.find(i => !me.forged?.includes(i)) :
     hero.build?.find(index => !me.items.includes(index));
+  const shop = panel === 'shop' ? shopLayout(size.width,size.height,game.shop.length) : null;
   const quick = recommended == null ? undefined : full ? game.shop[recommended].forge : game.shop[recommended];
   return <View style={[s.root, { paddingTop: safe.top, paddingBottom: safe.bottom, paddingLeft: safe.left, paddingRight: safe.right }]}>
     <View style={s.root} onLayout={e => setSize(e.nativeEvent.layout)}>
-      {portrait && <View style={s.deck} pointerEvents="none">
-        <View style={{ height:1, backgroundColor:c.brass }}/>
-        <View style={s.crest}/>
-      </View>}
-      {!!size.width && <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', bottom: portrait ? 147 : 0 }]}>
-        <StarfallField game={game} width={size.width} height={size.height-(portrait ? 147 : 0)} me={unit} aim={aim}
-          motion={prefs.motion} lock={target => act('lock',undefined,{target})}/>
-      </View>}
-      {Platform.OS === 'web' && size.width >= 950 &&
-        <Text style={s.keys} pointerEvents="none">WASD 移动　J · K · L 施法　点选锁敌</Text>}
-      <View style={[s.top,size.width<360 && {gap:3,right:4}]} pointerEvents="box-none">
-        <Pressable testID="starfall-preferences" accessibilityLabel="音效与显示设置" style={s.menu}
-          onPress={() => setPanel('settings')}>
-          <Ionicons name={prefs.effects || prefs.music ? 'volume-high-outline' : 'volume-mute-outline'} color={c.pearl} size={21}/>
-        </Pressable>
-        <Pressable testID="starfall-score" onPress={() => setPanel('score')} style={[s.score,size.width<360 && {paddingHorizontal:5}]}>
-          <Text style={s.text}><Text style={{color:c.teams[0]}}>{counts[0]}</Text>　{time}　<Text style={{color:c.teams[1]}}>{counts[1]}</Text></Text>
-          <Text style={s.sub}>{size.width>=360 ? teams[unit[2]]+' · ' : ''}{hero.name}　{me.kills}/{me.deaths}/{me.assists??0}</Text>
-        </Pressable>
-        <Pressable style={s.menu} onPress={() => setPanel('leave')} accessibilityLabel="退出对局">
-          <Ionicons name="exit-outline" size={22} color={c.pearl}/>
-        </Pressable>
-      </View>
-      <Pressable style={[s.menu, { position: 'absolute', right: 9, top: 64, width: 78 }]} onPress={() => setPanel('shop')}>
-        <Text style={s.gold}>商店 {me.gold}</Text>
-      </Pressable>
-      {quick && recommended!=null && quick.cost <= me.gold && (portrait || size.height > 354) &&
-        <Pressable accessibilityLabel={(full?'锻造':'购买')+game.shop[recommended].name} testID="starfall-quick"
-          style={s.quick} onPress={() => act(full?'forge':'buy',recommended)}>
-          <Image source={equipment[recommended]} style={{width:30,height:30}}/>
-          <Text style={s.sub}>{full?'锻造':'购买'}{quick.cost}</Text>
-        </Pressable>}
-      {game.zone && <ConduitGuide zone={game.zone} me={unit} top={miniBottom} short={!portrait && size.height<335}/>}
-      {game.world && (!game.zone || portrait || size.height>450) && <Text pointerEvents="none" style={[s.objective,{top:miniBottom+(game.zone?48:0)}]}>
-        {objective}
-      </Text>}
-      {!!status && <Text pointerEvents="none" style={[s.notice,portrait && {top:64,maxWidth:size.width-192},aim?.cancel && {color:c.teams[1]}]}>{status}</Text>}
-      <View testID="starfall-vitals" style={[s.foot, { bottom: portrait ? 152 : 7 }]} pointerEvents="none">
-        <View style={s.vital}><View style={{backgroundColor:c.mint,height:4,width:`${100*unit[5]/unit[6]}%`}}/></View>
-        <Text style={s.text}>{me.level ? 'Lv.'+me.level+'  ' : ''}{unit[5]} / {unit[6]}{unit[8] ? '  +'+unit[8] : ''}</Text>
-      </View>
-      {portrait && size.width >= 368 && <View style={s.loadout} pointerEvents="none">
-        {me.items.map(i => <Image key={i} source={equipment[i]} style={{ width: 24, height: 24 }} />)}
-      </View>}
-      <Controls game={game} move={move} act={act} feedback={setError} aim={aim} setAim={setAim} enabled={focused && online && !panel && !me.respawn && !game.finished}/>
-      <Pressable testID="starfall-recall" disabled={!!me.respawn} style={[s.menu, { position: 'absolute', left: 12, bottom: portrait ? 142 : 132 }]}
-        onPress={() => act('recall')}><Text style={s.text}>回城</Text></Pressable>
-      {me.available!=null && <Pressable testID="talent-ready" onPress={()=>setPanel('talents')}
-        accessibilityRole="button" accessibilityLabel="选择战场天赋"
-        style={[s.menu,{position:'absolute',borderColor:c.gold,minWidth:57},
-          portrait ? {right:9,bottom:163} : {left:67,bottom:132}]}>
-        <Ionicons size={20} color={c.gold} name="sparkles"/>
-        <Text style={s.gold}>选天赋</Text>
-      </Pressable>}
+      <Controls game={game} move={move} act={act} feedback={setError} aim={aim} setAim={setAim}
+        enabled={focused && online && (!panel || panel === 'shop') && !me.respawn && !game.finished}
+        overlay={shop && <StarfallShop game={game} layout={shop}
+          recommended={recommended} act={act} close={close}/>}>
+        {portrait && <View style={s.deck} pointerEvents="none">
+          <View style={{ height:1, backgroundColor:c.brass }}/>
+          <View style={s.crest}/>
+        </View>}
+        {!!size.width && <View style={[StyleSheet.absoluteFill, { overflow: 'hidden', bottom: portrait ? 147 : 0 }]}>
+          <StarfallField game={game} focus={shop?.focus} width={size.width} height={size.height-(portrait ? 147 : 0)} me={unit} aim={aim}
+            motion={prefs.motion} lock={target => act('lock',undefined,{target})}/>
+        </View>}
+        {Platform.OS === 'web' && size.width >= 950 &&
+          <Text style={s.keys} pointerEvents="none">WASD 移动　J · K · L 施法　点选锁敌</Text>}
+        <View style={[s.top,size.width<360 && {gap:3,right:4}]} pointerEvents="box-none">
+          <BattlePad testID="starfall-preferences" accessibilityLabel="音效与显示设置" style={s.menu}
+            press={() => setPanel('settings')}>
+            <Ionicons name={prefs.effects || prefs.music ? 'volume-high-outline' : 'volume-mute-outline'} color={c.pearl} size={21}/>
+          </BattlePad>
+          <BattlePad testID="starfall-score" press={() => setPanel('score')} style={[s.score,size.width<360 && {paddingHorizontal:5}]}>
+            <Text style={s.text}><Text style={{color:c.teams[0]}}>{counts[0]}</Text>　{time}　<Text style={{color:c.teams[1]}}>{counts[1]}</Text></Text>
+            <Text style={s.sub}>{size.width>=360 ? teams[unit[2]]+' · ' : ''}{hero.name}　{me.kills}/{me.deaths}/{me.assists??0}</Text>
+          </BattlePad>
+          <BattlePad style={s.menu} press={() => setPanel('leave')} accessibilityLabel="退出对局">
+            <Ionicons name="exit-outline" size={22} color={c.pearl}/>
+          </BattlePad>
+        </View>
+        {!shop && <BattlePad testID="starfall-open-shop" style={[s.menu, { position: 'absolute', right: 9, top: 64, width: 78 }]} press={() => setPanel('shop')}>
+          <Text style={s.gold}>商店 {me.gold}</Text>
+        </BattlePad>}
+        {!shop && quick && recommended!=null && quick.cost <= me.gold && (portrait || size.height > 354 || size.width >= 470) &&
+          <BattlePad key={String(full)+recommended} accessibilityLabel={(full?'锻造':'购买')+game.shop[recommended].name} testID="starfall-quick"
+            style={[s.quick, !portrait && size.height <= 354 && {top:64,right:92,height:48}]} press={() => act(full?'forge':'buy',recommended)}>
+            <Image source={equipment[recommended]} style={{width:26,height:26}}/>
+            <Text style={s.sub}>{full?'锻造':'购买'}{quick.cost}</Text>
+          </BattlePad>}
+        {game.zone && <ConduitGuide zone={game.zone} me={unit} top={miniBottom} short={!portrait && size.height<335}/>}
+        {game.world && (!game.zone || portrait || size.height>450) && <Text pointerEvents="none" style={[s.objective,{top:miniBottom+(game.zone?48:0)}]}>
+          {objective}
+        </Text>}
+        {!!status && <Text pointerEvents="none" style={[s.notice,portrait && {top:64,maxWidth:size.width-192},aim?.cancel && {color:c.teams[1]}]}>{status}</Text>}
+        <View testID="starfall-vitals" style={[s.foot, { bottom: portrait ? 152 : 7 }]} pointerEvents="none">
+          <View style={s.vital}><View style={{backgroundColor:c.mint,height:4,width:`${100*unit[5]/unit[6]}%`}}/></View>
+          <Text style={s.text}>{me.level ? 'Lv.'+me.level+'  ' : ''}{unit[5]} / {unit[6]}{unit[8] ? '  +'+unit[8] : ''}</Text>
+        </View>
+        {portrait && size.width >= 368 && <View style={s.loadout} pointerEvents="none">
+          {me.items.map(i => <Image key={i} source={equipment[i]} style={{ width: 24, height: 24 }} />)}
+        </View>}
+        <BattlePad testID="starfall-recall" disabled={!!me.respawn} style={[s.menu, { position: 'absolute', left: 12, bottom: portrait ? 142 : 132 }]}
+          press={() => act('recall')}><Text style={s.text}>回城</Text></BattlePad>
+        {me.available!=null && <BattlePad testID="talent-ready" press={()=>setPanel('talents')}
+          accessibilityRole="button" accessibilityLabel="选择战场天赋"
+          style={[s.menu,{position:'absolute',borderColor:c.gold,minWidth:57},
+            portrait ? {right:9,bottom:163} : {left:67,bottom:132}]}>
+          <Ionicons size={20} color={c.gold} name="sparkles"/>
+          <Text style={s.gold}>选天赋</Text>
+        </BattlePad>}
+      </Controls>
       {panel==='talents' && <TalentPanel game={game} visible close={close} learn={(tier,index)=>{
         act('talent',index,{tier});
         close();
@@ -206,33 +213,7 @@ export default function StarfallScreen({ code }: { code: string }) {
             <Ionicons name={prefs[key] ? 'checkmark-circle' : 'ellipse-outline'} color={prefs[key]?c.mint:c.steel} size={21}/>
             <Text style={s.text}>{prefs[key]?' 开启':' 关闭'}</Text>
           </Pressable>)}
-        <Text style={[s.sub,{lineHeight:19}]}>左手拖摇杆时，右手可同时点按或拖动技能，远拖取消。点选敌人锁定，按住小地图查看战场。红圈内的大招可以走位避开。</Text>
-        <Pressable style={s.row} onPress={close}><Text style={s.gold}>返回战场</Text></Pressable>
-      </AppModal>
-      <AppModal visible={panel === 'shop'} onClose={close} cardStyle={s.shop}>
-        <Text style={[s.heading, { color: c.gold }]}>装备商店 · {me.gold} 金币</Text>
-        <Text style={s.sub}>{game.slots ? '已装备 '+me.items.length+'/'+game.slots : ''}　{full ? '装备已满，可继续锻造' : hero.role+' · 推荐出装已标记'}</Text>
-        {game.shop.map((item,i) => {
-          const owned = me.items.includes(i);
-          const forged = !!me.forged?.includes(i);
-          const upgrade = owned && !forged ? item.forge : undefined;
-          const cost = upgrade?.cost ?? item.cost;
-          const disabled = (!upgrade && (full || owned)) || cost > me.gold;
-          return <Pressable key={item.name} style={[s.row, s.item]} disabled={disabled}
-            onPress={() => act(upgrade ? 'forge' : 'buy', i)}>
-            <Image source={equipment[i]} style={{ width: 45, height: 45, marginRight: 8 }} />
-            <View style={{flex: 1}}><Text style={s.text}>{item.name}</Text>
-              <Text style={{color:c.steel,fontSize:12}}>{item.text}</Text>
-              {owned && item.forge && <Text style={{color:c.mint,fontSize:12}}>
-                {forged ? '已强化' : '锻造追加'} · {item.forge.text}</Text>}
-            </View>
-            <View style={{alignItems:'flex-end'}}>
-              {owned && <Text style={{color:c.mint,fontSize:12}}>已装备</Text>}
-              {(!owned || upgrade) && <Text style={{color:disabled ? c.steel : c.gold}}>
-                {upgrade ? '锻造 ' : i===recommended ? '推荐 · ' : ''}{cost} 金币</Text>}
-            </View>
-          </Pressable>;
-        })}
+        <Text style={[s.sub,{lineHeight:19}]}>左手拖摇杆时，右手可以购买、锻造或释放技能。拖动技能瞄准，远拖取消。点选敌人锁定，按住小地图查看战场。红圈内的大招可以走位避开。</Text>
         <Pressable style={s.row} onPress={close}><Text style={s.gold}>返回战场</Text></Pressable>
       </AppModal>
       <AppModal visible={panel === 'score'} onClose={close}>

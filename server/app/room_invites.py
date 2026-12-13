@@ -38,7 +38,7 @@ def _invitable(room, inviter_id):
         return "你不在这个房间中"
     if room["status"] != "waiting":
         return "对局已开始，暂时不能邀请"
-    if len(room["players"]) >= room["max_players"]:
+    if rm.room_full(room):
         return "房间已满"
     return None
 

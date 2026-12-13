@@ -83,8 +83,11 @@ def test_pick_swap_bots_and_depart(client):
     rm.add_bot(code, a[0], team=1)
     rm.starfall_lobby(room, a[0], dict(op="fill"))
     assert [p["team"] for p in room["players"]].count(1) == 5
+    rm.starfall_lobby(room, a[0], dict(op="team", index=1))
+    assert [p["team"] for p in room["players"]].count(1) == 6
+    rm.starfall_lobby(room, a[0], dict(op="team", index=0))
     with pytest.raises(ValueError):
-        rm.starfall_lobby(room, a[0], dict(op="team", index=1))
+        rm.starfall_lobby(room, a[0], dict(op="team", index=2))
     assert rm.request_swap(code, b[0], room["players"][2]["id"])["auto"]
     assert not rm.request_swap(code, a[0], b[0])["auto"]
     assert room["players"][0]["team"] == 0
@@ -462,3 +465,177 @@ def test_conduit_only_uncontested_alive_heroes_can_score():
     gs.update(finished=False, frame=game.rules.END-1, scores=[1, 8], kills=[11, 0])
     game.advance(gs, {0})
     assert gs["winner"] == 1 and gs["reason"] == "time"
+
+
+@pytest.mark.parametrize("mode", ["classic", "conduit"])
+@pytest.mark.parametrize("blue,red", [(1, 0), (0, 1), (2, 1), (8, 3), (17, 17), (0, 51)])
+def test_roster_size_and_fountain_spawns(mode, blue, red):
+    from math import hypot
+
+    roster = []
+    for i in range(blue + red):
+        player = dict(id=i, connected=True, nickname=str(i), is_bot=i != 0)
+        game.assign(roster, player, int(i >= blue))
+        roster.append(player)
+    gs = game.create(roster, mode)
+    for team, count in enumerate((blue, red)):
+        side = [p for p in gs["players"].values() if p["team"] == team]
+        assert len(side) == count
+        assert len({p["hero"] for p in side}) == min(count, len(game.HEROES))
+        assert len({(p["x"], p["y"]) for p in side}) == count
+        assert not count or any(p["contest"] for p in side)
+        x, y = game.BASE[team]
+        assert all(hypot(p["x"]-x, p["y"]-y) < game.WORLD["fountain"] and p["lane"] in (0, 1, 2)
+                   for p in side)
+    for _ in range(43):
+        game.advance(gs, {0})
+    assert {u["team"] for u in gs["units"] if u["kind"] == "minion"} == {0, 1}
+    loaded = persistence.loads_state(persistence.dumps_state(gs))
+    game.restore(loaded)
+    assert game.snapshot(loaded, 0) == game.snapshot(gs, 0)
+
+
+def test_fill_over_ten_remove_and_join(client):
+    from app import room_invites
+
+    uid, _, headers = user(client, "flex_friends")
+    headers["X-GameHub-Game-Capability"] = "starfall_conduit"
+    room = rm.create_room(dict(id=uid, username="flex_friends", nickname=None), None, None, "starfall")
+    code = room["code"]
+    for _ in range(11):
+        rm.add_bot(code, uid, team=0)
+    assert room_invites._invitable(room, uid) is None
+    assert rm.room_to_dict(room)["fill_target"] == 12
+    _, _, guest = user(client, "flex_visitor")
+    guest["X-GameHub-Game-Capability"] = "starfall_conduit"
+    joined = client.post(f"/api/rooms/{code}/join", json={}, headers=guest).json()
+    assert joined["players"][-1]["team"] == 1 and joined["max_players"] is None
+    rm.starfall_lobby(room, uid, {"op": "fill"})
+    assert len(room["players"]) == 24
+    assert sum(p["team"] == 1 for p in room["players"]) == 12
+    rm.remove_bot(code, uid, room["players"][7]["id"])
+    rm.starfall_lobby(room, uid, {"op": "fill"})
+    rm.starfall_lobby(room, uid, {"op": "fill"})
+    assert len(room["players"]) == 24
+    assert len({p["id"] for p in room["players"]}) == 24
+    assert len({p["nickname"] for p in room["players"] if p.get("is_bot")}) == 22
+    assert rm.start_game(code, uid) is None  # The human guest has not readied.
+
+
+def test_single_seat_real_socket_move_purchase_resume(client):
+    uid, token, headers = user(client, "solo_travel")
+    headers["X-GameHub-Game-Capability"] = "starfall_conduit"
+    room = client.post("/api/rooms", json={"game": "starfall"}, headers=headers).json()
+    code = room["code"]
+    url = f"/ws/room/{code}?token={token}&game_capability=starfall_conduit"
+    with client.websocket_connect(url) as ws:
+        assert recv(ws, "sync")["room"]["max_players"] is None
+        ws.send_json({"type": "start"})
+        state = recv(ws, "game_start")["game"]
+        assert len(state["players"]) == 1 and state["players"][0]["id"] == uid
+        ws.send_json(dict(type="starfall_action", op="move", dx=1, dy=0))
+        ws.send_json(dict(type="starfall_action", op="buy", index=0))
+        for _ in range(5):
+            tick = recv(ws, "starfall_state")["game"]
+            if tick["players"][0]["items"]:
+                break
+        assert tick["players"][0]["items"] == [0]
+        p = rm.get_room(code)["game_state"]["players"][uid]
+        assert p["dx"] == 1 and p["x"] > game.BASE[0][0]
+        with client.websocket_connect(url) as again:
+            saved = recv(again, "sync")["game"]
+            assert len(saved["players"]) == 1 and saved["players"][0]["items"] == [0]
+            def finish():
+                rm.get_room(code)["game_state"]["frame"] = game.LIMIT - 1
+            client.portal.call(finish)
+            assert recv(again, "game_over")["game"]["reason"] == "time"
+            assert len(database.get_user_history(uid)["items"][0]["snapshot"]["roster"]) == 1
+
+
+def test_spectators_only_see_common_visible_units_and_public_data():
+    from app import spectating
+
+    gs = battle()
+    p, q = gs["players"][1], gs["players"][6]
+    p.update(x=1200, y=1200, private_token="never")
+    q.update(x=1210, y=1210)
+    view = spectating.public_game({"game": "starfall", "game_state": gs})
+    assert {u[0] for u in view["units"] if u[1] == "hero"} == {"h1", "h6"}
+    assert not {"players", "shop", "you", "effects", "warnings", "pending"} & view.keys()
+    for player in view["roster"]:
+        assert not {"gold", "items", "talents", "cd", "lock", "private_token", "x", "y"} & player.keys()
+    for team in (0, 1):
+        visible = {tuple(unit[:8]) for unit in game.snapshot(gs, team=team)["units"]}
+        assert all(tuple(u) in visible for u in view["units"])
+    q.update(x=2000, y=300)
+    assert all(u[1] != "hero" for u in game.watch_snapshot(gs)["units"])
+
+
+def test_single_seat_starts_in_front_of_spectators(client, monkeypatch):
+    from app import spectating
+    monkeypatch.setattr(spectating, "_grants", {})
+    monkeypatch.setattr(spectating, "SAMPLE_SECONDS", .025)
+    uid, token, headers = user(client, "sky_watching_host")
+    _, visitor, visitor_headers = user(client, "sky_watching_friend")
+    room = rm.create_room(dict(id=uid, username="sky_watching_host", nickname=None), None, None, "starfall")
+    code = room["code"]
+    watch = lambda: client.post(f"/api/rooms/{code}/watch", headers=visitor_headers, json={})
+    assert watch().status_code == 403
+    rm.set_room_setting(code, uid, "allow_spectators", True)
+    grant = watch().json()["grant"]
+    url = f"/ws/watch/{code}?token={visitor}&grant={grant}"
+    with client.websocket_connect(f"/ws/room/{code}?token={token}&game_capability=starfall_conduit") as player:
+        assert recv(player, "sync")["room"]["allow_spectators"]
+        with client.websocket_connect(url) as observer:
+            assert recv(observer, "watch_sync")["game"] is None
+            player.send_json({"type": "start"})
+            assert len(recv(player, "game_start")["game"]["players"]) == 1
+            for _ in range(25):
+                packet = recv(observer, "watch_state")
+                if packet["game"]:
+                    break
+            assert packet["read_only"] and len(packet["room"]["players"]) == 1
+            assert len(packet["game"]["roster"]) == 1 and "players" not in packet["game"]
+            assert all(u[1] != "hero" for u in packet["game"]["units"])
+            observer.send_json(dict(type="starfall_action", op="buy", index=0))
+            assert "只读" in recv(observer, "error")["message"]
+            assert not rm.get_room(code)["game_state"]["players"][uid]["items"]
+
+
+def test_watcher_cancel_during_first_send_releases_registration(monkeypatch):
+    import asyncio
+    from app import spectating
+
+    class Connection:
+        query_params = {"token": "viewer", "grant": "watch"}
+
+        async def accept(self):
+            pass
+
+    socket = Connection()
+    monkeypatch.setattr(spectating, "_watchers", {})
+    monkeypatch.setattr(spectating, "valid_grant", lambda *args: True)
+    monkeypatch.setattr(spectating, "decode_token_ws", lambda token: 33)
+    monkeypatch.setattr(spectating, "state_payload", lambda *args: {"game": None})
+
+    async def check():
+        entered = asyncio.Event()
+
+        async def sending(*args, **kwargs):
+            entered.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(spectating, "_send", sending)
+        task = asyncio.create_task(spectating.watch_socket(socket, "VIEW01"))
+        await asyncio.wait_for(entered.wait(), timeout=3)
+        assert id(socket) in spectating._watchers["VIEW01"]
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not spectating._watchers
+
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(check())
+    finally:
+        loop.close()

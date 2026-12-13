@@ -110,7 +110,7 @@ export const GAMES: GameEntry[] = [
   { key: 'gold_miner', title: '矿脉竞速', short: '矿脉竞速', desc: '看准角度出钩，在计时结束前收回高分矿物',
     badge: '1–3 人 · 同井抢矿', category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
   { key: 'starfall', title: '星陨峡谷', short: '星陨峡谷', desc: '七位英雄，两档天赋，推塔或争夺灵脉',
-    badge: '10 人 · 5v5 对战', category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
+    badge: '1 人起 · 自由组队', category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
   { key: 'abyss', title: '深渊回声', short: '深渊回声', desc: '潜入沉没回收站，合力打退深海怪潮',
     badge: '1–4 人 · 合作', category: 'coop', ionicon: 'water-outline', Icon: AbyssIcon },
   { key: 'stasis', title: '深空休眠', short: '深空休眠', desc: '实时合作守舱，打死静默体',

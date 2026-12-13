@@ -61,6 +61,7 @@ function harness() {
     '../roomSettings': { RoomSettingsRow: () => null, RoomSettingsSheet: () => null,
       settingsSummary: () => '', settingValueLabel: () => '' },
     '../help': { GameHelpButton: () => null }, '../games': { gameTitle: game => game },
+    '../roomCapacity': require('../app/src/roomCapacity.ts'),
     '../spider': require('../app/src/spider.ts'),
     '../InviteFriendsModal': { __esModule: true, default: () => null },
     '../StarfallLobby': { StarfallLobby: () => null, teams: ['苍蓝', '赤曜'] },
@@ -112,4 +113,13 @@ test('deep link finishes joining before opening a member-only WebSocket', async 
   assert.equal(h.joins.length, 1); assert.equal(h.sockets[0].connected, 0);
   h.joins.shift()({ ...room, status: 'waiting' }); await settle();
   assert.equal(h.sockets[0].connected, 1);
+});
+
+test('unrestricted rooms stay joinable while ordinary rooms show their seat limit', () => {
+  const {roomCount,roomFull} = require('../app/src/roomCapacity.ts');
+  assert.equal(roomFull({players:Array(40),max_players:null}),false);
+  assert.equal(roomCount(40,null),'40');
+  assert.equal(roomFull({players:Array(2),max_players:2}),true);
+  assert.equal(roomFull({players:Array(1),max_players:2}),false);
+  assert.equal(roomCount(1,2),'1/2');
 });

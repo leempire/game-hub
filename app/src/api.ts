@@ -189,7 +189,9 @@ export interface Room {
   // 房间只有两种状态：等待中 / 游戏中。对局结束即回到 waiting（可续开新局）。
   status: 'waiting' | 'playing';
   has_password: boolean;
-  max_players: number;
+  max_players: number | null;
+  /** 一键补齐时每队的目标人数，与房间上限独立。 */
+  fill_target?: number;
   challenge?: { date: string; first_reveal?: { x: number; y: number } };
   practice?: boolean;
   allow_spectators?: boolean;

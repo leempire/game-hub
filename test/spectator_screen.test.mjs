@@ -35,6 +35,7 @@ function harness(password = false) {
     '../social': { requestWatch: async (...args) => { grants.push(args); if (password && args[2] !== 'correct') throw Error('密码错误'); return { grant: 'g', ws_path: '/watch' }; } },
     '../watchConnection': { default: Connection, __esModule: true },
     '../GameShell': { default: ({ children, status, actions }) => React.createElement('div', null, status, children, actions), __esModule: true },
+    '../StarfallWatch': { default: () => null, __esModule: true },
     '../StasisWatchMap': { default: () => null, __esModule: true },
     '../WatchUnoTable': { default: host('table'), __esModule: true },
     '../ui': { Card: host('article'), FormInput: host('input') },
