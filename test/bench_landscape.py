@@ -11,7 +11,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
-from app.game import harvest, ridge, wild, wild_sky, wild_lake
+from app.game import harvest, ridge, wild, wild_sky, wild_lake, wild_frost
+from app.game.wild_frost_world import Massif
 from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
 from app.game.harvest_world import Prairie
@@ -20,11 +21,22 @@ from app.game.ridge_world import World
 
 
 def data(name):
-    base = "wild_lake" if name in ("otter", "dive") else "wild_sky" if name == "eagle" else name
+    base = (
+        "wild_frost"
+        if name == "leopard"
+        else "wild_lake"
+        if name in ("otter", "dive")
+        else "wild_sky"
+        if name == "eagle"
+        else name
+    )
     raw = (ROOT / "server" / "app" / "game" / f"{base}_land.bin").read_bytes()
     if name in ("otter", "dive"):
         world = Lake(raw)
         return dict(game=name, world=world.data, state=wild_lake.start(world))
+    if name == "leopard":
+        world = Massif(raw)
+        return dict(game=name, world=world.data, state=wild_frost.start(world))
     if name == "eagle":
         world = Plateau(raw)
         return dict(game=name, world=world.data, state=wild_sky.start(world))
@@ -49,9 +61,11 @@ def serve(route):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frames", type=int, default=30)
-    parser.add_argument("--game", choices=["ridge", "wild", "eagle", "otter", "dive", "harvest"])
+    parser.add_argument("--game", choices=["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest"])
     parser.add_argument("--quality", choices=["low", "high"])
-    parser.add_argument("--step", type=int, choices=range(4), default=0, help="固定内部渲染档位，0 为原始分辨率")
+    parser.add_argument(
+        "--step", type=int, choices=range(4), default=0, help="固定内部渲染档位，0 为原始分辨率"
+    )
     parser.add_argument("--compare", action="store_true", help="原始分辨率和指定档位按 ABBA 顺序各测试两轮")
     parser.add_argument("--phase", type=int, choices=range(4), default=0, help="野境的白昼、黄昏、星夜、黎明")
     opts = parser.parse_args()
@@ -62,7 +76,9 @@ def main():
         browser = pw.chromium.launch(
             args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--use-gl=angle"]
         )
-        for name in [opts.game] if opts.game else ["ridge", "wild", "eagle", "otter", "dive", "harvest"]:
+        for name in (
+            [opts.game] if opts.game else ["ridge", "wild", "leopard", "eagle", "otter", "dive", "harvest"]
+        ):
             scene = data(name)
             for quality in [opts.quality] if opts.quality else ["low", "high"]:
                 page = browser.new_page(viewport=dict(width=844, height=390))
@@ -70,7 +86,15 @@ def main():
                 page.goto("https://scene.invalid/")
                 page.add_script_tag(content=script)
                 result = page.evaluate(
-                    "args=>window.landscape(args)", dict(scene, quality=quality, count=opts.frames, step=opts.step, compare=opts.compare, phase=opts.phase)
+                    "args=>window.landscape(args)",
+                    dict(
+                        scene,
+                        quality=quality,
+                        count=opts.frames,
+                        step=opts.step,
+                        compare=opts.compare,
+                        phase=opts.phase,
+                    ),
                 )
                 for row in result if opts.compare else [result]:
                     print(json.dumps(row), flush=True)

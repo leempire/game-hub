@@ -7,11 +7,15 @@ import type { Frame } from '../ridge/view';
 import { clamp } from '../ridge/world';
 import { hareModel, preyRig } from './fauna';
 import { type Wolf, type Habitat, wind } from './sim';
-import { wolfModel, wolfRig } from './wolf';
+import { wolfModel } from './wolf';
+import { leopardModel } from './leopard';
+import { quadrupedRig } from './quadruped';
+import { ledge } from './climb';
 
 export type WildFrame = Frame & {
   wolf: Wolf;
   marked?: number;
+  landing?: number[];
   shell?: number;
   gaze: number;
   track: number;
@@ -86,7 +90,7 @@ export const wildArt: LandscapeArt = {
   sun: norm([-0.74, 0.42, -0.66]),
   cast(device, valley, high) {
     const w = valley as Habitat;
-    const wolf = wolfModel(high).upload(device);
+    const wolf = (w.data.cat ? leopardModel : wolfModel)(high).upload(device);
     // 浅色外毛和冷色耳尖，保留深色眼鼻。使用简化骨架网格，只有同伴出场时才上传。
     let companion: BufferSet | undefined;
     function frost() {
@@ -116,6 +120,14 @@ export const wildArt: LandscapeArt = {
       return { x, y, z, radius: 2, shape: nest(w, x, z).upload(device), pose: pose([x, y, z]) };
     });
     const tracks = paw();
+    const aim = new Sculpt(false);
+    if (w.data.cat)
+      for (const u of [-1, 1]) {
+        aim.rod([u * 0.28, 0.19, 0], [0, 0, 0], 0.059, 0.084, 0x512407, M.Matte, 8);
+        aim.rod([u * 0.28, 0.19, 0.056], [0, 0, 0.061], 0.035, 0.056, 0xff9629, M.Glow, 8);
+      }
+    const reticle = w.data.cat ? aim.upload(device) : null;
+    const shelfPaw = w.data.cat ? tracks.upload(device) : null;
     const data = tracks.vertices,
       reduced = new Float32Array(data.length * 18);
     for (let i = 0; i < 18; i++) {
@@ -134,7 +146,7 @@ export const wildArt: LandscapeArt = {
           z: s.z,
           radius: 2.6,
           shape: wolf,
-          pose: wolfRig(w, s, f.clock, f.heading, f.gaze),
+          pose: quadrupedRig(w, s, f.clock, f.heading, f.gaze),
         });
       const pack = s.pack;
       if (pack?.joined) {
@@ -154,7 +166,7 @@ export const wildArt: LandscapeArt = {
           z: pack.z,
           radius: 2.4,
           shape: frost(),
-          pose: wolfRig(w, motion, f.clock, pack.yaw, pack.yaw, 0.9),
+          pose: quadrupedRig(w, motion, f.clock, pack.yaw, pack.yaw, 0.9),
         });
       }
       for (const home of homes) if (Math.hypot(home.x - eye[0], home.z - eye[2]) <= 53) actors.push(home);
@@ -175,9 +187,51 @@ export const wildArt: LandscapeArt = {
           reflect: dist < 55,
         });
       }
+      if (shelfPaw && w.data.cat && s.cat) {
+        const aimed = s.leap ? s.cat.shelf : ledge(w, s);
+        for (let i = 0; i < w.data.cat.shelves.length; i++) {
+          const [x, z] = w.data.cat.shelves[i];
+          const dist = Math.hypot(x - s.x, z - s.z);
+          if (dist > 59 || (i !== aimed && s.cat.prints.includes(i))) continue;
+          const y = w.ground(x, z) + 0.86 + 0.15 * Math.sin(f.clock * 2.3);
+          const ui = skeleton();
+          ui.put(
+            0,
+            identity,
+            [x, y, z],
+            Math.atan2(x - eye[0], eye[2] - z),
+            -Math.PI / 2,
+            0,
+            (i === aimed ? 5.3 : 3.4) + dist * 0.074,
+          );
+          actors.push({ x, y, z, radius: 1.1, shape: shelfPaw, pose: ui.bones, reflect: false });
+        }
+      }
+      if (reticle && f.landing) {
+        const [x, h, z] = f.landing;
+        const y = h + 1.16 + 0.09 * Math.sin(f.clock * 4.4);
+        actors.push({
+          x,
+          y,
+          z,
+          radius: 0.56,
+          shape: reticle,
+          pose: pose([x, y, z], Math.atan2(x - eye[0], eye[2] - z)),
+          reflect: false,
+        });
+      }
       const marker = trace(w, f, path);
       if (marker) actors.push(marker);
       return actors;
     };
   },
+};
+
+export const frostArt: LandscapeArt = {
+  ...wildArt,
+  label: '野境追踪云脊雪岭',
+  autumn: false,
+  frost: true,
+  textures: { coat: require('../../assets/wild/pelt.png') },
+  sun: norm([-0.69, 0.51, -0.62]),
 };

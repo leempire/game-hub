@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
 from app.game import wild, wild_sky, wild_lake, wild_pack, wild_cycle
+from app.game import wild_frost
+from app.game.wild_frost_world import Massif
 from app.game.wild_lake_world import Lake
 from app.game.wild_sky_world import Plateau
 from app.game.wild_world import DENS, HUNT, Range
@@ -36,8 +38,13 @@ def lake():
     return Lake(Path(wild.__file__).with_name('wild_lake_land.bin').read_bytes())
 
 
-Animal = Literal['eagle', 'otter']
-ENGINES = {None: (wild, region), 'eagle': (wild_sky, plateau), 'otter': (wild_lake, lake)}
+@lru_cache(maxsize=1)
+def massif():
+    return Massif(Path(wild.__file__).with_name('wild_frost_land.bin').read_bytes())
+
+
+Animal = Literal['eagle', 'otter', 'leopard']
+ENGINES = {None: (wild, region), 'eagle': (wild_sky, plateau), 'otter': (wild_lake, lake), 'leopard': (wild_frost, massif)}
 
 
 class Command(BaseModel):
@@ -107,8 +114,8 @@ def act(action: Command, animal: Animal, uid: int = Depends(get_current_user_id)
 
 def _apply(action, uid, animal):
     engine, world = ENGINES[animal]
-    if animal is not None and any(flags & 8 for _, _, _, flags in action.orders):
-        raise HTTPException(422, '仅灰狼可以长嗥')
+    if animal in ("eagle", "otter") and any(flags & 8 for _, _, _, flags in action.orders):
+        raise HTTPException(422, '仅灰狼可以长嗥，雪豹用此动作跃台')
     # 没有选时的旧请求沿用原来的摘要，升级前丢失的回执仍能重试。
     payload = action.model_dump_json(exclude={'rest'} if action.rest is None else None)
     digest = hashlib.sha256(payload.encode()).hexdigest()

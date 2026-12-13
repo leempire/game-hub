@@ -42,6 +42,7 @@ export interface LandscapeArt {
   textures?: Partial<Record<keyof typeof ids | 'coat' | 'grain', number>>;
   sun?: V3;
   autumn?: boolean;
+  frost?: boolean;
   plateau?: boolean;
   diurnal?: boolean;
   lake?: boolean;
@@ -114,7 +115,10 @@ export async function createScene(
   const entries = Object.entries(maps);
   const units = Object.fromEntries(entries.map(([k], i) => [k, i]));
   const program = (a: string, b: string) => {
-    const flags = (art?.lake ? '#define LAKE\n' : '') + (art?.diurnal ? '#define TWILIGHT\n' : '');
+    const flags =
+      (art?.frost ? '#define FROST\n' : '') +
+      (art?.lake ? '#define LAKE\n' : '') +
+      (art?.diurnal ? '#define TWILIGHT\n' : '');
     const p = device.program(a, flags ? b.replace(shader.head, shader.head + flags) : b);
     p.samplers(units);
     p.pair('region', v.side * v.step, v.step * v.half);
@@ -140,7 +144,14 @@ export async function createScene(
   const hills = mountains(device, v);
   const lake = waterways(device, v);
   await progress(72);
-  const trees = forest(device, v, high, art?.autumn, art?.meadow, art?.plateau);
+  const trees = forest(
+    device,
+    v,
+    high,
+    art?.autumn,
+    art?.frost ? (x, z) => v.ground(x, z) < 34 : art?.meadow,
+    art?.plateau,
+  );
   await progress(81);
   const buildings = art ? null : places(device, v);
   await progress(85);

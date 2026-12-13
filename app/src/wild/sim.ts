@@ -1,3 +1,4 @@
+import { spring, land, type Leopard, type Crags } from './climb';
 import { claim, type Calendar, type Cycle } from './cycle';
 import { credit, companion, type Family, type Pack } from './pack';
 import { swim as diveStep, type DiveRules, type Diver } from './swim';
@@ -45,6 +46,7 @@ export interface HuntRules {
 }
 export interface WildRegion extends Region {
   cycle: Calendar;
+  cat?: Crags;
   air?: Sky;
   family?: Family;
   water?: DiveRules;
@@ -67,6 +69,7 @@ export interface Beast {
 }
 export interface Wolf {
   cycle: Cycle;
+  cat?: Leopard;
   air?: Flight;
   pack?: Pack;
   water?: Diver;
@@ -110,6 +113,11 @@ export type Intent = Pick<Command, 'travel' | 'learn' | 'rest'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
   cycle: { offset: s.cycle.offset, marks: s.cycle.marks.slice() },
+  ...(s.cat
+    ? {
+        cat: { ...s.cat, prints: s.cat.prints.slice(), origin: s.cat.origin.slice(), end: s.cat.end.slice() },
+      }
+    : {}),
   ...(s.pack ? { pack: { ...s.pack, kin: s.pack.kin.slice() } } : {}),
   ...(s.water ? { water: { ...s.water, shells: s.water.shells.slice() } } : {}),
   ...(s.air ? { air: { ...s.air, used: s.air.used.slice() } } : {}),
@@ -127,6 +135,9 @@ export const wind = (w: Habitat, tick: number) => {
   return base + Math.sin(tick * period) * swing + tick * drift;
 };
 export const progress = (s: Wolf): Record<string, number> => ({
+  prints: s.cat?.prints.length ?? 0,
+  chain: s.cat?.best ?? 0,
+  south: Number(s.found.includes(5)),
   carp: s.kills[0],
   trout: s.kills[1],
   gold: s.kills[2],
@@ -197,7 +208,11 @@ function capture(w: Habitat, s: Wolf, a: Beast, kind: number, surprise: boolean)
 function pack(w: Habitat, s: Wolf) {
   const { hunt: h, species, spawns, limit } = w.data;
   const t = s.tick;
-  const scent = (s.air ? 1 : s.stealth ? h.stalk : s.sprint ? h.dash : 1) * factor(w, s, 1);
+  const cat = s.cat;
+  const scent =
+    (cat && s.leap ? w.data.cat!.slow : 1) *
+    (s.air ? 1 : s.stealth ? h.stalk : s.sprint ? h.dash : 1) *
+    factor(w, s, 1);
   const wx = Math.sin(wind(w, t)),
     wz = -Math.cos(wind(w, t));
   for (let i = 0; i < s.beasts.length; i++) {
@@ -216,17 +231,26 @@ function pack(w: Habitat, s: Wolf) {
     const [k, hx, hz] = spawns[i],
       prey = species[k];
     if (s.air) dist = Math.hypot(dist, s.y - w.ground(a.x, a.z) - prey.center);
+    if (cat && s.leap) dist = Math.hypot(dist, Math.max(0, Math.abs(s.y - w.ground(a.x, a.z)) - prey.center));
+    const attack =
+      !cat || (cat.shelf < 0 && s.leap <= w.data.cat!.reachFrames && (cat.target < 0 || cat.target === i));
     if (
+      attack &&
       s.leap &&
       !s.hit &&
       dist <= h.touch + prey.size &&
       !w.blocked(a.x - dx * 0.5, s.y + 0.32, a.z - dz * 0.5, 0.07)
     ) {
-      const surprise = a.flight <= t || t - a.alarm <= h.ambush;
+      const surprise = !!cat?.high || a.flight <= t || t - a.alarm <= h.ambush;
       s.hit = true;
       if (prey.vigor === 1 || surprise || a.daze > t) {
         credit(w, s, i);
         capture(w, s, a, k, surprise);
+        if (cat?.high) {
+          cat.drops++;
+          s.xp += w.data.cat!.bonus;
+          s.carry++;
+        }
         continue;
       }
       a.daze = t + h.daze;
@@ -234,7 +258,8 @@ function pack(w: Habitat, s: Wolf) {
       a.alarm = t - h.ambush - 1;
     }
     const exposed = (wx * dx + wz * dz) / Math.max(0.001, dist);
-    if (dist < prey.alert * scent * (1 + h.wind * exposed)) {
+    const hidden = cat && s.leap && cat.shelf < 0 && cat.target === i;
+    if (!hidden && dist < prey.alert * scent * (1 + h.wind * exposed)) {
       if (!a.flight || a.flight < t) a.alarm = t;
       a.flight = t + h.aggro;
     }
@@ -278,6 +303,18 @@ function pack(w: Habitat, s: Wolf) {
 export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
   const { rules: r, hunt: h, limit } = w.data;
   s.tick++;
+  if (s.cat && w.data.cat) {
+    if (spring(w, s, ax, az, flags)) {
+      pack(w, s);
+      if (!--s.leap) {
+        land(w, s);
+        story(w, s);
+        sites(w, s);
+      }
+      return;
+    }
+    flags &= 3;
+  }
   if (s.water && w.data.water) {
     diveStep(
       w,
@@ -351,7 +388,7 @@ export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number)
     s.z = v;
     s.y = w.ground(u, v);
   }
-  companion(w, s, !!(flags & 8));
+  if (s.pack) companion(w, s, !!(flags & 8));
   pack(w, s);
   if (speed) sites(w, s);
   if (s.leap) s.leap--;

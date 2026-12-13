@@ -33,8 +33,15 @@ const lake = {
   step: require('../../assets/wild/bubbles.wav'),
   alert: sources.water,
 };
-export function soundscape(sky = false, water = false): Audio & { dispose(): void } {
-  const m = mixer(water ? lake : sky ? wind : sources);
+const snowfield = {
+  ...sources,
+  pines: require('../../assets/wild/spindrift.wav'),
+  step: require('../../assets/wild/crunch.wav'),
+  jump: require('../../assets/wild/vault.wav'),
+  howl: require('../../assets/wild/cub.wav'),
+};
+export function soundscape(sky = false, water = false, snow = false): Audio & { dispose(): void } {
+  const m = mixer(snow ? snowfield : water ? lake : sky ? wind : sources);
   let tick = -8,
     paw = 0;
   return {
