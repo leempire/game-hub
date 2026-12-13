@@ -92,7 +92,7 @@ export function useRevolution(token: string | null) {
         next = await request(token, query, body);
       }
       if (mounted.current) accept(next);
-      return mounted.current;
+      return mounted.current ? next : false;
     } catch (err) {
       if (mounted.current) {
         notify('操作未确认', err instanceof Error ? err.message : '正在核对最新存档');

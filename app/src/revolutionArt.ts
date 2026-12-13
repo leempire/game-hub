@@ -1,78 +1,52 @@
-// Metro 需要静态资源路径。美术和音频均来自数衍原项目。
 import type { ImageSourcePropType } from 'react-native';
 
-export const art: Record<string, ImageSourcePropType> = {
-  brain: require('../assets/revolution/brain.png'),
-  chaos: require('../assets/revolution/chaos.png'),
-  dark: require('../assets/revolution/dark.png'),
-  dark0: require('../assets/revolution/dark0.png'),
-  dark1: require('../assets/revolution/dark1.png'),
-  dark2: require('../assets/revolution/dark2.png'),
-  dark3: require('../assets/revolution/dark3.png'),
-  dark4: require('../assets/revolution/dark4.png'),
-  dark5: require('../assets/revolution/dark5.png'),
-  dark6: require('../assets/revolution/dark6.png'),
-  dark7: require('../assets/revolution/dark7.png'),
-  dark8: require('../assets/revolution/dark8.png'),
-  dark9: require('../assets/revolution/dark9.png'),
-  darkEnergy: require('../assets/revolution/darkEnergy.png'),
-  dirt: require('../assets/revolution/dirt.png'),
-  dirt0: require('../assets/revolution/dirt0.png'),
-  dirt1: require('../assets/revolution/dirt1.png'),
-  dirt10: require('../assets/revolution/dirt10.png'),
-  dirt2: require('../assets/revolution/dirt2.png'),
-  dirt3: require('../assets/revolution/dirt3.png'),
-  dirt4: require('../assets/revolution/dirt4.png'),
-  dirt5: require('../assets/revolution/dirt5.png'),
-  dirt6: require('../assets/revolution/dirt6.png'),
-  dirt7: require('../assets/revolution/dirt7.png'),
-  dirt8: require('../assets/revolution/dirt8.png'),
-  dirt9: require('../assets/revolution/dirt9.png'),
-  explode: require('../assets/revolution/explode.png'),
-  item0: require('../assets/revolution/item0.png'),
-  item1: require('../assets/revolution/item1.png'),
-  item10: require('../assets/revolution/item10.png'),
-  item11: require('../assets/revolution/item11.png'),
-  item12: require('../assets/revolution/item12.png'),
-  item13: require('../assets/revolution/item13.png'),
-  item14: require('../assets/revolution/item14.png'),
-  item15: require('../assets/revolution/item15.png'),
-  item16: require('../assets/revolution/item16.png'),
-  item17: require('../assets/revolution/item17.png'),
-  item18: require('../assets/revolution/item18.png'),
-  item19: require('../assets/revolution/item19.png'),
-  item2: require('../assets/revolution/item2.png'),
-  item20: require('../assets/revolution/item20.png'),
-  item21: require('../assets/revolution/item21.png'),
-  item3: require('../assets/revolution/item3.png'),
-  item4: require('../assets/revolution/item4.png'),
-  item5: require('../assets/revolution/item5.png'),
-  item6: require('../assets/revolution/item6.png'),
-  item7: require('../assets/revolution/item7.png'),
-  item8: require('../assets/revolution/item8.png'),
-  item9: require('../assets/revolution/item9.png'),
-  material: require('../assets/revolution/material.png'),
-  neutral: require('../assets/revolution/neutral.png'),
-  particle: require('../assets/revolution/particle.png'),
-  science: require('../assets/revolution/science.png'),
-  secret: require('../assets/revolution/secret.png'),
-  storage: require('../assets/revolution/storage.png'),
-  tech0: require('../assets/revolution/tech0.png'),
-  tech1: require('../assets/revolution/tech1.png'),
-  tech2: require('../assets/revolution/tech2.png'),
-  tech3: require('../assets/revolution/tech3.png'),
-  tech4: require('../assets/revolution/tech4.png'),
-  thinking: require('../assets/revolution/thinking.png'),
-  thunder: require('../assets/revolution/thunder.png'),
-};
+// Each sheet holds four rows of four cells. The eclipse extends slightly beyond its first gutter.
+type Sprite = { source: ImageSourcePropType; column: number; row: number };
+export const art: Record<string, Sprite> = {};
+function sheet(source: ImageSourcePropType, names: string[]) {
+  names.forEach((key, i) => {
+    const shift = key === 'dark' || key === 'item0' ? 0.032 : 0;
+    art[key] = { source, column: i % 4 + shift, row: Math.floor(i / 4) };
+  });
+}
+sheet(require('../assets/revolution/cores.webp'), [
+  'particle', 'thunder', 'dirt', 'brain',
+  'dark', 'item0', 'item1', 'item2',
+  'item3', 'item4', 'item5', 'item6',
+  'chaos', 'material', 'secret', 'storage',
+]);
+sheet(require('../assets/revolution/programs.webp'), [
+  'item7', 'item8', 'item9', 'item10',
+  'item11', 'item12', 'item13', 'item14',
+  'item15', 'item16', 'item17', 'item18',
+  'item19', 'item20', 'item21', 'album',
+]);
+sheet(require('../assets/revolution/devices.webp'), [
+  'dirt0', 'dirt1', 'dirt2', 'dirt3',
+  'dirt4', 'dirt5', 'dirt6', 'dirt7',
+  'dirt8', 'dirt9', 'dirt10', 'tech0',
+  'tech1', 'tech2', 'tech3', 'tech4',
+]);
+sheet(require('../assets/revolution/signals.webp'), [
+  'thinking', 'neutral', 'science', 'explode',
+  'darkEnergy', 'dark0', 'dark1', 'dark2',
+  'dark3', 'dark4', 'dark5', 'dark6',
+  'dark7', 'dark8', 'dark9', 'trophy',
+]);
 
-export const background = require('../assets/revolution/bg.jpg');
+export const background = require('../assets/revolution/orbit.webp');
 export const clips = {
   music: require('../assets/revolution/bgm_game.mp3'),
   click: require('../assets/revolution/click.wav'),
+  compile1: require('../assets/revolution/compile1.wav'),
+  compile2: require('../assets/revolution/compile2.wav'),
+  compile3: require('../assets/revolution/compile3.wav'),
+  build1: require('../assets/revolution/build1.wav'),
+  build2: require('../assets/revolution/build2.wav'),
   confirm: require('../assets/revolution/confirm.wav'),
   error: require('../assets/revolution/error.wav'),
-  produce: require('../assets/revolution/produce.wav'),
   restart: require('../assets/revolution/restart.wav'),
   upgrade: require('../assets/revolution/upgrade.wav'),
+  tech: require('../assets/revolution/tech.wav'),
+  unlock: require('../assets/revolution/unlock.wav'),
 };

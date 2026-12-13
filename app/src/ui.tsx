@@ -2,6 +2,7 @@
 import React from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { StyleProp, TextInputProps, ViewProps, ViewStyle } from 'react-native';
+import type { EdgeInsets } from 'react-native-safe-area-context';
 import { useModalBackGuard } from './backGuard';
 import { colors, fontSize, radius, shadow, spacing } from './theme';
 
@@ -15,16 +16,25 @@ interface AppModalProps {
   children: React.ReactNode;
   testID?: string;
   cardStyle?: StyleProp<ViewStyle>;
+  insets?: EdgeInsets;
 }
 
 /** Back closes the top modal; long content and keyboard remain reachable on small screens. */
-export function AppModal({ visible, onClose, children, testID, cardStyle }: AppModalProps) {
+export function AppModal({ visible, onClose, children, testID, cardStyle, insets }: AppModalProps) {
   useModalBackGuard(visible, onClose);
+  // Keep the scroll viewport itself clear of system bars, even mid-scroll.
+  const viewport = insets && {
+    marginTop: insets.top, marginBottom: insets.bottom, marginLeft: insets.left, marginRight: insets.right,
+  };
+  const edges = insets && {
+    paddingTop: Math.max(spacing.xs, spacing.lg - insets.top),
+    paddingBottom: Math.max(spacing.xs, spacing.lg - insets.bottom),
+  };
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}
       supportedOrientations={['portrait', 'landscape']}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+        <ScrollView style={viewport} contentContainerStyle={[styles.modalScroll, edges]} keyboardShouldPersistTaps="handled">
           <View testID={testID} style={[styles.modalCard, cardStyle]} accessibilityViewIsModal>
             {children}
           </View>
