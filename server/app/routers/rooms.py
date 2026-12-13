@@ -37,6 +37,9 @@ def game_update_required(game: str, capability: str) -> str | None:
 
 
 def room_update_required(room: dict, capability: str) -> str | None:
+    if (room["game"] == "harvest" and room.get("harvest_region") == "rail"
+            and "harvest_rail" not in {s.strip() for s in capability.split(",")}):
+        return "请更新 GameHub 后加入赤岩高原"
     if (room["game"] == "harvest" and room.get("harvest_region") == "terrace"
             and "harvest_terrace" not in {s.strip() for s in capability.split(",")}):
         return "请更新 GameHub 后加入云溪梯田"

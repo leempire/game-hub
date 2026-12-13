@@ -7,6 +7,7 @@ const files = {
   mill: require('../../assets/harvest/mill.wav'),
   upgrade: require('../../assets/harvest/upgrade.wav'),
   festival: require('../../assets/harvest/festival.wav'),
+  whistle: require('../../assets/harvest/whistle.wav'),
   gust: require('../../assets/harvest/gust.wav'),
   breeze: require('../../assets/ridge/pines.wav'),
   skylark: require('../../assets/ridge/canopy.wav'),

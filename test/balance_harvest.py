@@ -169,6 +169,7 @@ def simulate(
         bags=gs["millhouse"]["bags"],
         made=[p["kitchen"]["made"] for p in gs["players"].values()],
         **(dict(gates=gates) if "flow" in gs else {}),
+        **(dict(train=gs["train"]) if "train" in gs else {}),
         job=job,
         stars=stars,
         gains=[d["career"]["gain"] for d in g.snapshot(gs)["players"]],
@@ -211,6 +212,7 @@ def main():
     parser.add_argument("--pilot", action="store_true", help="比较手动、定田和跟单等路线")
     parser.add_argument("--years", action="store_true", help="比较三年模式下的路线、人数与印记分配")
     parser.add_argument("--jobs", action="store_true", help="比较累计星级、作业岗位、混合车队和路线")
+    parser.add_argument("--rail", action="store_true", help="赤岩高原全部季长、车队人数与运输量")
     parser.add_argument("--terrace", action="store_true", help="测试两地图、不同规模车队、开闸时机和完成时间")
     parser.add_argument("--kitchen", action="store_true", help="比较各加工配方、队伍与作物路线")
     args = parser.parse_args()
@@ -230,8 +232,8 @@ def main():
                         assert result["finish"]
                         print(json.dumps(dict(region=name, **result)), flush=True)
         return
-    if args.terrace:
-        for name in ("prairie", "terrace"):
+    if args.terrace or args.rail:
+        for name in ("rail",) if args.rail else ("prairie", "terrace"):
             world = region_world(name)
             for seed in args.seeds:
                 for n in (1, 2, 4, 6):

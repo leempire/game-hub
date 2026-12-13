@@ -47,8 +47,26 @@ def tones():
     )
 
 
+def whistle():
+    # 蒸汽短笛两声和衰减的山谷回声。
+    t = time(2.5)
+    out = np.zeros_like(t)
+    steam = band(t, 470, 3150)
+    for at, length in [(0, 0.34), (0.57, 0.83)]:
+        for offset, volume in [(0, 0.82), (0.285, 0.15), (0.545, 0.056)]:
+            u = t - at - offset
+            gate = np.clip(u / 0.066, 0, 1) * np.exp(-np.maximum(0, u - length) * 8.3)
+            tone = sum(
+                np.sin(TAU * freq * (u - 0.009 * np.maximum(0, u - length)) + 0.177 * np.sin(23 * u)) * amp
+                for freq, amp in [(246.94, 0.82), (369.99, 0.53), (417.22, 0.31), (741.27, 0.14)]
+            )
+            out += gate * volume * (tone + steam * 0.174)
+    write("whistle", out * np.minimum(1, 8 * t[::-1]))
+
+
 if __name__ == "__main__":
     base.DEST = Path(__file__).resolve().parents[1] / "app" / "assets" / "harvest"
     base.DEST.mkdir(parents=True, exist_ok=True)
     engine()
     tones()
+    whistle()

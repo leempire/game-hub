@@ -4,6 +4,7 @@ import type { Actor, LandscapeArt } from '../ridge/scene';
 import { machine, truckPose } from './machine';
 import type { FarmFrame } from './types';
 import type { Farmland } from './farm';
+import { railway } from './railway';
 import { wheel } from './wheel';
 import { wheat } from './wheat';
 
@@ -247,20 +248,29 @@ function compass() {
 
 export function landscape(v: Farmland): LandscapeArt {
   return {
-    label: v.data.flow ? '风穗原野云溪梯田' : '风穗原野三维农场',
+    plateau: !!v.data.rail,
+    autumn: !!v.data.rail,
+    label: v.data.rail ? '风穗原野赤岩高原' : v.data.flow ? '风穗原野云溪梯田' : '风穗原野三维农场',
     textures: {
-      grain: v.data.flow
-        ? require('../../assets/harvest/rice.png')
-        : require('../../assets/harvest/wheat.png'),
+      grain: v.data.rail
+        ? require('../../assets/harvest/sorghum.png')
+        : v.data.flow
+          ? require('../../assets/harvest/rice.png')
+          : require('../../assets/harvest/wheat.png'),
     },
     meadow: (x, z) => v.locate(x, z, 0.4) < 0,
-    sun: v.data.flow ? norm([-0.88, 0.479, -0.371]) : norm([0.58, 0.58, -0.62]),
+    sun: v.data.rail
+      ? norm([-0.732, 0.43, 0.52])
+      : v.data.flow
+        ? norm([-0.88, 0.479, -0.371])
+        : norm([0.58, 0.58, -0.62]),
     field: wheat,
     cast(device) {
       const cars = v.data.colors.map((c) => Number.parseInt(c.slice(1), 16));
       const models = new Map<number, ReturnType<Sculpt['upload']>>();
       const needle = v.data.relics ? compass().upload(device) : null;
       const towers = [mill(false).upload(device), mill(true).upload(device)];
+      const freight = v.data.rail ? railway(device, v, v.data.rail) : null;
       const wheels = v.data.flow ? [wheel(false).upload(device), wheel(true).upload(device)] : null;
       const dams = v.data.flow?.wheels.map(({ x, z }) => {
         const y = v.ground(x, z);
@@ -284,6 +294,7 @@ export function landscape(v: Farmland): LandscapeArt {
       return (frame, eye, hide) => {
         const f = frame as FarmFrame;
         const list: Actor[] = [...farms];
+        if (freight) freight(list, f, eye);
         if (needle && f.relics) {
           for (const { x, z } of f.relics.pieces) {
             if (x == null || z == null || (eye[0] - x) ** 2 + (eye[2] - z) ** 2 > 72 * 72) continue;

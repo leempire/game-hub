@@ -7,7 +7,7 @@ export type Sounds = {
   resume: () => void;
   silence: () => void;
   dispose: () => void;
-  play: (name: 'mill' | 'rare' | 'upgrade' | 'gust' | 'festival') => void;
+  play: (name: 'mill' | 'rare' | 'upgrade' | 'gust' | 'festival' | 'whistle') => void;
   mix: (speed: number, gather: boolean, wind: boolean) => void;
 };
 const directions = ['a', 's', 'd', 'w', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
@@ -93,7 +93,14 @@ export class Drive {
     this.millAngle = v.data.places.map(() => 0);
     this.sync(initial);
     if (!this.me.area)
-      this.hint(initial.flow ? '云溪梯田 · 分区收割启动水车' : '向前开进麦田 · 试试巡航和顺风', 6);
+      this.hint(
+        initial.train
+          ? '赤岩高原 · 进田备货，打开地图看班次'
+          : initial.flow
+            ? '云溪梯田 · 分区收割启动水车'
+            : '向前开进麦田 · 试试巡航和顺风',
+        6,
+      );
     this.publish();
   }
   get = () => this.state;
@@ -317,6 +324,16 @@ export class Drive {
     ) {
       this.hint('丰收印 +1 · 到研究页投入', 3.4);
     }
+    if (!initial && !reset && msg.train && before.train && msg.train.no > before.train.no) {
+      const t = msg.train;
+      this.hint(
+        t.last.length
+          ? '列车发车 · ' + t.last.length + ' 节 · 收割 +' + (t.permanent + t.extra) + '%'
+          : '余粮已保留 · 地图查看下班列车',
+        3,
+      );
+      this.audio.play('whistle');
+    }
     if (!initial && !reset && msg.flow && msg.flow.opened > (before.flow?.opened ?? 0)) {
       const water = msg.flow;
       const i = water.progress.findIndex(
@@ -380,6 +397,7 @@ export class Drive {
       msg.finished ||
       msg.mills !== before.mills ||
       msg.flow?.opened !== before.flow?.opened ||
+      msg.train?.no !== before.train?.no ||
       msg.years?.index !== before.years?.index ||
       this.state.pending !== this.pending
     )
@@ -599,6 +617,10 @@ export class Drive {
     }
   }
   fieldFor(crop: number) {
+    const best = this.recommend(crop);
+    if (best >= 0) this.destination(best);
+  }
+  recommend(crop: number) {
     let best = -1,
       cost = Infinity;
     const me = this.me,
@@ -615,7 +637,7 @@ export class Drive {
         best = i;
       }
     });
-    if (best >= 0) this.destination(best);
+    return best;
   }
   modify(i: number) {
     const level = this.me.mods?.[i];
@@ -759,6 +781,8 @@ export class Drive {
       mills: this.match.mills,
       millAngle: this.millAngle,
       flow: this.match.flow,
+      train: this.match.train,
+      railTime: this.match.frame / this.v.rules.rate + Math.min(0.14, this.channelAge),
       relics: this.match.relics,
       trip: { x: p.x, y: height, z: p.z, yaw: p.yaw, vy: 0, tick: this.match.frame, meters: p.meters },
       lens: { yaw: this.heading, pitch: this.pitch, zoom: 1, aspect },

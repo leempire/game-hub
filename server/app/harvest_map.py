@@ -7,8 +7,10 @@ from app.game import harvest
 from app.game.harvest_world import Prairie
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def region_world(region):
+    if region == "rail":
+        return Prairie(Path(harvest.__file__).with_name("harvest_rail_land.bin").read_bytes(), rail=True)
     if region == "terrace":
         return Prairie(
             Path(harvest.__file__).with_name("harvest_terrace_land.bin").read_bytes(), terrace=True

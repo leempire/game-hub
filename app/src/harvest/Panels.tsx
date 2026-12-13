@@ -9,6 +9,7 @@ import { Key, Label, Meter, s, type Glyph, type Layout } from './ui';
 import { amount, clock } from './farm';
 import { YearInfo } from './Years';
 import { Lab } from './Lab';
+import { Freight } from './Freight';
 import { Wheels, Zones } from './Water';
 import { Pilot } from './Pilot';
 import { KitchenPanel } from './Kitchen';
@@ -87,6 +88,7 @@ function Roster({ game, state }: Layout) {
       <Label style={s.gold}>
         本季 {clock(match.frame / v.rules.rate)}　全队 {amount(match.stock)} 份　×{match.bonus}
       </Label>
+      <Freight state={state} game={game} />
       <Wheels state={state} game={game} />
       <View style={[s.box, { padding: 10, gap: 9 }]}>
         {match.years && <YearInfo game={game} state={state} />}
@@ -230,6 +232,22 @@ function Atlas({ state, game, width, height }: Layout) {
             )}
           </Pressable>
         ))}
+        {data.rail && (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              top: side / 2 - 2,
+              height: 4,
+              backgroundColor: c.ink,
+              borderColor: c.gold,
+              borderTopWidth: 1,
+              borderBottomWidth: 1,
+            }}
+          />
+        )}
         {data.flow &&
           match.flow &&
           data.flow.wheels.map((w, i) => (
@@ -288,6 +306,7 @@ function Atlas({ state, game, width, height }: Layout) {
           justifyContent: 'center',
         }}
       >
+        <Freight game={game} state={state} choose={pick} selected={f.crop} />
         <Zones game={game} state={state} zone={f.zone} choose={pick} />
         <View style={s.row}>
           <View style={[a.dot, { backgroundColor: c.crops[f.crop] }]} />
@@ -488,7 +507,11 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
       >
         <View style={[s.row, a.title, { height: tight ? 44 : 52 }]}>
           <Label style={[s.heading, s.fill, { height: 29 }]}>
-            {p === 'map' && state.match.flow ? '云溪梯田' : titles[p]}
+            {p === 'map' && state.match.train
+              ? '赤岩高原'
+              : p === 'map' && state.match.flow
+                ? '云溪梯田'
+                : titles[p]}
           </Label>
           {!state.connected && (
             <Label small style={s.gold}>

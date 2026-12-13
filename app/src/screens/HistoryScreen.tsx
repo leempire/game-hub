@@ -263,6 +263,7 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
     return <View testID="harvest-history">
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, fontWeight: '700' }}>{view.years?'第 '+(view.years.index+1)+' 年 · ':''}复工 {view.mills} 座磨坊 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>
       <Text numberOfLines={1} style={{color:colors.textSecondary}}>全队 {view.stock} 份</Text>
+      {view.train&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>赤岩高原 · 发运 {view.train.trips} 班 {view.train.wagons} 节 · 全满 {view.train.full} 班</Text>}
       {view.flow&&<Text numberOfLines={1} style={{color:colors.textSecondary}}>云溪梯田 · 水车 {view.flow.opened}/{view.flow.progress.length} · 收割 +{view.flow.bonus}%</Text>}
       {view.millhouse&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>工坊磨粉 {view.millhouse.bags.reduce((a:number,b:number)=>a+b,0)} 袋</Text>}
       {view.relics&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:colors.textSecondary}}>风仪零件 {view.relics.count}/{view.relics.pieces.length} · 全队收割 +{view.relics.bonus}%</Text>}
