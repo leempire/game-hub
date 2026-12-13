@@ -198,7 +198,7 @@ export function Lab({ game, state, width, height }: Layout) {
             );
           })}
           <Text style={s.note}>
-            一格麦子算一份，指定作物算 {r.priority} 份。交货后全队丰收 {r.duration} 秒，收成与助手收入提升{' '}
+            一格作物算一份，指定作物算 {r.priority} 份。交货后全队丰收 {r.duration} 秒，收成与助手收入提升{' '}
             {r.festival}%。前四座磨坊复工及完成第 {r.awards.join('、')}{' '}
             单，每人各得一张图纸。研究只消耗自己的图纸与谷币，本季不能重选。
             {m.yields && '村庄还会送回改良种子。地图上选择田地可查看已提高的每格产量。'}

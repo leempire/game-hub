@@ -94,6 +94,11 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
         onBackToRoom={() => back()}
         onViewHistory={() => back(true)}
       >
+        {m.flow && (
+          <Text numberOfLines={1} style={{ color: colors.textSecondary }}>
+            云溪梯田 · 水车 {m.flow.opened}/{m.flow.progress.length} · 收割 +{m.flow.bonus}%
+          </Text>
+        )}
         {m.players.map((p) => (
           <View key={p.id} style={{ marginVertical: spacing.xs }}>
             <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>
@@ -226,17 +231,20 @@ export default function HarvestScreen({ code }: { code: string }) {
       }
     }, 1500);
     Promise.all([
-      apiFetch<Farm>('/api/harvest', { signal: scope.signal }, token),
       AsyncStorage.getItem(prefs).catch(() => null),
       apiFetch<Room>(`/api/rooms/${code}`, { signal: scope.signal }, token),
     ])
-      .then(([source, raw, room]) => {
+      .then(async ([raw, room]) => {
         if (stopped) return;
         // 分享的等待房链接交回房间页，统一处理加入、口令、容量和游戏类型。
         if (room.game !== 'harvest' || !room.players.some((p) => p.id === uid)) {
           back();
           return;
         }
+        const region = room.settings?.find((s) => s.key === 'region')?.value;
+        const path = region === 'terrace' ? '/api/harvest?region=terrace' : '/api/harvest';
+        const source = await apiFetch<Farm>(path, { signal: scope.signal }, token);
+        if (stopped || leaving.current) return;
         const land = new Farmland(source);
         const ws = new RoomSocket(code, token);
         socket.current = ws;
@@ -270,6 +278,16 @@ export default function HarvestScreen({ code }: { code: string }) {
               if ((msg.room as Room | undefined)?.status === 'waiting') back();
               else close();
             }
+            return;
+          }
+          if ((view.region ?? 'prairie') !== (source.region ?? 'prairie')) {
+            // 读取地形的同时房间已经开了下一局。重新取当前地图，绝不套用旧地块序号。
+            done = true;
+            ws.close();
+            active?.dispose();
+            active = undefined;
+            setGame(undefined);
+            refresh((n) => n + 1);
             return;
           }
           last = Date.now();

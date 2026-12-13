@@ -25,7 +25,7 @@ def launch(client, stack, count=2, mode="short"):
     for acc in accounts:
         acc[2]["X-GameHub-Game-Capability"] = "harvest"
     room = client.post("/api/rooms", json={"game": "harvest"}, headers=accounts[0][2]).json()
-    assert room["max_players"] == 6 and [s["key"] for s in room["settings"]] == ["season"]
+    assert room["max_players"] == 6 and [s["key"] for s in room["settings"]] == ["season","region"]
     code = room["code"]
     for acc in accounts[1:]:
         assert client.post(f"/api/rooms/{code}/join", json={}, headers=acc[2]).status_code == 200

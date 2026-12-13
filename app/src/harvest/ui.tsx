@@ -100,7 +100,7 @@ export function Loading({ percent, back }: { percent: number; back: () => void }
         <Meter p={percent / 100} />
       </View>
       <Label style={{ color: c.dim, marginVertical: 10 }}>
-        {percent > 70 ? '架起风车' : percent ? '铺开麦田' : '连接农场'}　{percent}%
+        {percent > 70 ? '架起风车' : percent ? '铺开农田' : '连接农场'}　{percent}%
       </Label>
       <Key label="离开" press={back} id="load-leave" style={{ width: 116 }} />
     </View>

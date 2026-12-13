@@ -509,6 +509,11 @@ _GAMES: dict[str, list[Setting]] = {
                     {"value": "long", "label": "丰收长季", "blurb": "更高的累计产量目标，适合长期经营和探索远处麦田。"},
                     {"value": "years", "label": "三年丰收", "blurb": "三年接力修复、扩建和联营。保留设备与科技，可投入丰收印，轮换丰产麦。"},
                 )),
+        Setting(key="region", label="农场地区", kind=KIND_CHOICE, store="harvest_region",
+                default="prairie", in_summary=True, choices=(
+                    {"value":"prairie", "label":"风穗原野","blurb":"开阔麦田、起伏缓坡和五座风车。"},
+                    {"value":"terrace", "label":"云溪梯田","blurb":"沿四级稻田开通水车，分区收割可提高全队产量。需使用 1.51.11 或更新客户端。"},
+                )),
     ],
     "fish": [
         Setting(key="map_size", label="海域大小", kind=KIND_CHOICE, store="fish_map_size",

@@ -36,6 +36,13 @@ def game_update_required(game: str, capability: str) -> str | None:
     return None
 
 
+def room_update_required(room: dict, capability: str) -> str | None:
+    if (room["game"] == "harvest" and room.get("harvest_region") == "terrace"
+            and "harvest_terrace" not in {s.strip() for s in capability.split(",")}):
+        return "请更新 GameHub 后加入云溪梯田"
+    return game_update_required(room["game"], capability)
+
+
 def _require_supported_game(game: str, capability: str) -> None:
     if message := game_update_required(game, capability):
         raise HTTPException(409, message)
@@ -78,7 +85,7 @@ def list_rooms(
     game: str = "", user_id: int = Depends(get_current_user_id),
     capability: str = Depends(_game_capabilities),
 ):
-    rooms = [r for r in rm.get_all_rooms() if game_update_required(r["game"], capability) is None]
+    rooms = [r for r in rm.get_all_rooms() if room_update_required(r, capability) is None]
     if game:
         rooms = [r for r in rooms if r["game"] == game]
     return {"items": [rm.room_to_dict(r) for r in rooms]}
@@ -90,7 +97,8 @@ def get_room(code: str, user_id: int = Depends(get_current_user_id),
     room = rm.get_room(code)
     if not room:
         raise HTTPException(404, "房间不存在")
-    _require_supported_game(room["game"], capability)
+    if message := room_update_required(room, capability):
+        raise HTTPException(409, message)
     # in_game：请求者还算不算这局的在局玩家。房间页拿它做**自愈**——万一漏收了
     # game_start 广播（僵尸连接），主动查一次就能自己进对局页，不会永远卡在房间页。
     return {**rm.room_to_dict(room), "in_game": rm.user_in_game(room, user_id)}
@@ -103,8 +111,8 @@ async def join_room(
 ):
     user = await asyncio.to_thread(_get_user, user_id)
     existing = rm.get_room(code)
-    if existing:
-        _require_supported_game(existing["game"], capability)
+    if existing and (message := room_update_required(existing, capability)):
+        raise HTTPException(409, message)
     try:
         room = rm.join_room(code, user, req.password)
     except ValueError as e:

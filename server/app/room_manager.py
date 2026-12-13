@@ -20,7 +20,7 @@ from app.competition_rules import ROOM_GAMES, challenge_seed, challenge_info, ut
 from app.game import color_duel, color_duel_ai, isle_pack, spider, uttt, uttt_ai, xiangqi as xiangqi_engine
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
-from app.harvest_map import prairie
+from app.harvest_map import region_world
 from app.game import harvest, turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, starfall, stasis_ai, undercover
 
 # Room idle TTL in seconds. Sweeper deletes rooms exceeding this.
@@ -1146,7 +1146,8 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
         finally:
             conn.close()
         gs = harvest.create(room["players"], random.randrange(2**32),
-                            room.get("harvest_mode", "standard"), medals=medals)
+                            room.get("harvest_mode", "standard"), medals=medals,
+                            region=room.get("harvest_region", "prairie"))
         room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
         _ensure_arena_tick(room)
         return gs
@@ -2254,7 +2255,7 @@ async def _arena_tick(room: dict):
 
     try:
         if engine is harvest:
-            land = await asyncio.to_thread(prairie)
+            land = await asyncio.to_thread(region_world, gs.get("region", "prairie"))
             deadline = loop.time()
         while active():
             deadline += engine.STEP

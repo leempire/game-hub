@@ -11,11 +11,12 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 from app.game import harvest as g
-from app.game.harvest_world import Prairie, FIELD_BOUNDS
+from app.game.harvest_world import Prairie
+from app.harvest_map import region_world
 
 
-def plan(index):
-    a, b, c, d = FIELD_BOUNDS[index]
+def plan(world, index):
+    a, b, c, d = world.areas[index]
     points = []
     for z in range(int(b) + 5, int(d) - 2, 14):
         ends = [a + 5, c - 5]
@@ -29,15 +30,22 @@ def simulate(
     world, n, mode="standard", style="balanced", seed=123, navigation=None, legacy="mixed", job=-1, stars=0
 ):
     players = [dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)]
-    gs = g.create(players, seed, mode, medals={p["id"]: stars for p in players})
+    gs = g.create(
+        players,
+        seed,
+        mode,
+        region=world.data.get("region", "prairie"),
+        medals={p["id"]: stars for p in players},
+    )
     if job >= 0:
         for uid in gs["players"]:
             g.assign(gs, uid, (uid - 1) % 4 if job == 4 else job, 0)
     online = set(gs["players"])
     paths = {
-        uid: [(p["x"], 40.0)] + plan([0, 1, 5, 13, 4, 12][i]) + plan([13, 11, 6, 8, 5, 9][i])
+        uid: [(p["x"], 40.0)] + plan(world, [0, 1, 5, 13, 4, 12][i]) + plan(world, [13, 11, 6, 8, 5, 9][i])
         for i, (uid, p) in enumerate(gs["players"].items())
     }
+    gates = []
     current = dict.fromkeys(online, 0)
     stalls = dict.fromkeys(online, 0)
     peaks, first, durations = [], [], []
@@ -133,6 +141,9 @@ def simulate(
         start = time.perf_counter_ns()
         g.advance(gs, online, world)
         durations.append((time.perf_counter_ns() - start) * 1e-6)
+        if "flow" in gs:
+            while len(gates) < gs["flow"]["opened"]:
+                gates.append(round(gs["frame"] / g.HZ, 1))
         if last != gs["mills"]:
             peaks.append(round(gs["frame"] / g.HZ, 1))
             last = gs["mills"]
@@ -142,6 +153,7 @@ def simulate(
     assert gs["stock"] == sum(p["stock"] for p in gs["players"].values())
     return dict(
         players=n,
+        **(dict(gates=gates) if "flow" in gs else {}),
         job=job,
         stars=stars,
         gains=[d["career"]["gain"] for d in g.snapshot(gs)["players"]],
@@ -184,7 +196,22 @@ def main():
     parser.add_argument("--pilot", action="store_true", help="比较手动、定田和跟单等路线")
     parser.add_argument("--years", action="store_true", help="比较三年模式下的路线、人数与印记分配")
     parser.add_argument("--jobs", action="store_true", help="比较累计星级、作业岗位、混合车队和路线")
+    parser.add_argument("--terrace", action="store_true", help="测试两地图、不同规模车队、开闸时机和完成时间")
     args = parser.parse_args()
+    if args.terrace:
+        for name in ("prairie", "terrace"):
+            world = region_world(name)
+            for seed in args.seeds:
+                for n in (1, 2, 4, 6):
+                    for mode in ("short", "standard", "years", "long"):
+                        for move in (None, "order"):
+                            print(
+                                json.dumps(
+                                    dict(region=name, **simulate(world, n, mode, seed=seed, navigation=move))
+                                ),
+                                flush=True,
+                            )
+        return
     w = Prairie((ROOT / "server/app/game/harvest_land.bin").read_bytes())
     if args.jobs:
         for seed in args.seeds:

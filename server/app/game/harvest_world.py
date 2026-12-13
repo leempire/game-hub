@@ -77,25 +77,50 @@ def bounds(field):
     return field["x"], field["z"], field["x"] + field["cols"] * CELL, field["z"] + field["rows"] * CELL
 
 
-def near_crop(x, z, pad):
-    return any(a - pad < x < c + pad and b - pad < z < d + pad for a, b, c, d in FIELD_BOUNDS)
+def near_crop(x, z, pad, areas=None):
+    return any(a - pad < x < c + pad and b - pad < z < d + pad for a, b, c, d in (areas or FIELD_BOUNDS))
 
 
 FIELD_BOUNDS = [bounds(f) for f in FIELDS]
 
 
 class Prairie(Landscape):
-    def __init__(self, land):
-        super().__init__(land, SIDE, DELTA, LIMIT, RULES, places=MILLS, huts=HUTS)
-        self.data.update(fields=FIELDS, cell=CELL, size=SIZE, crops=CROPS, barns=BARNS)
+    def __init__(self, land, *, terrace=False):
+        if terrace:
+            from . import harvest_terrace as t
+
+            fields, crops, mills, barns, huts, size, areas = (
+                t.FIELDS,
+                t.CROPS,
+                t.MILLS,
+                t.BARNS,
+                t.HUTS,
+                t.SIZE,
+                t.BOUNDS,
+            )
+        else:
+            fields, crops, mills, barns, huts, size, areas = (
+                FIELDS,
+                CROPS,
+                MILLS,
+                BARNS,
+                HUTS,
+                SIZE,
+                FIELD_BOUNDS,
+            )
+        super().__init__(land, SIDE, DELTA, LIMIT, RULES, places=mills, huts=huts)
+        self.areas = areas
+        self.data.update(fields=fields, cell=CELL, size=size, crops=crops, barns=barns)
+        if terrace:
+            self.data.update(region=t.KEY, flow=t.FLOW)
         rng = random.Random(0xCAFE)
         for _ in range(6200):
             x = round(rng.uniform(-285, 285), 1)
             z = round(rng.uniform(-285, 285), 1)
             y = self.terrain(x, z)
-            if y < 0.74 or near_crop(x, z, 4) or abs(x) < 54 and 121 < z < 156:
+            if y < 0.74 or near_crop(x, z, 4, areas) or abs(x) < 54 and 121 < z < 156:
                 continue
-            if any(abs(x - u) < a + 6 and abs(z - v) < b + 6 for u, v, a, b, _ in HUTS):
+            if any(abs(x - u) < a + 6 and abs(z - v) < b + 6 for u, v, a, b, _ in huts):
                 continue
             if max(abs(x), abs(z)) < 225 and rng.random() > 0.087 + 0.11 * math.sin(x * 0.05 - z * 0.058):
                 continue
@@ -103,4 +128,4 @@ class Prairie(Landscape):
                 self.place(1, x, z, round(0.74 + 1.34 * rng.random(), 1))
             else:
                 self.place(0, x, z, round(6.5 + 13.6 * rng.random(), 1))
-        self.roads = Roads(self, FIELD_BOUNDS)
+        self.roads = Roads(self, areas)

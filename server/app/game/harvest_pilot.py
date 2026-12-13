@@ -2,7 +2,7 @@
 
 import math
 
-from .harvest_world import CELL, FIELDS, FIELD_BOUNDS
+from .harvest_world import CELL
 
 PILOT = dict(
     unlock="修好首座磨坊或交付首单",
@@ -39,13 +39,13 @@ def upgrade(gs, p, level):
     p["navigator"] += 1
 
 
-def _dispatch(gs, p):
+def _dispatch(gs, p, world):
     """只在接单或完成一行时评估地块，跳过被同伴覆盖的成熟区。"""
     order = gs["order"]
     lowest = math.inf
     best = None
-    for index, f in enumerate(FIELDS):
-        left, top, right, bottom = FIELD_BOUNDS[index]
+    for index, f in enumerate(world.data["fields"]):
+        left, top, right, bottom = world.areas[index]
         vacancy = 0
         for q in gs["players"].values():
             if q is p or not q["online"] or q["departed"]:
@@ -64,6 +64,8 @@ def _dispatch(gs, p):
             continue
         base = gs["yields"][f["crop"]]
         cost = distance + vacancy * 239 + growing * 6 + (0 if priority else 495 - 34 * base)
+        # 大割幅可能在下一单之前已扫完当前田。优先切到还有成熟行的同种作物。
+        cost += max(0, growing - 24) * 12
         if cost < lowest:
             best = index
             lowest = cost
@@ -82,8 +84,8 @@ def set_course(gs, p, world, index, follow):
     if follow:
         if p["navigator"] < PILOT["follow"]:
             raise ValueError("请先解锁订单调度")
-        index = _dispatch(gs, p)
-    if type(index) is not int or not 0 <= index < len(FIELDS):
+        index = _dispatch(gs, p, world)
+    if type(index) is not int or not 0 <= index < len(world.areas):
         raise ValueError("未找到这块田地")
     route = _route(gs, world, p, index, follow)
     if route is None:
@@ -91,10 +93,10 @@ def set_course(gs, p, world, index, follow):
     p.update(pilot=route, dx=0, dz=0, speed=0, expires=0)
 
 
-def _rows(gs, p, route, width):
+def _rows(gs, p, route, width, world):
     index = route["field"]
-    f = FIELDS[index]
-    a, b, c, d = FIELD_BOUNDS[index]
+    f = world.data["fields"][index]
+    a, b, c, d = world.areas[index]
     vertical = d - b >= c - a
     if not vertical:
         a, b, c, d = b, a, d, c
@@ -137,16 +139,32 @@ def steer(gs, world, p, width):
     path = route["path"]
     while path and math.hypot(p["x"] - path[0][0], p["z"] - path[0][1]) < 0.13:
         path.pop(0)
-    if not path and route["follow"] and route["batch"] != gs["order"]["batch"]:
-        next_route = _route(gs, world, p, _dispatch(gs, p), True)
-        if next_route:
-            p["pilot"] = route = next_route
-            path = route["path"]
+    if not path and route["follow"]:
+        # 仅到地头才改道。当田里剩下的作物不多时，允许在同一张订单内接力。
+        field = route["field"]
+        f = world.data["fields"][field]
+        changed = route["batch"] != gs["order"]["batch"]
+        if changed or (
+            route["lane"] is not None
+            and sum(
+                gs["cuts"].get(f["start"] + (i * f["cols"] * f["rows"]) // 13, 0) > gs["frame"]
+                for i in range(13)
+            )
+            >= 8
+        ):
+            dest = _dispatch(gs, p, world)
+            if dest == field:
+                route["batch"] = gs["order"]["batch"]
+            else:
+                next_route = _route(gs, world, p, dest, True)
+                if next_route:
+                    p["pilot"] = route = next_route
+                    path = route["path"]
     # 换单时可能恰好停在新路径的首个格心，需再次消去重合的路点。
     while path and math.hypot(p["x"] - path[0][0], p["z"] - path[0][1]) < 0.13:
         path.pop(0)
     if not path:
-        _rows(gs, p, route, width)
+        _rows(gs, p, route, width, world)
         path = route["path"]
         if math.hypot(p["x"] - path[0][0], p["z"] - path[0][1]) < 0.13:
             path.pop(0)

@@ -4,8 +4,9 @@ import math
 import random
 
 from .landscape import clamp
+from . import harvest_terrace as terrace
 from . import harvest_pilot as pilot, harvest_years as years, harvest_career as career
-from .harvest_world import CELL, CROPS, FIELDS, FIELD_BOUNDS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
+from .harvest_world import CELL, CROPS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
 
 HZ = RULES["rate"]
 STEP = 1 / HZ
@@ -119,7 +120,9 @@ def _delivery(gs, frame):
     # 村庄把改良种子送回刚交货的产区，低产田收到更多提升。
     if "yields" in gs:
         crop = order["crop"]
-        gs["yields"][crop] = min(gs["yields"][crop] + 1, max(4, CROPS[crop]["value"] + 1))
+        gs["yields"][crop] = min(
+            gs["yields"][crop] + 1, max(4, (terrace.CROPS if "flow" in gs else CROPS)[crop]["value"] + 1)
+        )
     order["batch"] += 1
     order["crop"] = (order["crop"] + 1) % len(CROPS)
     count = sum(not p["departed"] for p in gs["players"].values())
@@ -180,7 +183,10 @@ def catalog():
     )
 
 
-def create(players, seed, mode="standard", *, medals=None):
+def create(players, seed, mode="standard", *, medals=None, region="prairie"):
+    if region not in ("prairie", terrace.KEY):
+        raise ValueError("未找到农场地区")
+    size = terrace.SIZE if region == terrace.KEY else SIZE
     n = len(players)
     if not 1 <= n <= MAX_PLAYERS or mode not in MODES:
         raise ValueError("农场人数或产量设置不正确")
@@ -220,7 +226,7 @@ def create(players, seed, mode="standard", *, medals=None):
         )
     # 多人目标随实际开局人数温和递增。掉线不改变达标线，正式离场按剩余人数折算。
     targets = goals(n, mode)
-    picks = set(random.Random(seed).sample(range(SIZE), SIZE // 39))
+    picks = set(random.Random(seed).sample(range(size), size // 39))
     gs = dict(
         players=roster,
         frame=0,
@@ -228,7 +234,7 @@ def create(players, seed, mode="standard", *, medals=None):
         mills=0,
         stock=0,
         targets=targets,
-        yields=[c["value"] for c in CROPS],
+        yields=[c["value"] for c in (terrace.CROPS if region == terrace.KEY else CROPS)],
         order=dict(batch=0, crop=0, goal=_order_goal(0, n), current=0, until=0),
         finished=False,
         reason="",
@@ -237,6 +243,8 @@ def create(players, seed, mode="standard", *, medals=None):
         cuts={},
         recent={},
     )
+    if region == terrace.KEY:
+        gs.update(region=region, flow=terrace.begin(n))
     career.attach(gs, medals or {})
     years.init(gs)
     return gs
@@ -408,7 +416,7 @@ def _gather(gs, p, f, rect, r, frame):
     x, z = p["x"], p["z"]
     if x + r < a or x - r > c or z + r < b or z - r > d:
         return 0
-    crop = CROPS[f["crop"]]
+    crop = (terrace.CROPS if "flow" in gs else CROPS)[f["crop"]]
     start_area = p["area"]
     _, breed, mechanical = p.get("tech", NONE)
     base_value = gs["yields"][f["crop"]] if "yields" in gs else crop["value"]
@@ -443,6 +451,8 @@ def _gather(gs, p, f, rect, r, frame):
     if not out:
         return 0
     cells = p["area"] - start_area
+    if "flow" in gs:
+        terrace.collect(gs["flow"], f["zone"], cells)
     if p.get("pilot"):
         p["guided"] += cells
     priority = False
@@ -479,6 +489,7 @@ def advance(gs, online, world):
     order = gs.get("order")
     premium = 100 + RESEARCH["festival"] if order and order["until"] > frame else 100
     # 各玩家本帧使用相同的加成，轮换重叠地块的先后手。
+    irrigation = gs["flow"]["bonus"] if "flow" in gs else 0
     for i in range(len(players)):
         p = players[(i + frame) % len(players)]
         p["online"] = p["id"] in online and not p["departed"]
@@ -489,7 +500,7 @@ def advance(gs, online, world):
         width, _, factor = effects(p, frame)
         amount = 0
         if p["speed"] or frame % HZ == 0:
-            for f, rect in zip(FIELDS, FIELD_BOUNDS):
+            for f, rect in zip(world.data["fields"], world.areas):
                 amount += _gather(gs, p, f, rect, width * 0.5, frame)
         gain_rate = years.income(p, premium, diverse) if multi else premium
         extra = (
@@ -497,6 +508,8 @@ def advance(gs, online, world):
             if frame % HZ == 0
             else 0
         )
+        if irrigation:
+            amount = amount * (100 + irrigation) // 100
         if order:
             harvest, p["credit"] = divmod(amount * factor * bonus * gain_rate + p["credit"], 10000)
         else:
@@ -506,6 +519,8 @@ def advance(gs, online, world):
         p["stock"] += gain
         gs["stock"] += gain
         p["coins"] += gain
+    if "flow" in gs:
+        terrace.settle(gs["flow"])
     if order:
         _delivery(gs, frame)
     _progress(gs)
@@ -566,6 +581,7 @@ def _driver(p, frame, papers, multiplier, orders=0, savings=0):
 def summary(gs):
     return dict(
         game="harvest",
+        **terrace.report(gs),
         **({"years": years.report(gs)} if "years" in gs else {}),
         deliveries=gs.get("order", {}).get("batch", 0),
         stock=gs["stock"],
@@ -615,6 +631,7 @@ def snapshot(gs, since=None):
     diverse = years.rotation(gs) if multi else 0
     orders = gs.get("order", {}).get("batch", 0)
     result = dict(
+        **terrace.report(gs),
         frame=frame,
         seed=gs["seed"],
         mode=gs["mode"],

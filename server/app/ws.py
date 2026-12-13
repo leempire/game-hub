@@ -43,7 +43,7 @@ from app.game.connect4 import (
     COLS as C4_COLS, ROWS as C4_ROWS,
     BLACK as C4_BLACK, WHITE as C4_WHITE,
 )
-from app.harvest_map import prairie
+from app.harvest_map import region_world
 from app.game import harvest, abyss, concentration, doudizhu, doudizhu_ai, fish, guandan, guandan_ai, starfall, undercover
 from app.game import stasis as stasis_engine
 from app.game import (battleship_ai, gomoku_ai, reversi_ai, dots_ai, ludo_ai, xiangqi_ai,
@@ -175,8 +175,8 @@ async def ws_room(websocket: WebSocket, code: str):
     is_fruit_bell = room["game"] == "fruit_bell"
     is_gold_miner = room["game"] == "gold_miner"
     if room["game"] in (*_PRIVATE_DUELS, "fruit_bell", "gold_miner", "undercover", "starfall", "harvest"):
-        from app.routers.rooms import game_update_required
-        if message := game_update_required(room["game"], websocket.query_params.get("game_capability", "")):
+        from app.routers.rooms import room_update_required
+        if message := room_update_required(room, websocket.query_params.get("game_capability", "")):
             await _send_ws(websocket, {"type": "error", "message": message})
             await websocket.close(code=4003, reason=message)
             return
@@ -581,6 +581,13 @@ async def _handle_start(code: str, user_id: int):
         return
     try:
         prepared = None
+        if (room["game"] == "harvest" and room.get("harvest_region") == "terrace"
+                and room["status"] == "waiting" and room["host_id"] == user_id):
+            from app.routers.rooms import room_update_required
+            if any(room_update_required(room, sock.query_params.get("game_capability", ""))
+                   for sock in _connections.get(code, {}).values()):
+                await _send_error(code, user_id, "有人还没有梯田地图，请更新客户端或选回风穗原野")
+                return
         if (room["game"] == "spider" and room["status"] == "waiting"
                 and room["host_id"] == user_id
                 and all(p["ready"] for p in room["players"] if p["id"] != user_id)):
@@ -3545,7 +3552,8 @@ def _harvest_action(room: dict, uid: int, data: dict):
     elif op == "navigator":
         harvest.tune(gs, uid, data.get("level"))
     elif op in ("work", "dispatch"):
-        harvest.navigate(gs, uid, prairie(), data.get("index"), follow=op == "dispatch")
+        land = region_world(gs.get("region", "prairie"))
+        harvest.navigate(gs, uid, land, data.get("index"), follow=op == "dispatch")
     elif op == "brake":
         harvest.stop(gs, uid)
     elif op == "home":
