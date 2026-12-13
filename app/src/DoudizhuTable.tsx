@@ -105,7 +105,8 @@ function ActionBar({ game, uid, connected, pending, selected, feedback, onAction
   const prefix = large ? 'doudizhu-large' : 'doudizhu';
   const note = !connected ? '正在重新同步对局…' : feedback || (pending ? '等待服务器确认…' : '');
   return <View style={styles.actionBar}>
-    {!!note && <Text accessibilityLiveRegion="polite" style={[styles.feedback, large && styles.modalFeedback]}>{note}</Text>}
+    {!!note && <Text testID={`${prefix}-feedback`} accessibilityLiveRegion="polite"
+      style={[styles.feedback, large && styles.modalFeedback]}>{note}</Text>}
     {game.phase === 'bidding' && <View style={styles.actionRow}>
       {[0, 1, 2, 3].map(bid => <ActionButton key={bid} id={`${prefix}-bid-${bid}`}
         label={bid === 0 ? '不叫' : `${bid} 分`} primary={bid === 3}

@@ -1642,7 +1642,7 @@ def _commit_doudizhu(room: dict):
         _notify_game_end(room)
 
 
-def doudizhu_action(room: dict, user_id: int, data: dict) -> list[str] | None:
+def doudizhu_action(room: dict, user_id: int, data: dict) -> list[str] | dict | None:
     if room["status"] != "playing" or not user_in_game(room, user_id):
         raise ValueError("当前没有进行中的斗地主对局")
     gs = room["game_state"]
@@ -1652,6 +1652,8 @@ def doudizhu_action(room: dict, user_id: int, data: dict) -> list[str] | None:
     action = data.get("action")
     if action == "hint":
         return doudizhu.hint(gs, user_id)
+    if action == "preview":
+        return doudizhu.preview(gs, user_id, data.get("cards"))
     if action == "bid":
         doudizhu.bid(gs, user_id, data.get("bid"))
     elif action == "play":

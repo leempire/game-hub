@@ -20,6 +20,7 @@ import { AppModal } from '../ui';
 import { notify } from '../utils';
 
 type PendingAction = DoudizhuAction['action'] | 'surrender' | null;
+type SelectionPreview = { matchId: string; revision: number; selection: string; text: string };
 
 export default function DoudizhuScreen({ code }: { code: string }) {
   const { token, user } = useAuth();
@@ -36,6 +37,7 @@ export default function DoudizhuScreen({ code }: { code: string }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [pending, setPending] = useState<PendingAction>(null);
   const [feedback, setFeedback] = useState('');
+  const [preview, setPreview] = useState<SelectionPreview | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [confirm, setConfirm] = useState<'leave' | 'surrender' | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -162,6 +164,13 @@ export default function DoudizhuScreen({ code }: { code: string }) {
         setFeedback(current.can_pass ? '没有能压过的牌，可以不出' : '暂无可用提示');
       }
     });
+    ws.on('doudizhu_preview', msg => {
+      const current = gameRef.current;
+      if (!synced.current || inLobby.current || resultRef.current || !current
+        || msg.match_id !== current.match_id || msg.revision !== current.revision || !Array.isArray(msg.cards)) return;
+      const text = typeof msg.label === 'string' ? `牌型 · ${msg.label}` : typeof msg.reason === 'string' ? msg.reason : '';
+      setPreview({ matchId: current.match_id, revision: current.revision, selection: msg.cards.join(','), text });
+    });
     ws.on('game_over', msg => acceptResult(msg as unknown as DoudizhuResultMessage));
     const updateConnection = (msg: SocketMessage, active: boolean) => {
       const id = msg.user_id;
@@ -195,6 +204,17 @@ export default function DoudizhuScreen({ code }: { code: string }) {
     ws.connect(waitForSync, waitForSync);
     return () => { synced.current = false; ws.close(); };
   }, [token, code, exit, changePending]);
+
+  useEffect(() => {
+    if (!connected || pending || result || !game?.selection_preview || game.phase !== 'playing'
+      || game.current_id !== uid || !selected.length) return;
+    const request = setTimeout(() => {
+      if (!synced.current || inLobby.current || resultRef.current || pendingRef.current || gameRef.current !== game) return;
+      socketRef.current?.send({ type: 'doudizhu_action', action: 'preview', match_id: game.match_id,
+        revision: game.revision, cards: selected });
+    }, 150);
+    return () => clearTimeout(request);
+  }, [connected, pending, game, result, selected, uid]);
 
   const name = (id: number) => names[id] ?? (id < 0 ? '人机' : `玩家 ${id}`);
   const canSend = () => {
@@ -236,12 +256,14 @@ export default function DoudizhuScreen({ code }: { code: string }) {
 
   const summary = result?.summary;
   const formatted = summary && formatDoudizhuResult(summary);
+  const selectionNote = connected && !pending && preview && preview.matchId === game?.match_id && preview.revision === game.revision
+    && preview.selection === selected.join(',') ? preview.text : '';
   return <View style={[styles.page, { paddingTop: top, paddingLeft: left, paddingRight: right, paddingBottom: bottom }]}>
     <GameShell game="doudizhu" code={code} connected={connected}>
       {game && uid != null && !result
         ? <DoudizhuTable key={game.match_id} game={game} uid={uid} name={name} connected={connected} pending={!!pending} selected={selected}
           online={online} settings={settings}
-          feedback={feedback} pickerOpen={pickerOpen} onPicker={setPickerOpen} onAction={sendAction}
+          feedback={feedback || selectionNote} pickerOpen={pickerOpen} onPicker={setPickerOpen} onAction={sendAction}
           onToggle={card => {
             if (pendingRef.current || !synced.current || !gameRef.current?.hand.includes(card)) return;
             setSelected(previous => previous.includes(card) ? previous.filter(value => value !== card) : [...previous, card]);

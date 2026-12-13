@@ -124,7 +124,8 @@ def check_mobile_hand(landlord):
     table_cards = page.locator(HAND_CARDS)
     cross_row = set(selected_cards(table_cards, "doudizhu-card-"))
     assert len(cross_row) == 2, "跨行点选丢失选中牌"
-    assert not any(msg.get("type") == "doudizhu_action" for msg in landlord.outgoing[before:])
+    assert not any(msg.get("type") == "doudizhu_action" and msg.get("action") != "preview"
+                   for msg in landlord.outgoing[before:])
 
     expand = page.get_by_test_id("doudizhu-expand")
     expect(expand).to_be_in_viewport(ratio=0.99)
@@ -151,7 +152,8 @@ def check_mobile_hand(landlord):
     page.go_back(wait_until="commit")
     expect(picker).to_be_hidden()
     assert set(selected_cards(table_cards, "doudizhu-card-")) == cross_row
-    assert not any(msg.get("type") == "doudizhu_action" for msg in landlord.outgoing[before:])
+    assert not any(msg.get("type") == "doudizhu_action" and msg.get("action") != "preview"
+                   for msg in landlord.outgoing[before:])
 
     for width, height in ((667, 375), (1440, 900)):
         page.set_viewport_size({"width": width, "height": height})
@@ -235,13 +237,19 @@ def main():
         expect(page.locator(f'{HAND_CARDS}[aria-pressed="true"]')).to_have_count(len(hint["cards"]))
         assert set(selected_cards(own_cards, "doudizhu-card-")) == set(hint["cards"])
         expect(own_cards).to_have_count(20)
-        assert [msg["action"] for msg in landlord.outgoing[sent:] if msg["type"] == "doudizhu_action"] == ["hint"]
+        assert [msg["action"] for msg in landlord.outgoing[sent:]
+                if msg["type"] == "doudizhu_action" and msg["action"] != "preview"] == ["hint"]
 
         # A single card leaves enough of every possible deal for following and reconnecting.
         lead, *others = hint["cards"]
         for card in others:
             page.get_by_test_id(f"doudizhu-card-{card}").click()
         stable = game["revision"]
+        proposal = landlord.wait_message("doudizhu_preview", lambda msg: msg.get("cards") == [lead], after=received)
+        assert proposal["revision"] == stable and proposal["label"] == "单张"
+        expect(page.get_by_test_id("doudizhu-feedback")).to_have_text("牌型 · 单张")
+        assert all(not any(msg["type"] == "doudizhu_preview" for msg in player.incoming)
+                   for player in players if player is not landlord)
         page.get_by_test_id("doudizhu-play").click()
         played = [player.wait_message("doudizhu_state", lambda msg: msg["game"]["revision"] > stable)["game"]
                   for player in players]

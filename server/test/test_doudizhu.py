@@ -235,9 +235,12 @@ def test_following_checks_shape_and_rank_then_two_passes_restore_lead():
     first_play = engine.view_for(gs, farmer)["last_play"]
     before = persistence.dumps_state(gs)
     for cards in (gs["hands"][farmer], ["9C"], ["9C", "9C"], ["BJ"], [{}], None, "9C"):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError) as rejected:
             engine.play(gs, farmer, cards)
+        assert engine.preview(gs, farmer, cards) == {"reason": str(rejected.value)}
         assert persistence.dumps_state(gs) == before
+    assert engine.preview(gs, farmer, gs["hands"][farmer][:5]) == {"label": "顺子"}
+    assert persistence.dumps_state(gs) == before
     assert engine.view_for(gs, farmer)["can_pass"] is True
     assert set(engine.hint(gs, farmer)) == {"4C", "5C", "6C", "7C", "8C"}
     engine.pass_turn(gs, farmer)
