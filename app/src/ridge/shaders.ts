@@ -35,7 +35,11 @@ vec3 horizon(vec3 d){
 #ifdef LAKE
 // 光束的方向跟着太阳，水下的衰减取决于真实光程和所在深度。
 vec3 lakeFog(vec3 d){
+#ifdef FROST
+  float level=.28+.72*exp(min(eye.y,0.)*.026);
+#else
   float level=exp(min(eye.y,0.)*.037);
+#endif
   float t=pow(sat(dot(d,sun)),4.);
   vec2 shaft=(d.xz-sun.xz*d.y/max(.15,sun.y))*.35;
   float bands=noise(shaft+eye.xz*.004+time*.002);
@@ -85,7 +89,11 @@ vec3 atmosphere(vec3 col,vec3 p){
   if(p.y<0. && mirror<.5){
     col=poolLight(p,col);
     float path=eye.y<0.?dist:dist*sat(-p.y/max(.002,eye.y-p.y));
+#ifdef FROST
+    col=mix(lakeFog(d)*vec3(.66,.79,1.),col,exp(-path*vec3(.067,.037,.028)));
+#else
     col=mix(lakeFog(d),col,exp(-path*vec3(.108,.056,.061)));
+#endif
     return col;
   }
 #endif
@@ -428,6 +436,9 @@ void main(){
   color=mix(color,vec3(.816,.984,.971),foam*(.06+.33*noise(p.xz*.26)));
 #ifdef LAKE
   float alpha=mix(.064,1.,smoothstep(.0,.97,fresnel+.15*foam+.68*smoothstep(4.,38.,dist)+glint));
+#ifdef FROST
+  alpha=max(alpha,smoothstep(11.,39.,dist));
+#endif
   frag=vec4(color,alpha);
 #else
   frag=vec4(color,1.);
@@ -659,6 +670,22 @@ void main(){
     normal=normalize(normal+rough*.71);
     ao=smoothstep(-.81,.33,normal.y)*.49+.51;
 #ifdef LAKE
+  }else if(k==18||k==19){
+    if(k==18){
+      float z=coord.z, y=coord.y;
+      vec3 ivory=vec3(.88,.929,.921);
+      float jaw=1.-smoothstep(-.004,.014,y+.21+.065*(z+2.54));
+      float chin=1.-smoothstep(-2.36,-1.77,z);
+      float ventral=1.-smoothstep(-.039,.013,y+.485-.183*sin(z*1.79-.78));
+      float flank=length(vec2((z-.962)*1.34,(y+.471-.47*(z-.92))*6.3));
+      float belly=mix(max(ventral,1.-smoothstep(.88,1.1,flank)),jaw,chin);
+      float eyeMark=length(vec2((z+1.873)*2.68,(y-.156+.05*(z+1.82))*7.1));
+      float saddle=length(vec2((z-.801+.64*(y-.322))*1.79,(y-.378)*3.84));
+      color=mix(color,vec3(.42,.51,.575),(1.-smoothstep(.61,1.01,saddle))*smoothstep(.22,.33,z));
+      color=mix(color,ivory,max(belly,1.-smoothstep(.922,1.01,eyeMark)));
+    }
+    gloss=.51;spec=64.;
+    color+=.015*texture(noiseTex,coord.xz*vec2(.53,.141)).rgb;
   }else if(k==14){
     // 鱼鳞沿身体环向错列。用视线夹角调出虹彩，保留背部深色斑纹。
     vec2 scales=vec2(coord.z*34.,atan(normal.y,abs(normal.x)+.001)*4.6);

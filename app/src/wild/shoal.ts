@@ -8,8 +8,13 @@ const hues = [
   [0x3e6152, 0xa8ada3, 0xdad0bb, 0xb25d47],
   [0x725126, 0xe88f24, 0xffce71, 0xbc542a],
 ];
-export function fish(kind: number, detail: boolean) {
-  const [back, side, belly, fin] = hues[kind];
+const sea = [
+  [0x2b526e, 0xa3cede, 0xe1eff2, 0x718680],
+  [0x177879, 0x589dae, 0xb2d6d9, 0x425571],
+  [0x5e7452, 0xa49269, 0xeae0bf, 0x817454],
+];
+export function fish(kind: number, detail: boolean, ocean = false) {
+  const [back, side, belly, fin] = (ocean ? sea : hues)[kind];
   const m = new Sculpt(detail),
     n = detail ? 18 : Math.floor(18 * 0.67);
   const height = kind === 1 ? 1.29 : kind === 0 ? 1.92 : 1.74;

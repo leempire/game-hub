@@ -36,7 +36,8 @@ function run(factories) {
     const eagle = game === 'eagle';
     const otter = game === 'otter' || game === 'dive';
     const leopard = game === 'leopard';
-    const wild = leopard || game === 'wild' || eagle || otter;
+    const ocean = game === 'orca' || game === 'pod';
+    const wild = ocean || leopard || game === 'wild' || eagle || otter;
     const farm = game === 'harvest' || game === 'terrace';
     const Terrain = farm
       ? require('harvest/farm').Farmland
@@ -44,17 +45,19 @@ function run(factories) {
         ? require('wild/sim').Habitat
         : require('ridge/world').Valley;
     const v = new Terrain(world);
-    const art = leopard
-      ? require('wild/art').frostArt
-      : otter
-        ? require('wild/lake').lakeArt
-        : eagle
-          ? require('wild/highlands').skyArt
-          : farm
-            ? require('harvest/art').landscape(v)
-            : wild
-              ? require('wild/art').wildArt
-              : undefined;
+    const art = ocean
+      ? require('wild/lake').oceanArt
+      : leopard
+        ? require('wild/art').frostArt
+        : otter
+          ? require('wild/lake').lakeArt
+          : eagle
+            ? require('wild/highlands').skyArt
+            : farm
+              ? require('harvest/art').landscape(v)
+              : wild
+                ? require('wild/art').wildArt
+                : undefined;
     if (farm) v.receive(state);
     const canvas = document.querySelector('canvas');
     const gl = canvas.getContext('webgl2', {
@@ -112,6 +115,17 @@ function run(factories) {
           mount: { distance: 3.86, lift: 0.66, shoulder: 0.34, anchor: 0.75, eyes: 0.95 },
         });
       if (leopard) lens.pitch = -0.263;
+      if (ocean) {
+        const below = game === 'pod';
+        frame.mount = { distance: 10.7, lift: below ? 1.31 : 0.92, shoulder: 0.71, anchor: 0.34, eyes: 1.52 };
+        if (below) {
+          p.y = -4.98;
+          p.z -= 5;
+        }
+        frame.submerged = below;
+        p.meters = i * 0.37;
+        lens.pitch = below ? -0.075 : -0.283;
+      }
       if (otter) {
         frame.mount = {
           distance: 2.78,

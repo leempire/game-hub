@@ -317,7 +317,8 @@ export class Hunt {
   ) {
     this.s = clone(saved.state);
     this.heading = this.yaw = this.s.yaw;
-    if (this.s.water) this.pitch = this.s.y < -0.43 ? -0.14 : -0.31;
+    if (this.s.water)
+      this.pitch = this.s.y < (this.v.data.water?.breath ?? -0.43) ? (this.s.pod ? -0.08 : -0.14) : -0.31;
     if (this.s.cat) this.pitch = -0.351;
     if (this.s.air) this.pitch = this.s.air.flying ? -0.35 : -0.545;
     this.track = closest(v, this.s);
@@ -375,6 +376,7 @@ export class Hunt {
       wolf: {
         ...this.s,
         ...(this.s.cat ? { cat: { ...this.s.cat, prints: this.s.cat.prints.slice() } } : {}),
+        ...(this.s.pod ? { pod: { ...this.s.pod } } : {}),
         ...(this.s.pack ? { pack: { ...this.s.pack, kin: this.s.pack.kin.slice() } } : {}),
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
@@ -451,13 +453,15 @@ export class Hunt {
     else if (this.s.air && this.v.data.hunt.story[this.s.chapter]?.field === 'soar') this.findThermal();
     else if (!this.s.leaps)
       this.hint(
-        this.s.cat
-          ? '朝坡下山兔点跃扑 · 高处有额外奖励'
-          : this.s.water
-            ? '前面有银鲫 · 亮起时点突进'
-            : this.s.air
-              ? '瞄准坡下草兔 · 点俯冲出巢'
-              : '沿金色足迹靠近 · 亮起时扑跃',
+        this.s.pod
+          ? '点围猎，等气泡围成圈再突进'
+          : this.s.cat
+            ? '朝坡下山兔点跃扑 · 高处有额外奖励'
+            : this.s.water
+              ? '前面有银鲫 · 亮起时点突进'
+              : this.s.air
+                ? '瞄准坡下草兔 · 点俯冲出巢'
+                : '沿金色足迹靠近 · 亮起时扑跃',
         5.5,
       );
     this.publish();
@@ -510,7 +514,17 @@ export class Hunt {
     this.sniff = !this.sniff;
     if (!this.sniff) this.quarry = -1;
     if (this.sniff) this.lock();
-    else this.hint(this.s.water ? '已收起触须感知' : this.s.air ? '已收起鹰眼' : '已收起气味线索', 1.5);
+    else
+      this.hint(
+        this.s.pod
+          ? '已收起回声指引'
+          : this.s.water
+            ? '已收起触须感知'
+            : this.s.air
+              ? '已收起鹰眼'
+              : '已收起气味线索',
+        1.5,
+      );
     this.publish();
   }
   private lock() {
@@ -600,7 +614,7 @@ export class Hunt {
     this.toShell();
     this.panel = this.back = null;
     this.sound();
-    this.hint('跟随气泡 · 下潜贴近河蚌');
+    this.hint(this.s.pod ? '跟随气泡 · 下潜到回声礁' : '跟随气泡 · 下潜贴近河蚌');
     this.publish();
   }
   private locateShelf() {
@@ -667,7 +681,16 @@ export class Hunt {
     const s = this.s,
       p = s.pack,
       f = this.v.data.family;
-    if (this.blocked() || !p || !f) return;
+    if (this.blocked()) return;
+    if (s.pod && this.v.data.pod) {
+      if (s.water?.gasping) this.hint('先上浮换气', 1.5);
+      else if (s.pod.school >= 0) this.hint(s.pod.formed ? '已合围 · 对准气泡圈突进' : '等待同伴合围', 1.4);
+      else if (s.pod.ready > s.tick + 1) this.hint('幼鲸正在恢复体力', 1.4);
+      else this.howl = true;
+      this.publish();
+      return;
+    }
+    if (!p || !f) return;
     if (s.stock < f.need) this.hint('先回巢交存 ' + f.need + ' 份口粮', 1.7);
     else if (echo(this.v, s) < 0 && (p.target >= 0 || p.ready > s.tick + 1))
       this.hint(p.target >= 0 ? '霜耳正在追击' : '霜耳还需要歇一会儿', 1.3);
@@ -837,6 +860,7 @@ export class Hunt {
       }
     }
     let vertical = held('shift') ? 2 : this.mode;
+    let thrust = k;
     if (diver && lake) {
       const pt = lake.shells[this.shell];
       while (this.route.length && meters(p, this.route[0]) < 1.12) this.route.shift();
@@ -847,6 +871,12 @@ export class Hunt {
         this.clock > this.cooldown &&
         dz < -0.41 &&
         Math.abs(dx) < 0.32;
+      // 海沟比水平抵达距离更深。进入礁石正上方时收住水平推进，继续下潜。
+      // 转动镜头、横向拨杆或关闭辅助，都立刻恢复手动方向。
+      if (p.pod && pt && !this.route.length && to && assist && !diver.gasping) {
+        const distance = meters(p, to);
+        if (distance < lake.shellRadius * 0.56) thrust = 0;
+      }
       if (to && assist) {
         const desired = Math.atan2(to.x - p.x, p.z - to.z);
         const off = angle(desired - this.yaw);
@@ -876,8 +906,8 @@ export class Hunt {
           (clamp(Math.atan2(diver.vy, Math.max(p.speed, 1)) - 0.1, -0.7, 0.4) - this.pitch) * 0.16;
       }
     }
-    let ax = Math.round((dx * Math.cos(aim) - dz * Math.sin(aim)) * k);
-    let az = Math.round((dx * Math.sin(aim) + dz * Math.cos(aim)) * k);
+    let ax = Math.round((dx * Math.cos(aim) - dz * Math.sin(aim)) * thrust);
+    let az = Math.round((dx * Math.sin(aim) + dz * Math.cos(aim)) * thrust);
     const leap = this.jump && this.canLeap() && !(p.cat && this.howl);
     const howl = this.howl;
     this.howl = false;
@@ -887,8 +917,12 @@ export class Hunt {
       kin = pack?.kin.length,
       assisted = pack?.helped,
       caught = pack?.caught;
-    // 驻足长嗥时朝镜头转身，以小幅度的合法轴输入同步朝向。
-    if (howl && pack && !ax && !az && !leap) {
+    const pod = p.pod,
+      beforeSweeps = p.pod?.sweeps,
+      beforeCalls = pod?.calls,
+      formed = pod?.formed;
+    // 发出呼唤时用轻微的前进输入同步镜头方向。
+    if (howl && (pack || pod) && !ax && !az && !leap) {
       ax = Math.round(10 * Math.sin(this.yaw));
       az = -Math.round(10 * Math.cos(this.yaw));
     }
@@ -973,6 +1007,27 @@ export class Hunt {
     }
     const phase = Math.floor(timeOfDay(w, p));
     if (phase !== priorPhase || trophies !== p.cycle.marks.length) this.quarry = -1;
+    if (pod && w.data.pod) {
+      if (howl) {
+        this.emit('sniff');
+        if (pod.calls !== beforeCalls) {
+          this.sniff = true;
+          this.mark = this.shell = -1;
+          this.route = [];
+          this.filter = -1;
+          this.quarry = -1;
+          this.track = p.beasts.findIndex(
+            (a, i) => i >= pod.school && i < pod.school + w.data.pod!.count && !a.down,
+          );
+          this.yaw = Math.atan2(pod.cx - p.x, p.z - pod.cz);
+          this.hint('幼鲸正在聚鱼 · 等待合围', 2.25);
+        } else this.hint(w.data.pod.radius + ' 米内需要同群的两条鱼', 2.3);
+      }
+      if (!formed && pod.formed && pod.school >= 0) {
+        this.emit('reunion');
+        this.hint('已合围 · 朝亮起的气泡圈突进', 3.3);
+      }
+    }
     if (pack && family) {
       if (howl) {
         this.emit(pack.kin.length !== kin ? 'reunion' : 'howl');
@@ -1003,7 +1058,12 @@ export class Hunt {
       if (this.mode === 2 && p.y >= lake.surface) this.mode = 0;
       if (diver.shells.length !== known) {
         this.hint(
-          '发现河蚌　' + diver.shells.length + ' / ' + lake.shells.length + '　经验 +' + lake.shellXp,
+          (p.pod ? '听到鲸歌　' : '发现河蚌　') +
+            diver.shells.length +
+            ' / ' +
+            lake.shells.length +
+            '　经验 +' +
+            lake.shellXp,
           3.1,
         );
         this.emit('talent');
@@ -1038,7 +1098,13 @@ export class Hunt {
       const name = kind >= 0 ? w.data.species[w.data.spawns[kind][0]].name : '猎物';
       const gain = p.stock - stock + p.carry - carry;
       this.hint(
-        (drops !== cat?.drops ? '高处伏击 · ' : assisted !== pack?.helped ? '协作捕获' : '捕获') +
+        (pod && pod.sweeps !== beforeSweeps
+          ? '围猎 ' + (p.kills.reduce((a, b) => a + b, 0) - count) + ' 条 · '
+          : drops !== cat?.drops
+            ? '高处伏击 · '
+            : assisted !== pack?.helped
+              ? '协作捕获'
+              : '捕获') +
           name +
           '　口粮 +' +
           gain +
@@ -1046,7 +1112,9 @@ export class Hunt {
             ? cat
               ? ' · 点跃台找足迹'
               : diver
-                ? ' · 跟随气泡采贝'
+                ? pod
+                  ? ' · 等待合围'
+                  : ' · 跟随气泡采贝'
                 : air
                   ? ' · 前往风线'
                   : ' · 可回巢交粮'
@@ -1118,7 +1186,9 @@ export class Hunt {
     if (p.chapter !== chapter && p.chapter === h.story.length) {
       this.hint(
         diver
-          ? '家族团聚 · 可以继续畅游碧流湖'
+          ? pod
+            ? '鲸群重聚 · 可以继续畅游北岬'
+            : '家族团聚 · 可以继续畅游碧流湖'
           : air
             ? '飞越峡江 · 幼雕已经回巢'
             : '族群重聚 · 已完成迁徙故事',
@@ -1163,45 +1233,53 @@ export class Hunt {
     const h = this.v.data.hunt;
     const jump = p.leap ? Math.sin(Math.PI * (1 - p.leap / h.leap)) : 0;
     const crouch = p.stealth ? 0.216 : 0;
-    const mount = p.water
+    const mount = p.pod
       ? {
-          anchor: 0.092,
-          distance: title ? (aspect < 1 ? 2.07 : 1.57) : aspect < 1 ? 4.05 : 2.78,
-          lift: title ? (submerged ? 0.059 : -0.148) : submerged ? 0.374 : 0.052,
-          shoulder: aspect < 1 ? 0 : title ? -0.49 : 0.117,
-          eyes: submerged ? 0.19 : 0.415,
+          anchor: 0.34,
+          distance: title ? (aspect < 1 ? 10.8 : 6.95) : aspect < 1 ? 14.6 : 10.7,
+          lift: title ? (submerged ? 0.18 : 0.52) : submerged ? 1.31 : 0.92,
+          shoulder: aspect < 1 ? 0 : title ? -2.19 : 0.71,
+          eyes: submerged ? 0.61 : 1.52,
         }
-      : p.air
-        ? title
-          ? {
-              anchor: 0,
-              distance: aspect < 1 ? 3.16 : 2.39,
-              lift: aspect < 1 ? 0.17 : 0.1,
-              shoulder: aspect < 1 ? 0 : -0.87,
-              eyes: 0.26,
-            }
-          : {
-              anchor: 0.1,
-              distance: aspect < 1 ? 5.45 : 3.24,
-              lift: !p.air.flying ? 1.02 : 0.34 + Math.max(0, 1 - (p.meters - this.launched) / 16) * 0.68,
-              shoulder: 0,
-              eyes: 0.26,
-            }
-        : title
-          ? {
-              anchor: 0.67,
-              distance: aspect < 1 ? 2.74 : 2.49,
-              lift: aspect < 1 ? 0.58 : 0.215,
-              shoulder: aspect < 1 ? 0 : -0.775,
-              eyes: 0.96,
-            }
-          : {
-              anchor: 0.765 - crouch,
-              distance: aspect < 1 ? 4.7 : p.cat ? 4.27 : 3.89,
-              lift: (p.cat ? 1.16 : 0.746) - crouch * 0.52 + Math.min(0.48, p.speed * 0.032),
-              shoulder: aspect < 1 ? 0 : p.cat ? 0.923 : 0.47,
-              eyes: this.v.rules.eyes - crouch + 0.23 * jump,
-            };
+      : p.water
+        ? {
+            anchor: 0.092,
+            distance: title ? (aspect < 1 ? 2.07 : 1.57) : aspect < 1 ? 4.05 : 2.78,
+            lift: title ? (submerged ? 0.059 : -0.148) : submerged ? 0.374 : 0.052,
+            shoulder: aspect < 1 ? 0 : title ? -0.49 : 0.117,
+            eyes: submerged ? 0.19 : 0.415,
+          }
+        : p.air
+          ? title
+            ? {
+                anchor: 0,
+                distance: aspect < 1 ? 3.16 : 2.39,
+                lift: aspect < 1 ? 0.17 : 0.1,
+                shoulder: aspect < 1 ? 0 : -0.87,
+                eyes: 0.26,
+              }
+            : {
+                anchor: 0.1,
+                distance: aspect < 1 ? 5.45 : 3.24,
+                lift: !p.air.flying ? 1.02 : 0.34 + Math.max(0, 1 - (p.meters - this.launched) / 16) * 0.68,
+                shoulder: 0,
+                eyes: 0.26,
+              }
+          : title
+            ? {
+                anchor: 0.67,
+                distance: aspect < 1 ? 2.74 : 2.49,
+                lift: aspect < 1 ? 0.58 : 0.215,
+                shoulder: aspect < 1 ? 0 : -0.775,
+                eyes: 0.96,
+              }
+            : {
+                anchor: 0.765 - crouch,
+                distance: aspect < 1 ? 4.7 : p.cat ? 4.27 : 3.89,
+                lift: (p.cat ? 1.16 : 0.746) - crouch * 0.52 + Math.min(0.48, p.speed * 0.032),
+                shoulder: aspect < 1 ? 0 : p.cat ? 0.923 : 0.47,
+                eyes: this.v.rules.eyes - crouch + 0.23 * jump,
+              };
     return {
       wolf: p,
       marked: marked(this.v, p),

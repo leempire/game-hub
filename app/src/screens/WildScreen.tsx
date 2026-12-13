@@ -10,7 +10,7 @@ import { wildColors as c } from '../theme';
 import { Hunt, defaults, type Options } from '../wild/hunt';
 import { Habitat, type Save, type WildRegion, type Command } from '../wild/sim';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { lakeArt } from '../wild/lake';
+import { lakeArt, oceanArt } from '../wild/lake';
 import { skyArt } from '../wild/highlands';
 import { frostArt, wildArt } from '../wild/art';
 import { soundscape } from '../wild/sound';
@@ -72,6 +72,7 @@ function Roam({ game, exit, reload, change }: RoamProps) {
           <>
             {!state.ready ? (
               <Loading
+                ocean={!!state.wolf.pod}
                 snow={!!state.wolf.cat}
                 water={!!state.wolf.water}
                 sky={!!state.wolf.air}
@@ -91,20 +92,31 @@ function Roam({ game, exit, reload, change }: RoamProps) {
 }
 
 function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> {
-  const snow = animal === 'leopard',
+  const ocean = animal === 'orca',
+    snow = animal === 'leopard',
     sky = animal === 'eagle',
     water = animal === 'otter';
   return {
-    prefs: snow
-      ? 'wild.leopard.options.v1'
-      : water
-        ? 'wild.otter.options.v1'
-        : sky
-          ? 'wild.eagle.options.v1'
-          : 'wild.options.v1',
-    path: snow ? '/api/wild/leopard' : water ? '/api/wild/otter' : sky ? '/api/wild/eagle' : '/api/wild',
+    prefs: ocean
+      ? 'wild.orca.options.v1'
+      : snow
+        ? 'wild.leopard.options.v1'
+        : water
+          ? 'wild.otter.options.v1'
+          : sky
+            ? 'wild.eagle.options.v1'
+            : 'wild.options.v1',
+    path: ocean
+      ? '/api/wild/orca'
+      : snow
+        ? '/api/wild/leopard'
+        : water
+          ? '/api/wild/otter'
+          : sky
+            ? '/api/wild/eagle'
+            : '/api/wild',
     create({ world, ...save }, raw, send, remember) {
-      const audio = soundscape(sky, water, snow);
+      const audio = soundscape(sky, water, snow, ocean);
       const game = new Hunt(
         new Habitat(world),
         save,
@@ -112,7 +124,7 @@ function journey(animal: Animal): SessionAdapter<Save & { world: WildRegion }, C
         send,
         audio,
         remember,
-        snow ? frostArt : water ? lakeArt : sky ? skyArt : wildArt,
+        ocean ? oceanArt : snow ? frostArt : water ? lakeArt : sky ? skyArt : wildArt,
       );
       return {
         game,
@@ -129,6 +141,7 @@ const adventures = {
   eagle: journey('eagle'),
   otter: journey('otter'),
   leopard: journey('leopard'),
+  orca: journey('orca'),
 };
 const lastAnimal = 'wild.animal.v1';
 
@@ -139,7 +152,8 @@ export default function WildScreenWrapper() {
     void AsyncStorage.getItem(lastAnimal)
       .catch(() => null)
       .then((a) => {
-        if (mounted) setAnimal(a === 'leopard' || a === 'otter' || a === 'eagle' ? a : 'wolf');
+        if (mounted)
+          setAnimal(a === 'orca' || a === 'leopard' || a === 'otter' || a === 'eagle' ? a : 'wolf');
       });
     return () => {
       mounted = false;
@@ -201,7 +215,12 @@ function WildSession({ animal, change }: { animal: Animal; change: ChangeAnimal 
           <SwitchAnimal animal={animal} change={change} small />
         </View>
       ) : (
-        <Loading snow={animal === 'leopard'} water={animal === 'otter'} sky={animal === 'eagle'} />
+        <Loading
+          ocean={animal === 'orca'}
+          snow={animal === 'leopard'}
+          water={animal === 'otter'}
+          sky={animal === 'eagle'}
+        />
       )}
     </View>
   );

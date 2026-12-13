@@ -1,7 +1,7 @@
 """碧流湖。换气、鱼群运动、捕食与采贝全部只使用固定步长和玩家输入。"""
 
 import math
-from . import wild
+from . import wild, wild_pod
 from .landscape import clamp
 from .wild_lake_world import FISHING as H, LAKE as R, WATER as W
 
@@ -34,17 +34,17 @@ def _distance(s, a):
     return math.sqrt((s["x"] - a["x"]) ** 2 + (s["y"] - a["y"]) ** 2 + (s["z"] - a["z"]) ** 2)
 
 
-def _target(s, heading):
+def _target(s, heading, water=W):
     nearest, score = -1, math.inf
     for i, a in enumerate(s["beasts"]):
-        if a["down"] or abs(s["y"] - a["y"]) > W["drop"]:
+        if a["down"] or abs(s["y"] - a["y"]) > water["drop"]:
             continue
         d = _distance(s, a)
-        if d > W["cast"]:
+        if d > water["cast"]:
             continue
         yaw = math.atan2(a["x"] - s["x"], s["z"] - a["z"])
         delta = abs((yaw - heading + math.pi) % math.tau - math.pi)
-        if delta > W["focus"]:
+        if delta > water["focus"]:
             continue
         cost = delta * 17 + d * 0.37
         if cost < score:
@@ -53,6 +53,7 @@ def _target(s, heading):
 
 
 def _school(w, s):
+    H = w.data["hunt"]
     tick = s["tick"]
     alert = wild.factor(s, 1, H)
     for i, a in enumerate(s["beasts"]):
@@ -68,14 +69,23 @@ def _school(w, s):
         k, hx, hz = w.data["spawns"][i]
         fish = w.data["species"][k]
         d = _distance(s, a)
-        if s["leap"] and not s["hit"] and d <= H["touch"] + fish["size"]:
+        if (
+            s["leap"]
+            and not s["hit"]
+            and d <= H["touch"] + fish["size"]
+            and ("pod" not in s or s["water"]["target"] in (-1, i))
+        ):
             x, z = a["x"] - 0.5 * dx, a["z"] - 0.5 * dz
             y = (s["y"] + a["y"]) * 0.5
             if y > w.terrain(x, z) and not w.blocked(x, y, z, 0.065):
                 surprise = a["flight"] <= tick or tick - a["alarm"] <= H["ambush"]
                 s["hit"] = True
                 wild._capture(w, s, a, k, surprise)
+                if "pod" in s:
+                    wild_pod.sweep(w, s, i)
                 continue
+        if "pod" in s and wild_pod.corral(w, s, i, a):
+            continue
         if d < fish["alert"] * alert:
             if tick >= a["flight"]:
                 a["alarm"] = tick
@@ -106,6 +116,7 @@ def _school(w, s):
 
 
 def _riverbed(w, s, p):
+    H, W = w.data["hunt"], w.data["water"]
     if not p["deep"] and s["y"] <= -W["deep"]:
         p["deep"] = True
         wild._story(s, H)
@@ -120,6 +131,7 @@ def _riverbed(w, s, p):
 
 
 def _step(w, s, ax, az, flags):
+    H, R, W = w.data["hunt"], w.rules, w.data["water"]
     s["tick"] += 1
     p = s["water"]
     yaw = math.atan2(ax, -az) if ax or az else s["yaw"]
@@ -135,7 +147,7 @@ def _step(w, s, ax, az, flags):
         s["energy"] -= H["cost"]
         s["hit"] = False
         s["ready"] = s["tick"] + H["cooldown"]
-        p["target"] = _target(s, yaw)
+        p["target"] = _target(s, yaw, W)
         s["yaw"] = yaw
     dash = bool(s["leap"])
     down = bool(flags & 1) and not (dash or p["gasping"])
@@ -185,6 +197,8 @@ def _step(w, s, ax, az, flags):
         if not p["oxygen"]:
             p["gasping"] = True
             s["leap"] = 0
+    if "pod" in s:
+        wild_pod.step(w, s, flags, yaw)
     _school(w, s)
     _riverbed(w, s, p)
     wild._sites(w, s)

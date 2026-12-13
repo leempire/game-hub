@@ -1,3 +1,4 @@
+import { packStep, sweep, corral } from './pod';
 import { angle, clamp } from '../ridge/world';
 import type { Beast, Habitat, Wolf } from './sim';
 
@@ -57,6 +58,7 @@ function school(
   w: Habitat,
   s: Wolf,
   alert: number,
+  story: () => void,
   capture: (a: Beast, k: number, surprise: boolean) => void,
 ) {
   const tick = s.tick,
@@ -75,16 +77,23 @@ function school(
     }
     const fish = species[k],
       d = fishDistance(s, a);
-    if (s.leap && !s.hit && d <= h.touch + fish.size) {
+    if (
+      s.leap &&
+      !s.hit &&
+      d <= h.touch + fish.size &&
+      (!s.pod || s.water!.target === -1 || s.water!.target === i)
+    ) {
       const x = a.x - 0.5 * dx,
         z = a.z - 0.5 * dz,
         y = (s.y + a.y!) * 0.5;
       if (y > w.height(x, z) && !w.blocked(x, y, z, 0.065)) {
         s.hit = true;
         capture(a, k, a.flight <= tick || tick - a.alarm <= h.ambush);
+        if (s.pod) sweep(w, s, i, capture, story);
         continue;
       }
     }
+    if (s.pod && corral(w, s, i, a)) continue;
     if (d < fish.alert * alert) {
       if (tick >= a.flight) a.alarm = tick;
       a.flight = tick + h.aggro;
@@ -214,7 +223,8 @@ export function swim(
       s.leap = 0;
     }
   }
-  school(w, s, factor(1), capture);
+  if (s.pod) packStep(w, s, flags, yaw, story);
+  school(w, s, factor(1), story, capture);
   if (!p.deep && s.y <= -f.deep) {
     p.deep = true;
     story();

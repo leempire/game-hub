@@ -279,7 +279,8 @@ export async function createScene(
           visible,
           main.eye,
           reflect ? 0.35 : high ? 0.75 : 0.51,
-          reflect ? 'mirror' : submerged ? 'dive' : 'shore',
+          // 深海里能从水面看见远端海沟，提前剔除深层地块会露出天空。
+          reflect ? 'mirror' : submerged ? 'dive' : art.frost ? undefined : 'shore',
           submerged ? 64 : Infinity,
         );
       } else {

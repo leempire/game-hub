@@ -6,6 +6,7 @@ import type { WildFrame } from './art';
 import type { Habitat } from './sim';
 import { otter, otterRig } from './otter';
 import { fish, fishRig } from './shoal';
+import { orca, orcaRig, froth, reef, floe } from './orca';
 import { kelp } from './kelp';
 
 // 蚌壳围绕铰链打开。拾取前一颗珍珠反光，拾取后的空壳仍是回游时的地标。
@@ -97,29 +98,35 @@ export const lakeArt: LandscapeArt = {
   field: kelp,
   cast(device, valley, high) {
     const w = valley as Habitat;
-    const head = otter(high).upload(device);
-    const silhouette = high ? otter(false).upload(device) : head;
-    const models = (detail: boolean) => [0, 1, 2].map((i) => fish(i, detail).upload(device));
+    const sea = !!w.data.pod;
+    const shape = (detail: boolean) => (sea ? orca(device, detail) : otter(detail).upload(device));
+    const head = shape(high),
+      silhouette = high ? shape(false) : head;
+    const calf = sea ? orca(device, false, true) : null;
+    const ring = sea ? froth().upload(device) : null;
+    const models = (detail: boolean) => [0, 1, 2].map((i) => fish(i, detail, sea).upload(device));
     const close = models(true),
       far = models(false);
-    const shell = mussel(false).upload(device),
-      opened = mussel(true).upload(device);
+    const bed = sea ? reef : mussel;
+    const shell = bed(false).upload(device),
+      opened = bed(true).upload(device);
     const beads = pearls().upload(device);
     const places = w.data.places.map(({ x: x0, z: z0, yaw }, i) => {
-      const x = x0 - 4.96 * Math.cos(yaw) - 1.2 * Math.sin(yaw),
-        z = z0 - 4.96 * Math.sin(yaw) + 1.2 * Math.cos(yaw);
+      const gap = sea ? 14 : 4.96;
+      const x = x0 - gap * Math.cos(yaw) - 1.2 * Math.sin(yaw),
+        z = z0 - gap * Math.sin(yaw) + 1.2 * Math.cos(yaw);
       return {
         x,
         y: 0.07,
         z,
-        radius: 2.45,
-        shape: lodge(i + 371).upload(device),
+        radius: sea ? 5 : 2.45,
+        shape: (sea ? floe(i) : lodge(i + 371)).upload(device),
         pose: pose([x, 0.07, z]),
       };
     });
     const shells = w.data.water!.shells.map(([x, z], i) => {
       const y = w.height(x, z) + 0.124;
-      return { x, y, z, radius: 1.1, pose: pose([x, y, z], i * 3.48), reflect: false };
+      return { x, y, z, radius: sea ? 3.3 : 1.1, pose: pose([x, y, z], i * 3.48), reflect: false };
     });
     return (frame, eye, hide) => {
       const f = frame as WildFrame;
@@ -131,22 +138,69 @@ export const lakeArt: LandscapeArt = {
           x: s.x,
           y: s.y,
           z: s.z,
-          radius: 2.3,
+          radius: sea ? 4.2 : 2.3,
           shape: head,
           shadow: silhouette,
-          pose: otterRig(s, f.clock, f.heading, f.gaze),
+          pose: sea
+            ? orcaRig(s, f.clock, f.heading, p.vy, s.meters * 0.58 + f.clock * 1.91, 1)
+            : otterRig(s, f.clock, f.heading, f.gaze),
           reflect: false,
         });
       }
+      if (s.pod && calf && ring) {
+        const a = s.pod;
+        if (Math.hypot(eye[0] - a.x, eye[1] - a.y, eye[2] - a.z) > 2.45)
+          list.push({
+            x: a.x,
+            y: a.y,
+            z: a.z,
+            radius: 3.8,
+            pose: orcaRig(a, f.clock, a.yaw, 0, f.clock * 4.72, 0.76),
+            shape: calf,
+            reflect: false,
+          });
+        if (a.school >= 0) {
+          const rig = skeleton(),
+            r = 3.71 + 2.4 * Math.max(0, 1 - (s.tick - a.begin) / w.data.pod!.roundup);
+          for (let i = 0; i < 22; i++) {
+            const phase = i * 2.4 + f.clock * 1.25;
+            const h = ((i * 0.18 + f.clock * 0.52) % 1) - 0.5;
+            rig.put(
+              i,
+              identity,
+              [a.cx + r * Math.cos(phase), Math.min(0.01, a.cy + 4 * h), a.cz + r * Math.sin(phase)],
+              phase,
+              0,
+              0,
+              a.formed ? 1.76 : 1.15,
+            );
+          }
+          list.push({
+            x: a.cx,
+            y: a.cy,
+            z: a.cz,
+            radius: 9,
+            shape: ring,
+            pose: rig.bones,
+            shadow: false,
+            reflect: false,
+          });
+        }
+      }
       for (const home of places) {
         const d = Math.hypot(home.x - eye[0], home.z - eye[2]);
-        if (d > 2.1 && d < 66 && Math.hypot(home.x - s.x, home.z - s.z) > 2.26) list.push(home);
+        if (
+          d > (sea ? 5 : 2.1) &&
+          d < (sea ? 120 : 66) &&
+          Math.hypot(home.x - s.x, home.z - s.z) > (sea ? 5.5 : 2.26)
+        )
+          list.push(home);
       }
       for (let i = 0; i < s.beasts.length; i++) {
         const a = s.beasts[i];
         if (a.down) continue;
         const d = (a.x - eye[0]) ** 2 + (a.z - eye[2]) ** 2 + (a.y! - eye[1]) ** 2;
-        if (d > (high ? 46 : 32) ** 2) continue;
+        if (d > (sea ? (high ? 61 : 49) : high ? 46 : 32) ** 2) continue;
         const k = w.data.spawns[i][0];
         list.push({
           x: a.x,
@@ -171,7 +225,8 @@ export const lakeArt: LandscapeArt = {
           const bubbles = skeleton();
           for (let j = 0; j < 16; j++) {
             const t = ((j + f.clock * 2.54) % 16) / 16;
-            const y = point.y + 0.44 + t * Math.min(6, -point.y - 0.59);
+            const y =
+              point.y + (sea ? 2.6 : 0.44) + t * Math.min(sea ? 13 : 6, -point.y - (sea ? 2.84 : 0.59));
             const r = 0.036 + 0.21 * t;
             bubbles.put(
               j,
@@ -217,4 +272,12 @@ export const lakeArt: LandscapeArt = {
       return list;
     };
   },
+};
+
+export const oceanArt: LandscapeArt = {
+  ...lakeArt,
+  label: '野境追踪三维北岬鲸湾',
+  frost: true,
+  textures: {},
+  sun: norm([0.52, 0.77, -0.38]),
 };
