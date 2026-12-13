@@ -1,0 +1,97 @@
+"""野境追踪的账号存档。只接收输入、已发现的巢穴编号与天赋编号。"""
+import hashlib
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+
+from app.database import get_conn
+from app.game import wild
+from app.game.wild_world import DENS, HUNT, Range
+from app.security import get_current_user_id
+
+router = APIRouter(prefix='/api/wild', tags=['wild'])
+Axis = Annotated[StrictInt, Field(ge=-100, le=100)]
+Frames = Annotated[StrictInt, Field(ge=1, le=200)]
+Flags = Annotated[StrictInt, Field(ge=0, le=7)]
+
+
+@lru_cache(maxsize=1)
+def region():
+    return Range(Path(wild.__file__).with_name('wild_land.bin').read_bytes())
+
+
+class Command(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    revision: StrictInt = Field(ge=0, le=2**53-1)
+    orders: list[tuple[Frames, Axis, Axis, Flags]] = Field(default_factory=list, max_length=200)
+    travel: StrictInt | None = Field(None, ge=0, lt=len(DENS))
+    learn: StrictInt | None = Field(None, ge=0, lt=len(HUNT['talents']))
+
+    @model_validator(mode='after')
+    def validate_batch(self):
+        if self.travel is not None and self.learn is not None:
+            raise ValueError('请分开执行')
+        if not self.orders and self.travel is None and self.learn is None:
+            raise ValueError('缺少操作')
+        if sum(order[0] for order in self.orders) > 200:
+            raise ValueError('单次最多提交 200 帧')
+        return self
+
+
+def _load(conn, uid):
+    row = conn.execute('SELECT * FROM wild_tracks WHERE user_id=?', (uid,)).fetchone()
+    if not row:
+        return dict(revision=0, state=wild.start(region())), ''
+    return dict(revision=row['revision'], state=json.loads(row['state_json'])), row['receipt']
+
+
+@router.get('')
+def load(uid: int = Depends(get_current_user_id)):
+    conn = get_conn()
+    try:
+        return dict(_load(conn, uid)[0], world=region().data)
+    finally:
+        conn.close()
+
+
+@router.post('')
+def command(action: Command, uid: int = Depends(get_current_user_id)):
+    digest = hashlib.sha256(action.model_dump_json().encode()).hexdigest()
+    conn = get_conn()
+    try:
+        data, last = _load(conn, uid)
+        if action.revision != data['revision']:
+            if last == digest:
+                return data
+            raise HTTPException(409, '另一处已更新足迹，请重新载入')
+        state = data['state']
+        wild.advance(region(), state, action.orders)
+        try:
+            if action.learn is not None:
+                wild.learn(state, action.learn)
+            if action.travel is not None:
+                wild.travel(region(), state, action.travel)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+
+        # 确认操作时再获取写锁。两个设备同时恢复相同的存档也只能写入一次。
+        cur = conn.execute("""
+            INSERT INTO wild_tracks (user_id, revision, state_json, receipt)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,
+                state_json=excluded.state_json, receipt=excluded.receipt WHERE wild_tracks.revision=?
+        """, (uid, action.revision + 1, json.dumps(state, separators=(',', ':')), digest, action.revision))
+        if cur.rowcount != 1:
+            saved, receipt = _load(conn, uid)
+            if receipt == digest:
+                return saved
+            raise HTTPException(409, '另一处已更新足迹，请重新载入')
+        conn.commit()
+        data['revision'] += 1
+        return data
+    finally:
+        conn.close()

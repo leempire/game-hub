@@ -3,7 +3,8 @@ import { clamp, type Lens, type Shot, type Trip, type Valley } from './world';
 
 export type Quality = 'high' | 'low';
 export interface Frame {
-  trip: Trip;
+  trip: Pick<Trip, 'x' | 'y' | 'z' | 'vy' | 'yaw' | 'meters' | 'tick'>;
+  mount?: { anchor: number; lift: number; distance: number; shoulder: number; eyes: number };
   lens: Lens;
   photo: boolean;
   shot?: Shot;
@@ -14,7 +15,7 @@ export interface Frame {
 }
 
 export function camera(v: Valley, frame: Frame, aspect: number) {
-  const { trip: p, photo, shot } = frame;
+  const { trip: p, photo, shot, mount } = frame;
   const { yaw, pitch, zoom } = shot ?? frame.lens;
   const s = Math.sin(yaw),
     c = Math.cos(yaw),
@@ -29,14 +30,14 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
   let eye: V3,
     hide = !!(shot || photo);
   if (shot) eye = [shot.x, shot.y, shot.z];
-  else if (photo) eye = [p.x, p.y + v.rules.eyes, p.z];
+  else if (photo) eye = [p.x, p.y + (mount?.eyes ?? v.rules.eyes), p.z];
   else {
-    const anchor: V3 = [p.x, swimming ? 0.34 : p.y + 1.245, p.z];
-    const length = frame.title ? 6.82 : 5.05;
-    const shoulder = frame.title ? -1.84 : 0.62;
+    const anchor: V3 = [p.x, swimming ? 0.34 : p.y + (mount?.anchor ?? 1.245), p.z];
+    const length = mount?.distance ?? (frame.title ? 6.82 : 5.05);
+    const shoulder = mount?.shoulder ?? (frame.title ? -1.84 : 0.62);
     const offset: V3 = [
       -dir[0] * length + shoulder * c,
-      0.93 - dir[1] * length,
+      (mount?.lift ?? 0.93) - dir[1] * length,
       -dir[2] * length + shoulder * s,
     ];
     eye = anchor;
@@ -49,7 +50,7 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
     }
     if (Math.hypot(eye[0] - p.x, eye[2] - p.z) < 0.67) {
       hide = true;
-      eye = [p.x, p.y + v.rules.eyes, p.z];
+      eye = [p.x, p.y + (mount?.eyes ?? v.rules.eyes), p.z];
     }
   }
   const half = Math.tan(fov * 0.5),

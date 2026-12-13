@@ -47,6 +47,7 @@ import { getSocialSummary } from './contacts';
 import useForegroundPolling from './useForegroundPolling';
 import AdminScreen from './screens/AdminScreen';
 import HistoryScreen from './screens/HistoryScreen';
+import WildScreenWrapper from './screens/WildScreen';
 import RidgeScreenWrapper from './screens/RidgeScreen';
 import CapeScreenWrapper from './screens/CapeScreen';
 import RevolutionScreen from './screens/RevolutionScreen';
@@ -63,6 +64,7 @@ export type RootStackParamList = {
   Auth: undefined;
   MainTabs: undefined;
   Cape: undefined;
+  Wild: undefined;
   Ridge: undefined;
   Revolution: undefined;
   Lighthouse: undefined;
@@ -603,6 +605,12 @@ export default function AppNavigation() {
       ) : (
         <>
           <Stack.Screen name="MainTabs" component={MainTabs} />
+          <Stack.Screen
+            name="Wild"
+            component={WildScreenWrapper}
+            options={{ headerShown: false, title: '野境追踪', orientation: 'landscape',
+              navigationBarHidden: true, gestureEnabled: false }}
+          />
           <Stack.Screen
             name="Ridge"
             component={RidgeScreenWrapper}

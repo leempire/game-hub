@@ -92,8 +92,8 @@ export function Gradient({ vertical = false, id = 'ridgeVeil' }: { vertical?: bo
         <Defs>
           <LinearGradient id={id} x1="0%" y1={vertical ? '100%' : '0%'} x2={vertical ? '0%' : '100%'} y2="0%">
             <Stop offset="0" stopColor={c.deep} stopOpacity=".97" />
-            <Stop offset={vertical ? '.25' : '.22'} stopColor={c.deep} stopOpacity=".76" />
-            <Stop offset={vertical ? '.6' : '.54'} stopColor={c.deep} stopOpacity=".12" />
+            <Stop offset={vertical ? 0.25 : 0.22} stopColor={c.deep} stopOpacity=".76" />
+            <Stop offset={vertical ? 0.6 : 0.54} stopColor={c.deep} stopOpacity=".12" />
             <Stop offset="1" stopColor={c.deep} stopOpacity="0" />
           </LinearGradient>
         </Defs>

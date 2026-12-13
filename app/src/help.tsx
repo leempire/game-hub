@@ -42,7 +42,16 @@ export const FRUIT_BELL_HELP = {
   },
 } satisfies Record<'classic' | 'simple', HelpEntry>;
 
-export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge', HelpEntry> = {
+export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild', HelpEntry> = {
+  wild: {
+    title: '野境追踪 · 迁徙指南',
+    sections: [
+      { heading: '找到第一只雪兔', body: '左摇杆移动，拖动空白处环视。嗅闻会引出金色足迹。上推摇杆接近猎物，扑跃亮起时按下。距离随目标速度变化，隔着树或石头仍可能扑空。' },
+      { heading: '利用风向', body: '风从你吹向猎物时，气味会使它提前警觉。切换潜行，或绕到下风处靠近。受惊的赤鹿和北山羊需要在减速期间再扑一次，潜伏突袭可以一次捕获。' },
+      { heading: '回巢与成长', body: '捕获可补充饱食与携带口粮。走近巢穴或打开地图回巢，口粮就会存入巢中。发现巢穴和追猎可积累经验，点左上角等级分配天赋点。按故事线索追寻族群，重聚后仍能继续探索。' },
+      { heading: '键鼠操作', body: 'WASD 移动，Shift 疾跑，C 潜行，空格扑跃，F 嗅闻，X 转向踪迹，V 切换视角。M 地图，J 故事，B 天赋，P 暂停。' },
+    ],
+  },
   ridge: {
     title: '雾岭行记野外指南',
     sections: [

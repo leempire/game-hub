@@ -50,6 +50,7 @@ const LINKING = {
       History: 'history',
       Competition: 'competition',
       Cape: 'cape',
+      Wild: 'wild',
       Ridge: 'ridge',
       Revolution: 'revolution',
       Lighthouse: 'lighthouse',

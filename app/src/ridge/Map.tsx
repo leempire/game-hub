@@ -6,7 +6,7 @@ import { meters, type Valley } from './world';
 import { Key, s, type Layout } from './ui';
 
 // 三角网格与高程线相交。绘制数据从本次收到的地图提取，和实际可达区域始终对齐。
-function contours(v: Valley) {
+function contours(v: Valley, roads: boolean) {
   const limit = v.data.limit;
   const step = 18;
   const paths = ['', '', '', '', '', '', ''];
@@ -44,13 +44,22 @@ function contours(v: Valley) {
       triangle(a, b, d);
       triangle(b, e, d);
     }
-  for (let z = -limit; z < limit; z += v.step)
-    for (let x = -limit; x < limit; x += v.step)
-      if (v.trail(x, z) > 0.47) road += 'M' + n(x) + ' ' + n(z) + 'h3v3h-3Z';
+  if (roads)
+    for (let z = -limit; z < limit; z += v.step)
+      for (let x = -limit; x < limit; x += v.step)
+        if (v.trail(x, z) > 0.47) road += 'M' + n(x) + ' ' + n(z) + 'h3v3h-3Z';
   return { paths, lake, road };
 }
-const Terrain = memo(function Terrain({ v, size }: { v: Valley; size: number }) {
-  const { paths, lake, road } = useMemo(() => contours(v), [v]);
+export const Terrain = memo(function Terrain({
+  v,
+  size,
+  roads = true,
+}: {
+  v: Valley;
+  size: number;
+  roads?: boolean;
+}) {
+  const { paths, lake, road } = useMemo(() => contours(v, roads), [v, roads]);
   const span = v.data.limit * 2;
   return (
     <Svg pointerEvents="none" width={size} height={size} viewBox={'0 0 ' + span + ' ' + span}>

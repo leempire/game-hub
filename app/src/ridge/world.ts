@@ -113,7 +113,7 @@ function decode(s: string, n: number) {
   return { heights, trails: buf.subarray(2 * n) };
 }
 
-export class Valley {
+export class Valley<T extends Region = Region> {
   readonly heights: Float32Array;
   readonly trails: Uint8Array;
   readonly side: number;
@@ -121,7 +121,7 @@ export class Valley {
   readonly half: number;
   readonly rules: Rules;
   private cells = new Map<number, Scenery[]>();
-  constructor(readonly data: Region) {
+  constructor(readonly data: T) {
     this.side = data.side;
     this.step = data.step;
     this.half = (data.side - 1) * 0.5;

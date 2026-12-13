@@ -1,0 +1,156 @@
+import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { StatusBar } from 'expo-status-bar';
+import { onConfirmLeave } from '../backGuard';
+import type { RootStackParamList } from '../navigation';
+import { useJourney, WorldView, type SessionAdapter } from '../WorldSession';
+import { wildColors as c } from '../theme';
+import { Hunt, defaults, type Options } from '../wild/hunt';
+import { Habitat, type Save, type WildRegion, type Command } from '../wild/sim';
+import { wildArt } from '../wild/art';
+import { soundscape } from '../wild/sound';
+
+import { Controls } from '../wild/Controls';
+import { Panels } from '../wild/Panels';
+import { Trailhead, Key, Loading, s } from '../wild/ui';
+
+function parse(raw: string | null): Options {
+  try {
+    const o = JSON.parse(raw ?? '{}') ?? {};
+    return {
+      sound: o.sound !== false,
+      first: o.first === true,
+      assist: o.assist !== false,
+      fps: o.fps === true,
+      quality: o.quality === 'low' ? 'low' : 'high',
+      sensitivity: [0.68, 1, 1.45].includes(o.sensitivity) ? o.sensitivity : 1,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+type RoamProps = { game: Hunt; exit: () => void; reload: () => void };
+
+function Roam({ game, exit, reload }: RoamProps) {
+  const state = useSyncExternalStore(game.subscribe, game.get);
+  return (
+    <WorldView
+      game={game}
+      quality={state.opts.quality}
+      prefix="wild"
+      background={c.deep}
+      failed={(problem, retry) => (
+        <View style={[s.fill, s.center, a.message]}>
+          <Text style={s.heading}>无法绘制河谷</Text>
+          <Text selectable numberOfLines={5} style={s.note}>
+            {problem}
+          </Text>
+          <View style={s.row}>
+            <Key label="返回游戏库" press={exit} />
+            <Key
+              label="尝试流畅画质"
+              main
+              press={() => {
+                game.option('quality', 'low');
+                retry();
+              }}
+            />
+          </View>
+        </View>
+      )}
+    >
+      {(layout) => {
+        const props = { ...layout, game, state, exit, reload };
+        return (
+          <>
+            {!state.ready ? (
+              <Loading percent={state.percent} />
+            ) : !state.active ? (
+              <Trailhead {...props} />
+            ) : (
+              !state.panel && <Controls {...props} />
+            )}
+            {state.ready && <Panels {...props} />}
+          </>
+        );
+      }}
+    </WorldView>
+  );
+}
+
+const adapter: SessionAdapter<Save & { world: WildRegion }, Command, Save, Hunt> = {
+  prefs: 'wild.options.v1',
+  path: '/api/wild',
+  create({ world, ...save }, raw, send, remember) {
+    const audio = soundscape();
+    const game = new Hunt(new Habitat(world), save, parse(raw), send, audio, remember, wildArt);
+    return {
+      game,
+      dispose() {
+        game.dispose();
+        audio.dispose();
+      },
+    };
+  },
+};
+
+export default function WildScreenWrapper() {
+  const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { game, failure, reload } = useJourney(adapter);
+  const leaving = useRef(false);
+  const exit = useCallback(() => {
+    leaving.current = true;
+    nav.popTo('MainTabs');
+  }, [nav]);
+  useEffect(() => {
+    const ask = () => {
+      if (leaving.current) return;
+      const st = game?.get();
+      if (!game || !st || !st.active || !st.ready) {
+        exit();
+        return;
+      }
+      if (st.panel) {
+        game.close();
+        return;
+      }
+      game.open('leave');
+    };
+    const native = nav.addListener('beforeRemove', (event) => {
+      if (Platform.OS === 'web' || leaving.current) return;
+      event.preventDefault();
+      ask();
+    });
+    const web = onConfirmLeave(ask);
+    return () => {
+      native();
+      web();
+    };
+  }, [nav, exit, game]);
+  return (
+    <View style={a.screen}>
+      <StatusBar hidden />
+      {game ? (
+        <Roam game={game} exit={exit} reload={reload} />
+      ) : failure ? (
+        <View style={[s.fill, s.center, a.message]}>
+          <Text style={s.heading}>暂时无法出发</Text>
+          <Text style={s.note}>{failure}</Text>
+          <View style={s.row}>
+            <Key label="返回游戏库" press={exit} />
+            <Key main label="重新连接" press={reload} />
+          </View>
+        </View>
+      ) : (
+        <Loading />
+      )}
+    </View>
+  );
+}
+const a = StyleSheet.create({
+  screen: { flex: 1, overflow: 'hidden', backgroundColor: c.deep },
+  message: { gap: 16, padding: 20, alignSelf: 'center', maxWidth: 560 },
+});

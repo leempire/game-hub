@@ -1,0 +1,441 @@
+import React, { useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { wildColors as c } from '../theme';
+import { Terrain } from '../ridge/Map';
+import { angle, clamp, meters } from '../ridge/world';
+import { GAME_HELP } from '../help';
+import { s, Key, Meter, type Layout, type Glyph } from './ui';
+import { rank, progress, points } from './sim';
+import type { Panel } from './hunt';
+const titles: Record<Exclude<Panel, null>, string> = {
+  map: '领地与追踪',
+  story: '迁徙故事',
+  learn: '狼的天赋',
+  settings: '画面与操作',
+  pause: '野境追踪',
+  leave: '返回游戏库',
+  sync: '同步足迹',
+  controls: '追踪指南',
+};
+
+function Talents({ game, state, width }: Layout) {
+  const v = game.v,
+    p = state.wolf;
+  const h = v.data.hunt,
+    tier = rank(v, p),
+    last = h.ranks[tier - 1],
+    next = h.ranks[tier];
+  const available = points(v, p);
+  const small = width < 395;
+  return (
+    <>
+      <View style={s.surface}>
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text style={[s.label, s.num]}>等级 {tier}</Text>
+          <Text testID="wild-points" style={[s.label, s.num, { color: c.honey }]}>
+            可用天赋点 {available}
+          </Text>
+        </View>
+        <Meter value={next ? (p.xp - last) / (next - last) : 1} height={7} color={c.honey} />
+        <Text numberOfLines={1} style={[s.desc, s.num]}>
+          {next ? '经验 ' + p.xp + ' / ' + next + '　升级获得 1 点' : '所有能力已掌握'}
+        </Text>
+      </View>
+      {h.talents.map((t, i) => {
+        const level = p.talents[i],
+          max = level >= t.cap;
+        return (
+          <View key={t.name} style={[s.row, s.surface, { paddingHorizontal: small ? 9 : 13 }]}>
+            <View style={{ flex: 1, gap: 5 }}>
+              <Text numberOfLines={1} style={[s.label, s.num]}>
+                {t.name}　{level}/{t.cap}
+              </Text>
+              <Text style={[s.desc, s.num, { fontSize: small ? 11.5 : 13 }]} numberOfLines={1}>
+                {t.desc} {level * t.step}
+                {t.unit}
+                {max ? '' : ' → ' + (level + 1) * t.step + t.unit}
+              </Text>
+            </View>
+            <Key
+              id={'learn-' + i}
+              press={() => game.learn(i)}
+              disabled={max || available === 0 || state.busy}
+              label={max ? '已满' : '提升'}
+              main={available > 0 && !max}
+              style={{ minWidth: 63, paddingHorizontal: 10 }}
+            />
+          </View>
+        );
+      })}
+      <Text style={s.note}>发现巢穴、完成故事和捕获猎物都能增加经验。潜行突袭还有额外经验。</Text>
+    </>
+  );
+}
+
+function Story({ game, state }: Layout) {
+  const p = state.wolf,
+    w = game.v;
+  const chapters = w.data.hunt.story;
+  const task = chapters[p.chapter];
+  const goal = task ? Math.min(progress(p)[task.field], task.goal) : 0;
+  return (
+    <>
+      <View style={s.surface}>
+        <Text style={[s.desc, s.num, { color: c.honey }]}>
+          {task ? '第 ' + (p.chapter + 1) + ' 段　/　共 ' + chapters.length + ' 段' : '终章　/　族群重聚'}
+        </Text>
+        <Text style={s.heading}>{task?.title ?? '一同越冬'}</Text>
+        <Text style={s.desc}>
+          {task?.text ??
+            '你在河湾留下的气味把族群带了回来。第一场雪来临时，巢中的食物足够大家一起度过寒夜。仍可回到原野，继续追猎。'}
+        </Text>
+        {task && (
+          <>
+            <Meter value={goal / task.goal} color={c.honey} />
+            <Text style={[s.label, s.num]} numberOfLines={1}>
+              {task.task}　{goal}/{task.goal}
+            </Text>
+            {task.field === 'stock' && (
+              <Text style={s.note}>走到任一巢穴中心或直接回巢，即可交出携带的口粮。</Text>
+            )}
+            <Key
+              id="waypoint"
+              label={'标记' + w.data.places[task.site].name}
+              icon="location-outline"
+              press={() => game.markSite(task.site)}
+              main
+            />
+          </>
+        )}
+      </View>
+      <View style={s.row}>
+        <Key id="story-map" icon="map-outline" press={() => game.open('map')} label="地图" style={a.flex} />
+        <Key
+          id="story-home"
+          icon="home-outline"
+          press={() => game.travel(0)}
+          label="回巢交粮"
+          disabled={state.busy}
+          style={a.flex}
+        />
+      </View>
+      <View style={s.surface}>
+        <Text style={[s.label, s.num]}>
+          携带 {p.carry}　巢中 {p.stock}　突袭 {p.hidden}
+        </Text>
+        <Text style={[s.desc, s.num]}>
+          探索 {Math.floor(p.meters)} m　巢穴 {p.found.length}/{w.data.places.length}
+        </Text>
+        {w.data.species.map((prey, i) => (
+          <View key={i} style={[s.row, { justifyContent: 'space-between' }]}>
+            <Text style={[s.label, s.num]}>
+              {prey.name} × {p.kills[i]}
+            </Text>
+            <Text style={[s.note, s.num]}>
+              每只 {prey.rations} 口粮 · {prey.xp} 经验
+            </Text>
+          </View>
+        ))}
+      </View>
+      {chapters
+        .slice(0, p.chapter)
+        .reverse()
+        .map((item) => (
+          <View key={item.title} style={s.surface}>
+            <Text style={[s.label, { color: c.leaf }]}>{item.title}　已完成</Text>
+            <Text style={s.desc}>{item.text}</Text>
+          </View>
+        ))}
+    </>
+  );
+}
+
+function MapPanel({ game, state, width, height }: Layout) {
+  const w = game.v,
+    p = state.wolf,
+    dens = w.data.places;
+  const nearest = dens.reduce((best, d, i) => (meters(p, d) < meters(p, dens[best]) ? i : best), 0);
+  const [index, pick] = useState(state.mark >= 0 ? state.mark : nearest);
+  const d = dens[index],
+    known = p.found.includes(index);
+  const wide = width > 536;
+  const size = Math.floor(
+    wide ? clamp(Math.min(width * 0.41, height - 126), 174, 308) : Math.min(280, width - 66),
+  );
+  const at = (x: number) => size * ((x / w.data.limit) * 0.5 + 0.5);
+  return (
+    <>
+      <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: 'center', gap: 14 }}>
+        <View style={{ width: size, height: size, borderRadius: 14, backgroundColor: c.bone }}>
+          <View style={{ borderRadius: 14, overflow: 'hidden' }}>
+            <Terrain v={w} size={size} roads={false} />
+          </View>
+          {dens.map((site, i) => {
+            const chosen = i === index;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={site.name}
+                key={i}
+                onPress={() => pick(i)}
+                testID={'wild-pin-' + i}
+                style={[
+                  s.center,
+                  {
+                    position: 'absolute',
+                    left: at(site.x) - 20,
+                    top: at(site.z) - 20,
+                    width: 40,
+                    height: 40,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    s.center,
+                    {
+                      borderWidth: chosen ? 2 : 1,
+                      borderColor: c.bone,
+                      borderRadius: 15,
+                      width: chosen ? 28 : 23,
+                      height: chosen ? 28 : 23,
+                      backgroundColor: chosen ? c.rust : p.found.includes(i) ? c.ink : c.ash,
+                    },
+                  ]}
+                >
+                  <Text style={[s.label, s.num, { fontSize: 12 }]}>{i + 1}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              left: at(p.x) - 8,
+              top: at(p.z) - 9,
+              transform: [{ rotate: angle(state.yaw) - 0.7854 + 'rad' }],
+            }}
+          >
+            <Ionicons name="navigate" color={c.clay} size={19} style={s.shadow} />
+          </View>
+        </View>
+        <View style={[{ gap: 7 }, wide ? { flex: 1 } : { alignSelf: 'stretch' }]}>
+          <Text style={[s.label, s.num]} numberOfLines={1}>
+            {index + 1}　{d.name}　{Math.ceil(meters(p, d))} m
+          </Text>
+          <Text style={s.desc}>{d.note}</Text>
+          <Key id="mark" label="标记方向" icon="location-outline" press={() => game.markSite(index)} />
+          <Key
+            id="travel"
+            label={known ? '回巢交粮' : '尚未抵达'}
+            main={known}
+            disabled={!known || state.busy}
+            icon={known ? 'home-outline' : 'lock-closed-outline'}
+            press={() => game.travel(index)}
+          />
+        </View>
+      </View>
+      <Text style={[s.label, { marginTop: 7 }]}>选择追踪目标</Text>
+      <View style={[s.row, { flexWrap: 'wrap' }]}>
+        {['最近的猎物', ...w.data.species.map((a) => a.name)].map((label, i) => (
+          <Key
+            key={i}
+            main={state.filter === i - 1}
+            label={label}
+            id={'filter-' + (i - 1)}
+            style={{ paddingHorizontal: 12 }}
+            press={() => game.select(i - 1)}
+          />
+        ))}
+      </View>
+      {w.data.species.map((a) => (
+        <Text key={a.name} style={s.desc}>
+          {a.name} · {dens[a.site].name}　{a.note}
+        </Text>
+      ))}
+    </>
+  );
+}
+
+function Settings({ game, state, full, fullscreen }: Layout) {
+  const o = state.opts;
+  return (
+    <>
+      <View style={s.row}>
+        {(['low', 'high'] as const).map((q) => (
+          <Key
+            key={q}
+            label={q === 'high' ? '精细画质' : '流畅画质'}
+            id={q}
+            main={o.quality === q}
+            style={a.flex}
+            press={() => {
+              if (o.quality !== q) game.option('quality', q);
+            }}
+          />
+        ))}
+      </View>
+      {(
+        [
+          ['first', '第一人称'],
+          ['assist', '追踪辅助'],
+          ['sound', '声音'],
+          ['fps', '显示帧率'],
+        ] as const
+      ).map(([k, label]) => (
+        <Pressable
+          key={k}
+          testID={'wild-opt-' + k}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: o[k] }}
+          onPress={() => game.option(k, !o[k])}
+          style={({ pressed }) => [
+            s.surface,
+            s.row,
+            { minHeight: 48, justifyContent: 'space-between', opacity: pressed ? 0.7 : 1 },
+          ]}
+        >
+          <Text style={s.label}>{label}</Text>
+          <Text style={[s.label, { color: o[k] ? c.honey : c.mist }]}>{o[k] ? '已开启' : '已关闭'}</Text>
+        </Pressable>
+      ))}
+      <Text style={s.note}>
+        开启辅助后，嗅闻时上推摇杆会跟随前方目标。拖动镜头可以暂时接管。帧率只统计实际绘制的画面。
+      </Text>
+      <Text style={s.label}>镜头灵敏度</Text>
+      <View style={s.row}>
+        {[0.68, 1, 1.45].map((k, i) => (
+          <Key
+            key={k}
+            label={['低', '中', '高'][i]}
+            press={() => game.option('sensitivity', k)}
+            style={a.flex}
+            main={o.sensitivity === k}
+          />
+        ))}
+      </View>
+      {Platform.OS === 'web' && (
+        <Key
+          label={full ? '退出全屏' : '全屏显示'}
+          press={fullscreen}
+          icon={full ? 'contract-outline' : 'expand-outline'}
+        />
+      )}
+    </>
+  );
+}
+
+function Pause({ game, state, width }: Layout) {
+  const nav: [Exclude<Panel, null>, string, Glyph][] = [
+    ['map', '领地地图', 'map-outline'],
+    ['story', '迁徙故事', 'book-outline'],
+    ['learn', '狼的天赋', 'sparkles-outline'],
+    ['settings', '画面设置', 'options-outline'],
+    ['controls', '追踪指南', 'help-circle-outline'],
+    ['leave', '返回游戏库', 'exit-outline'],
+  ];
+  return (
+    <>
+      <Text style={[s.desc, s.num]} testID="wild-summary" numberOfLines={1}>
+        {state.saving ? '正在保存…' : '已保存'}　等级 {rank(game.v, state.wolf)}　储粮 {state.wolf.stock}
+      </Text>
+      <Key id="resume" label="继续追踪" icon="play" press={() => game.close()} main />
+      <View style={[s.row, { flexWrap: 'wrap' }]}>
+        {nav.map(([k, label, icon]) => (
+          <Key
+            key={k}
+            id={'to-' + k}
+            label={label}
+            icon={icon}
+            style={{ width: width < 381 ? '100%' : '48%', flexGrow: 1, paddingHorizontal: 7 }}
+            press={() => game.open(k)}
+          />
+        ))}
+      </View>
+    </>
+  );
+}
+
+export function Panels(props: Layout) {
+  const { state, game, width, height, reload, exit } = props;
+  const { panel } = state;
+  if (!panel) return null;
+  const large = panel === 'map';
+  const fixed = panel === 'sync';
+  return (
+    <View style={[s.fill, s.center, { backgroundColor: c.fog, padding: 9 }]}>
+      <View
+        testID={'wild-panel-' + panel}
+        style={[a.panel, { width: Math.min(width - 18, large ? 687 : 489), maxHeight: height - 18 }]}
+      >
+        <View
+          style={[s.row, { paddingHorizontal: 15, height: 51, borderBottomWidth: 1, borderColor: c.faint }]}
+        >
+          <Ionicons name="paw" color={c.honey} size={19} />
+          <Text numberOfLines={1} style={[s.heading, { fontSize: 18, flex: 1 }]}>
+            {titles[panel]}
+          </Text>
+          {!fixed && (
+            <Pressable
+              testID="wild-close"
+              accessibilityRole="button"
+              accessibilityLabel="关闭"
+              disabled={state.busy}
+              onPress={() => game.close()}
+              style={[s.center, { height: 44, width: 44, marginRight: -10 }]}
+            >
+              <Ionicons name="close" color={c.bone} size={25} />
+            </Pressable>
+          )}
+        </View>
+        <ScrollView key={panel} style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10, padding: 14 }}>
+          {panel === 'pause' ? (
+            <Pause {...props} />
+          ) : panel === 'story' ? (
+            <Story {...props} />
+          ) : panel === 'map' ? (
+            <MapPanel {...props} />
+          ) : panel === 'learn' ? (
+            <Talents {...props} />
+          ) : panel === 'settings' ? (
+            <Settings {...props} />
+          ) : panel === 'controls' ? (
+            GAME_HELP.wild.sections.map((t) => (
+              <View style={s.surface} key={t.heading}>
+                <Text style={[s.label, { color: c.honey }]}>{t.heading}</Text>
+                <Text style={s.desc}>{t.body}</Text>
+              </View>
+            ))
+          ) : panel === 'sync' ? (
+            <>
+              <Text style={s.desc}>{state.error}</Text>
+              <Key id="retry" label="重试保存" main press={() => game.retry()} />
+              <Key label="读取上次存档" press={reload} />
+              <Key label="放弃未保存进度并返回" press={exit} />
+            </>
+          ) : (
+            <>
+              <Text style={s.desc}>
+                {state.saving ? '正在同步本次足迹，请稍候。' : '足迹和口粮已保存。下次可以从这里继续。'}
+              </Text>
+              <Key id="exit" label="返回游戏库" press={exit} disabled={state.saving} main />
+              <Key label="留在河谷" press={() => game.close()} />
+            </>
+          )}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+const a = StyleSheet.create({
+  panel: {
+    backgroundColor: c.deep,
+    borderWidth: 1,
+    borderColor: c.line,
+    borderRadius: 19,
+    overflow: 'hidden',
+  },
+  flex: { flexGrow: 1, flexBasis: 0, paddingHorizontal: 8 },
+});

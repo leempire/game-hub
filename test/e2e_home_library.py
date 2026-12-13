@@ -19,7 +19,7 @@ def main():
         expect(query).to_be_visible()
         expect(by("game-card-revolution")).to_be_visible()
         total = cards.count()
-        assert total >= 31
+        assert total >= 32
 
         def tap(key):
             by(key).tap()
@@ -84,8 +84,9 @@ def main():
         expect(by("game-card-starfall")).to_be_visible()
         tap("home-reset")
         tap("home-category-single")
-        expect(cards).to_have_count(4)
-        for solo in ("lighthouse", "revolution", "cape", "ridge"):
+        standalone = ("lighthouse", "revolution", "cape", "ridge", "wild")
+        expect(cards).to_have_count(len(standalone))
+        for solo in standalone:
             expect(by("game-card-" + solo)).to_be_visible()
         tap("home-players")
         tap("home-party-2")
@@ -135,7 +136,7 @@ def main():
                   });
                 })"""), width
         page.set_viewport_size(dict(width=390, height=844))
-        for solo in ("数衍", "岬湾航线", "雾岭行记"):
+        for solo in ("数衍", "岬湾航线", "雾岭行记", "野境追踪"):
             by("create-search").fill(solo)
             expect(page.get_by_text("没有匹配的可选游戏", exact=True)).to_be_visible()
         by("create-search").fill("黄金矿工")
