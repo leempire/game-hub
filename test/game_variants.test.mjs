@@ -14,6 +14,25 @@ const blank = (rows, cols = rows) => Array.from({ length: rows }, () => Array(co
 const state = (size, extra = {}) => ({ board_size: size, board: blank(size), moves: [], next: 'black', your_color: 'black', winner: null, reason: null, legal: [], ...extra });
 
 for (const os of ['android', 'web']) {
+  test(`${os}: 2048 只展示自己的合并加分，撤销和快照会清除`, () => {
+    const board = [[2, 2, 0, 0], ...blank(3, 4)];
+    const initial = { board, score: 0, max_tile: 2, move_count: 0, player_count: 1, winner: null, your_color: 'blue' };
+    const screen = mountGame('Game2048', initial, { os, game: '2048' });
+    assert.match(screen.render(), /分数 0/);
+    screen.receive('move2048', { user_id: 2, score: 8, score_gained: 8 });
+    assert.equal(screen.count('g2048-score-gain'), 0);
+    screen.receive('move2048', { user_id: 1, board, score: 0, score_gained: 0 });
+    assert.equal(screen.count('g2048-score-gain'), 0);
+    const merged = [[4, 0, 0, 2], ...blank(3, 4)];
+    assert.match(screen.receive('move2048', { user_id: 1, board: merged, score: 4, score_gained: 4 }), /分数 4/);
+    assert.equal(screen.get('g2048-score-gain').accessibilityLabel, '本次加 4 分');
+    screen.receive('undo2048', { board, score: 0, move_count: 0 });
+    assert.equal(screen.count('g2048-score-gain'), 0);
+    screen.receive('move2048', { user_id: 1, board: merged, score: 4, score_gained: 4 });
+    assert.ok(screen.get('g2048-score-gain'));
+    screen.receive('sync', { game: { ...initial, board: merged, score: 4 } });
+    assert.equal(screen.count('g2048-score-gain'), 0);
+  });
   test(`${os}: 扫雷快开响应共享旗数，问号不算旗`, () => {
     const mine = mountGame('Mine', {
       game: 'minesweeper', width: 3, height: 3, mines: 2, lives: 1, started: true, finished: false,

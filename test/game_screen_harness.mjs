@@ -28,6 +28,10 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     if (!slots[index] || !deps || deps.some((value, i) => value !== slots[index][i])) { slots[index] = deps; effects.push(callback); }
   };
   const hooks = { ...React, useState, useRef: initial => useState(() => ({ current: initial }))[0],
+    useReducer(reducer, initial) {
+      const [value, setValue] = useState(initial);
+      return [value, action => setValue(previous => reducer(previous, action))];
+    },
     useMemo: memo, useCallback: (callback, deps) => memo(() => callback, deps), useEffect: effect, useLayoutEffect: effect };
   const host = name => props => {
     if (props.testID) nodes.set(props.testID, props);
@@ -43,6 +47,10 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     stopAnimation() {} addListener() { return '0'; } removeListener() {}
     getTranslateTransform() { return [{ translateX: 0 }, { translateY: 0 }]; }
   }
+  class ValueXY {
+    constructor({ x, y }) { this.x = new Value(x); this.y = new Value(y); }
+    setValue({ x, y }) { this.x.setValue(x); this.y.setValue(y); }
+  }
   const animation = (value, config) => { if (config) animations.push(config); return { start() {}, stop() {} }; };
   const rn = { View: host('div'), Text: host('span'), TouchableOpacity: host('button'), Pressable: host('button'),
     ScrollView: host('section'), KeyboardAvoidingView: host('section'), ActivityIndicator: host('i'),
@@ -52,7 +60,7 @@ export function mountGame(name, initial, { game = name.toLowerCase(), os = 'web'
     StyleSheet: { create: value => value, absoluteFill: {}, absoluteFillObject: {} },
     Vibration: { vibrate() {} }, useWindowDimensions: () => ({ width, height }),
     PanResponder: { create: handler => ({ panHandlers: { panHarness: handler } }) },
-    Animated: { Value, View: host('div'), Text: host('span'), timing: animation, spring: animation,
+    Animated: { Value, ValueXY, View: host('div'), Text: host('span'), timing: animation, spring: animation,
       sequence: animation, parallel: animation, loop: animation }, Easing: { linear: value => value },
   };
   class RoomSocket {

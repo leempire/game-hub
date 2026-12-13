@@ -3,6 +3,7 @@
 Web 端浏览器级 E2E：2048 竞速冒烟（建房/加入/开始/滑动落块/认输终局/返回房间）。
 用法：先启动后端(50541)和前端web(50540)，然后 python test/e2e_2048_smoke.py
 """
+import os
 import re
 import sys
 import time
@@ -68,6 +69,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
+            executable_path=os.environ.get('GAMEHUB_TEST_CHROMIUM'),
         )
         pa = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
         pb = browser.new_context(viewport={'width': 390, 'height': 844}).new_page()
