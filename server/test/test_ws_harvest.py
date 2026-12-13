@@ -77,6 +77,8 @@ def test_two_harvesters_sync_once_buy_once_reconnect_save_and_finish(client):
         code, (a, b), (host, guest), start = launch(client, stack)
         seed = start["seed"]
         action = {"type": "harvest_action", "seed": seed}
+        host.send_json(dict(action, op="research", index=1, level=0))
+        assert "图纸" in recv(host, "error")["message"]
         host.send_json(dict(action, op="wind", seed=seed + 1))
         assert "变化" in recv(host, "error")["message"]
         host.send_json(dict(action, op="wind"))
@@ -103,6 +105,7 @@ def test_two_harvesters_sync_once_buy_once_reconnect_save_and_finish(client):
             room = rm.get_room(code)
             gs = room["game_state"]
             gs["players"][a[0]]["coins"] = 5000
+            gs["order"]["batch"] = 1
             harvest.drive(gs, a[0], 0, -100, 20)
             persistence.save_room(room)
             saved = persistence.load_all_rooms()[0]["game_state"]
@@ -117,9 +120,18 @@ def test_two_harvesters_sync_once_buy_once_reconnect_save_and_finish(client):
         purchase = state(host, "buy")["players"][0]
         assert purchase["levels"][0] == 1 and purchase["coins"] == 5000 - harvest.TRAITS[0]["prices"][0]
         assert "更新" in recv(host, "error")["message"]
+        host.send_json(dict(action, op="research", index=1, level=0))
+        receipt = state(host, "research")
+        assert receipt["players"][0]["tech"] == [0, 1, 0]
+        assert receipt["players"][1]["tech"] == [0, 0, 0]
+        assert receipt["players"][0]["papers"] + 1 == receipt["players"][1]["papers"]
+        host.send_json(dict(action, op="research", index=1, level=0))
+        assert "变化" in recv(host, "error")["message"]
+        assert persistence.load_all_rooms()[0]["game_state"]["players"][a[0]]["tech"] == [0, 1, 0]
         replacement = connect(stack, client, code, a)
         current = recv(replacement, "sync")["game"]
         assert current["full"] and current["cuts"] and current["players"][0]["levels"][0] == 1
+        assert current["players"][0]["tech"] == [0, 1, 0] and current["order"]["batch"] == 1
         replacement.send_json(dict(action, op="home"))
         assert state(replacement, "home")["players"][0]["z"] == start["players"][0]["z"]
 
@@ -136,6 +148,7 @@ def test_two_harvesters_sync_once_buy_once_reconnect_save_and_finish(client):
         assert recv(connect(stack, client, code, b), "sync")["harvest_result"] == final
         for acc in (a, b):
             entry = database.get_user_history(acc[0])["items"][0]["snapshot"]
+            assert entry["deliveries"] == 1 and entry["players"][0]["tech"] == [0, 1, 0]
             assert entry["mills"] == 5 and entry["players"][0]["levels"][0] == 1
 
 

@@ -60,9 +60,105 @@ COLORS = ["#D9502A", "#1D78C5", "#32A262", "#AD70D2", "#DD9C20", "#29B6B2"]
 MAX_AGE = 22
 HISTORY = 4 * HZ
 
+# 每人每季至多分配八张图纸，允许把两条路线研究到底。图纸来自团队，决策与费用归个人。
+TRACKS = [
+    dict(
+        name="风力",
+        icon="flash",
+        nodes=[
+            ["短桨", "顺风冷却从 22 秒缩短到 18 秒"],
+            ["顺流", "陆地车速提高 15%，平时也生效"],
+            ["展翼", "顺风期间割幅再扩大 25%"],
+            ["乘风", "顺风时麦田收成从 2 倍变为 3 倍"],
+        ],
+    ),
+    dict(
+        name="育种",
+        icon="leaf",
+        nodes=[
+            ["金穗", "稀有麦穗的基础收成从 6 倍变为 12 倍"],
+            ["选优", "订单指定作物的收成提高 40%"],
+            ["丰年", "收割金穗后，麦田收成提高 25%，持续 4 秒"],
+            ["双实", "每格基础收成额外加 1，享受后续加成"],
+        ],
+    ),
+    dict(
+        name="机务",
+        icon="cog",
+        nodes=[
+            ["转轮", "助手基础产量提高 40%，另加每秒 2 份"],
+            ["拾穗", "每两格额外回收 1 份，享受脱粒和磨坊加成"],
+            ["联轴", "顺风时助手自动产量翻倍"],
+            ["轮班", "每次收割后 6 秒内，助手产量再翻倍"],
+        ],
+    ),
+]
+RESEARCH = dict(
+    tracks=TRACKS, costs=[0, 0, 2400, 62000], awards=[1, 3, 6, 10], priority=3, duration=16, festival=35
+)
+BASE_ORDERS = (150, 630, 1470, 2380, 3300, 4550, 5450, 6200)
+NONE = (0, 0, 0)
+
+
+def _order_goal(batch, n):
+    base = BASE_ORDERS[min(batch, len(BASE_ORDERS) - 1)]
+    return round(base * (1 + 0.63 * min(3, n - 1) + 0.4 * max(0, n - 4)))
+
+
+def _papers(gs):
+    done = gs["order"]["batch"]
+    return min(4, gs["mills"]) + sum(done >= n for n in RESEARCH["awards"])
+
+
+def _delivery(gs, frame):
+    order = gs["order"]
+    if order["current"] < order["goal"]:
+        return
+    order["batch"] += 1
+    order["crop"] = (order["crop"] + 1) % len(CROPS)
+    count = sum(not p["departed"] for p in gs["players"].values())
+    order["goal"] = _order_goal(order["batch"], count)
+    order["current"] = 0
+    order["until"] = frame + RESEARCH["duration"] * HZ
+
+
+def research(gs, uid, i, level):
+    p = _active(gs, uid)
+    if "order" not in gs or type(i) is not int or not 0 <= i < len(TRACKS):
+        raise ValueError("本季没有这项研究")
+    if type(level) is not int or p["tech"][i] != level:
+        raise ValueError("研究进度已变化")
+    if level >= len(TRACKS[i]["nodes"]):
+        raise ValueError("已经掌握全部技术")
+    if sum(p["tech"]) >= _papers(gs):
+        raise ValueError("图纸不足，完成订单或修复磨坊可获得图纸")
+    cost = RESEARCH["costs"][level]
+    if cost > p["coins"]:
+        raise ValueError("谷币不足")
+    p["coins"] -= cost
+    p["tech"][i] += 1
+
+
+def _cooldown(p):
+    return POWER["cooldown"] - (4 if p.get("tech", NONE)[0] else 0)
+
+
+def _helper(p, frame):
+    units = value(p, 3)
+    mechanical = p.get("tech", NONE)[2]
+    if mechanical:
+        units = units * 7 // 5 + 2
+    if mechanical >= 3 and p["power"] > frame:
+        units *= 2
+    if mechanical >= 4 and p["overtime"] > frame:
+        units *= 2
+    return units
+
 
 def catalog():
-    return dict(upgrades=TRAITS, power=POWER, multipliers=MULTIPLIERS, rare=RARE, colors=COLORS)
+    return dict(
+        research=RESEARCH, upgrades=TRAITS, power=POWER, multipliers=MULTIPLIERS, rare=RARE, colors=COLORS
+    )
 
 
 def create(players, seed, mode="standard"):
@@ -94,6 +190,11 @@ def create(players, seed, mode="standard"):
             departed=False,
             online=True,
             assisted=0,
+            tech=[0] * len(TRACKS),
+            overtime=0,
+            fertile=0,
+            credit=0,
+            fulfilled=0,
         )
     # 多人目标随实际开局人数温和递增。掉线不改变达标线，正式离场按剩余人数折算。
     targets = goals(n, mode)
@@ -105,6 +206,7 @@ def create(players, seed, mode="standard"):
         mills=0,
         stock=0,
         targets=targets,
+        order=dict(batch=0, crop=0, goal=_order_goal(0, n), current=0, until=0),
         finished=False,
         reason="",
         seed=seed,
@@ -115,7 +217,7 @@ def create(players, seed, mode="standard"):
 
 
 def goals(n, mode):
-    return [round(k * MODES[mode] * (1 + 0.54 * (n - 1))) for k in MILESTONES]
+    return [round(k * MODES[mode] * (1 + 0.54 * min(3, n - 1) + 0.29 * max(0, n - 4))) for k in MILESTONES]
 
 
 def value(p, i):
@@ -130,10 +232,11 @@ def price(p, i):
 
 def effects(p, frame):
     wind = p["power"] > frame
+    draft = p.get("tech", NONE)[0]
     return (
-        value(p, 0) * (POWER["width"] if wind else 1),
-        value(p, 1) * (POWER["speed"] if wind else 1),
-        value(p, 2) * (POWER["value"] if wind else 1),
+        value(p, 0) * (POWER["width"] if wind else 1) * (1.25 if wind and draft >= 3 else 1),
+        value(p, 1) * (POWER["speed"] if wind else 1) * (1.15 if draft >= 2 else 1),
+        value(p, 2) * ((3 if draft >= 4 else POWER["value"]) if wind else 1),
     )
 
 
@@ -172,7 +275,7 @@ def activate(gs, uid):
     p = _active(gs, uid)
     if gs["frame"] < p["ready"]:
         raise ValueError("顺风尚未蓄满")
-    p.update(power=gs["frame"] + value(p, 4) * HZ, ready=gs["frame"] + POWER["cooldown"] * HZ)
+    p.update(power=gs["frame"] + value(p, 4) * HZ, ready=gs["frame"] + _cooldown(p) * HZ)
 
 
 def buy(gs, uid, i, level):
@@ -208,6 +311,11 @@ def depart(gs, uid):
         gs.update(finished=True, reason="abandoned")
         return
     gs["targets"] = goals(left, gs["mode"])
+    if "order" in gs:
+        order = gs["order"]
+        order["goal"] = _order_goal(order["batch"], left)
+        # 离场不产生一次交货，至少再交一格。
+        order["current"] = min(order["current"], order["goal"] - 1)
     _progress(gs)
 
 
@@ -238,6 +346,10 @@ def _gather(gs, p, f, rect, r, frame):
     if x + r < a or x - r > c or z + r < b or z - r > d:
         return 0
     crop = CROPS[f["crop"]]
+    start_area = p["area"]
+    _, breed, mechanical = p.get("tech", NONE)
+    unit = crop["value"] + (1 if breed >= 4 else 0)
+    rare = 12 if breed else RARE
     cols = f["cols"]
     first = max(0, math.floor((x - r - a) / CELL))
     end = min(cols, math.ceil((x + r - a) / CELL))
@@ -258,10 +370,27 @@ def _gather(gs, p, f, rect, r, frame):
             p["area"] += 1
             if tile in gs["rare"]:
                 p["rare"] += 1
-                out += crop["value"] * RARE
+                out += unit * rare
+                if breed >= 3:
+                    p["fertile"] = frame + 4 * HZ
             else:
-                out += crop["value"]
-    return out
+                out += unit
+    # 所有车共用本帧开始时的订单。用百分之一份记账，避免拆帧取整改变收益。
+    if not out:
+        return 0
+    cells = p["area"] - start_area
+    priority = False
+    if order := gs.get("order"):
+        priority = order["crop"] == f["crop"]
+        fill = cells * (RESEARCH["priority"] if priority else 1)
+        p["fulfilled"] += fill
+        order["current"] += fill
+    if mechanical >= 4:
+        p["overtime"] = frame + 6 * HZ
+    amount = out * (140 if priority and breed >= 2 else 100)
+    if breed >= 3 and p["fertile"] > frame:
+        amount = amount * 125 // 100
+    return amount + (50 * cells if mechanical >= 2 else 0)
 
 
 def advance(gs, online, world):
@@ -275,6 +404,8 @@ def advance(gs, online, world):
     if frame % HZ == 0:
         gs["cuts"] = {tile: t for tile, t in gs["cuts"].items() if t > frame}
     bonus = MULTIPLIERS[gs["mills"]]
+    order = gs.get("order")
+    premium = 100 + RESEARCH["festival"] if order and order["until"] > frame else 100
     # 各玩家本帧使用相同的加成，轮换重叠地块的先后手。
     for i in range(len(players)):
         p = players[(i + frame) % len(players)]
@@ -288,16 +419,22 @@ def advance(gs, online, world):
         if p["speed"] or frame % HZ == 0:
             for f, rect in zip(FIELDS, FIELD_BOUNDS):
                 amount += _gather(gs, p, f, rect, width * 0.5, frame)
-        extra = value(p, 3) * bonus if frame % HZ == 0 else 0
-        gain = amount * factor * bonus + extra
+        extra = _helper(p, frame) * bonus * premium // 100 if frame % HZ == 0 else 0
+        if order:
+            harvest, p["credit"] = divmod(amount * factor * bonus * premium + p["credit"], 10000)
+        else:
+            harvest = amount * factor * bonus // 100
+        gain = harvest + extra
         p["assisted"] += extra
         p["stock"] += gain
         gs["stock"] += gain
         p["coins"] += gain
+    if order:
+        _delivery(gs, frame)
     _progress(gs)
 
 
-def _driver(p, frame):
+def _driver(p, frame, papers, multiplier):
     width, speed, yield_rate = effects(p, frame)
     result = {
         key: p[key]
@@ -326,14 +463,25 @@ def _driver(p, frame):
         width=round(width, 3),
         max_speed=round(speed, 3),
         rate=yield_rate,
-        helper=value(p, 3),
+        helper=_helper(p, frame),
     )
+    if papers is not None:
+        result.update(
+            tech=p["tech"][:],
+            papers=papers - sum(p["tech"]),
+            fulfilled=p["fulfilled"],
+            cooldown=_cooldown(p),
+            output=result["helper"] * multiplier // 100,
+            fertile=p["fertile"],
+            overtime=p["overtime"],
+        )
     return result
 
 
 def summary(gs):
     return dict(
         game="harvest",
+        deliveries=gs.get("order", {}).get("batch", 0),
         stock=gs["stock"],
         mills=gs["mills"],
         goal=gs["targets"][-1],
@@ -343,7 +491,20 @@ def summary(gs):
         players=[
             {
                 k: p[k]
-                for k in ("id", "name", "seat", "area", "stock", "assisted", "rare", "levels", "departed")
+                for k in (
+                    "id",
+                    "name",
+                    "seat",
+                    "area",
+                    "stock",
+                    "assisted",
+                    "rare",
+                    "levels",
+                    "departed",
+                    "tech",
+                    "fulfilled",
+                )
+                if k in p
             }
             for p in gs["players"].values()
         ],
@@ -355,6 +516,9 @@ def snapshot(gs, since=None):
     frame = gs["frame"]
     full = since is None or since < frame - HISTORY or since > frame or gs["finished"]
     targets = gs["targets"]
+    papers = _papers(gs) if "order" in gs else None
+    active = gs.get("order", {}).get("until", 0) > frame
+    multiplier = MULTIPLIERS[gs["mills"]] * (100 + RESEARCH["festival"] if active else 100)
     result = dict(
         frame=frame,
         seed=gs["seed"],
@@ -365,9 +529,11 @@ def snapshot(gs, since=None):
         targets=targets[:],
         reason=gs["reason"],
         finished=gs["finished"],
-        players=[_driver(p, frame) for p in gs["players"].values()],
+        players=[_driver(p, frame, papers, multiplier) for p in gs["players"].values()],
         full=full,
     )
+    if papers is not None:
+        result["order"] = gs["order"].copy()
     if full:
         result["rare"] = sorted(gs["rare"])
         tiles = gs["cuts"].keys()

@@ -191,3 +191,58 @@ test('data labels stay compact and rounding never overstates funds', () => {
   assert.equal(clock(65.8), '01:05');
   assert.equal(clock(3660), '61:00');
 });
+
+test('研究消耗本人的图纸，重复按键只发一次，回执到达再更新', () => {
+  const { game, sent } = session();
+  const initial = change(2, 0);
+  initial.players[0].papers = 1;
+  game.sync(initial);
+  game.keyDown('t');
+  assert.equal(game.get().panel, 'lab');
+  game.research(1);
+  game.research(1);
+  assert.deepEqual(structuredClone(sent), [{ type: 'harvest_action', op: 'research', index: 1, level: 0, seed: match.seed }]);
+  assert.equal(game.get().me.tech[1], 0);
+  const updated = change(2, 2);
+  updated.players[0].tech[1] = 1;
+  game.sync(updated, 'research');
+  assert.equal(game.get().me.tech[1], 1);
+  assert.equal(game.get().pending, -1);
+  game.dispose();
+});
+test('连续到达的快照只触发一轮 HUD 刷新，动作与掉线即时更新', () => {
+  const { v, game } = session();
+  let paints = 0;
+  game.subscribe(() => paints++);
+  for (let i = 1; i <= 32; i++) {
+    const msg = change(2 * i, 2 * i - 2, { stock: i, cuts: [[i, 700 + i]] });
+    game.sync(msg);
+  }
+  assert.equal(paints, 0);
+  game.tick(0.13, 2);
+  assert.equal(paints, 1);
+  assert.equal(game.get().match.stock, 32);
+  for (let i = 1; i <= 32; i++) assert.equal(v.readyAt[i], 700 + i);
+  game.offline();
+  assert.equal(paints, 2);
+  assert.equal(game.get().connected, false);
+  game.dispose();
+});
+test('同图 60 帧、10 次快照的每秒界面更新有上限，加载时不重绘 HUD', () => {
+  const { game } = session();
+  game.setReady(false);
+  let paints = 0;
+  game.subscribe(() => paints++);
+  for (let i = 1; i <= 10; i++) game.sync(change(2 * i, 2 * i - 2));
+  assert.equal(paints, 0);
+  game.setReady(true);
+  paints = 0;
+  for (let i = 1; i <= 60; i++) {
+    if (i % 6 === 0) game.sync(change(20 + i / 3, 18 + i / 3, { stock: i }));
+    game.tick(1 / 60, 2);
+  }
+  assert.ok(paints > 2 && paints <= 9, paints);
+  game.tick(0.15, 2);
+  assert.equal(game.get().match.stock, 60);
+  game.dispose();
+});

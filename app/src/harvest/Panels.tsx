@@ -7,6 +7,7 @@ import { Terrain } from '../ridge/Map';
 import { meters } from '../ridge/world';
 import { Key, Label, Meter, s, type Glyph, type Layout } from './ui';
 import { amount, clock } from './farm';
+import { Lab } from './Lab';
 
 function Garage({ state, game, width }: Layout) {
   const { me, match } = state,
@@ -18,7 +19,7 @@ function Garage({ state, game, width }: Layout) {
         <Label small id="harvest-budget" style={[s.gold, s.fill]}>
           {state.notice || '全队加成 ×' + match.bonus}
         </Label>
-        <Label small>助手 +{amount(me.helper * match.bonus)}/秒</Label>
+        <Label small>助手 +{amount(me.output ?? me.helper * match.bonus)}/秒</Label>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {upgrades.map((t, i) => {
@@ -60,6 +61,14 @@ function Garage({ state, game, width }: Layout) {
           );
         })}
       </View>
+      {match.order && game.v.data.research && (
+        <Key
+          id="garage-lab"
+          icon="bulb-outline"
+          label={'订单与研究　图纸 ' + (me.papers ?? 0)}
+          press={() => game.open('lab')}
+        />
+      )}
       <Text style={s.note}>谷币归自己支配，花掉不会减少全队产量。助手会在你在线时自动生产。</Text>
     </>
   );
@@ -99,7 +108,7 @@ function Roster({ game, state }: Layout) {
           );
         })}
       </View>
-      <Label>本季贡献</Label>
+      <Label>本季贡献{match.order ? '　已交 ' + match.order.batch + ' 单' : ''}</Label>
       {match.players.map((p) => (
         <View key={p.id} style={[s.box, { padding: 10 }]}>
           <View style={s.row}>
@@ -115,6 +124,12 @@ function Roster({ game, state }: Layout) {
           <Label small style={{ color: c.dim }}>
             收割 {amount(p.area)} 格　珍稀 {amount(p.rare)}　助手 {amount(p.assisted)} 份
           </Label>
+          {!!p.tech && v.research && (
+            <Label small style={{ color: c.mint }}>
+              交货 {amount(p.fulfilled ?? 0)}　
+              {v.research.tracks.map((t, i) => t.name + ' ' + p.tech?.[i]).join('　')}
+            </Label>
+          )}
         </View>
       ))}
     </>
@@ -306,16 +321,17 @@ function Guidance({ game }: Layout) {
         按 M 打开地图。{crops.map((k) => k.name + ' ×' + k.value).join('、')}。亮金色的稀有麦穗再乘 {rare}
         。共享田地的同一格只能收一次，分头开往不同的田地效率更高。
       </Text>
-      <Label style={s.gold}>顺风，工坊与磨坊</Label>
+      <Label style={s.gold}>顺风、工坊与磨坊</Label>
       <Text style={s.note}>
-        空格启动顺风，短时提速、加宽并让每格收成变为 {power.value} 倍，每 {power.cooldown} 秒可用一次。B
-        打开工坊改良收获车和雇用助手。谷币各自使用，产量共同累计。五座磨坊复工即可完成本季。
+        空格启动顺风，基础效果是提速、加宽并让每格收成变为 {power.value} 倍，每 {power.cooldown} 秒可用一次。B
+        打开工坊改良收获车和雇用助手。T 打开订单与研究。谷币各自使用，产量共同累计。五座磨坊复工即可完成本季。
       </Text>
     </>
   );
 }
 const titles = {
   garage: '改良工坊',
+  lab: '订单与研究',
   map: '原野地图',
   pause: '风穗原野',
   help: '驾驶手册',
@@ -329,6 +345,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
     (key, repeated) => {
       if (
         key === 'escape' ||
+        (p === 'lab' && key === 't') ||
         (p === 'garage' && key === 'b') ||
         (p === 'map' && key === 'm') ||
         (p === 'pause' && key === 'p')
@@ -370,7 +387,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
               正在重连
             </Label>
           )}
-          {p === 'garage' && state.connected && (
+          {(p === 'garage' || p === 'lab') && state.connected && (
             <Label small style={[s.gold, { width: 94, textAlign: 'right' }]}>
               余额 {amount(state.me.coins)}
             </Label>
@@ -391,6 +408,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
           contentContainerStyle={[s.body, { padding: tight ? 8 : 12 }]}
         >
           {p === 'pause' && <Menu {...props} />}
+          {p === 'lab' && <Lab {...props} />}
           {p === 'garage' && <Garage {...props} />}
           {p === 'map' && <Atlas {...props} />}
           {p === 'score' && <Roster {...props} />}

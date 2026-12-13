@@ -11,7 +11,7 @@ export type Sounds = {
   mix: (speed: number, gather: boolean, wind: boolean) => void;
 };
 const directions = ['a', 's', 'd', 'w', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
-const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', ' ', 'escape', 'p', 'x']);
+const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', 't', ' ', 'escape', 'p', 'x']);
 const pitch = [-0.263, -0.94, -0.127];
 
 type Revenue = { at: number; stock: number };
@@ -60,6 +60,8 @@ export class Drive {
   private back: Panel = null;
   private pending = -1;
   private pendingFrame = 0;
+  private needReport = false;
+  private nextAudio = 0;
   private waiting = false;
   private millAngle: number[];
   private clock = 0;
@@ -101,6 +103,7 @@ export class Drive {
   private publish() {
     if (this.disposed) return;
     const p = this.me;
+    this.needReport = false;
     this.state = {
       me: p,
       match: this.match,
@@ -196,7 +199,7 @@ export class Drive {
     this.channelAge = 0;
     this.match = msg;
     this.me = me;
-    if (op === 'buy' || msg.frame > this.pendingFrame + hz * 3) this.pending = -1;
+    if (op === 'buy' || op === 'research' || msg.frame > this.pendingFrame + hz * 3) this.pending = -1;
     if (op === 'home') {
       this.heading = 0;
       this.mark = -1;
@@ -215,9 +218,20 @@ export class Drive {
         if (at >= 0) this.hint(this.v.data.upgrades[at].name + ' · ' + me.levels[at] + ' 级', 1.7);
         this.audio.play('upgrade');
       }
+      if (op === 'research') {
+        const branch = me.tech?.findIndex((t, i) => t > (prev.tech?.[i] ?? 0)) ?? -1;
+        const choice = this.v.data.research?.tracks[branch]?.nodes[(me.tech?.[branch] ?? 0) - 1];
+        if (choice) this.hint('已掌握 · ' + choice[0], 1.9);
+        this.audio.play('upgrade');
+      }
       if (op === 'wind') {
         this.audio.play('gust');
-        this.hint('顺风 · 收成 ×' + this.v.data.power.value, 1.9);
+        this.hint('顺风 · 收成 ×' + me.rate / this.v.data.upgrades[2].levels[me.levels[2]], 1.9);
+      }
+      if (msg.order && before.order && msg.order.batch > before.order.batch) {
+        const found = (me.papers ?? 0) > (prev.papers ?? 0);
+        this.hint('交付第 ' + msg.order.batch + ' 单 · 全队丰收' + (found ? ' · 图纸 +1' : ''), 3.4);
+        this.audio.play('mill');
       }
       if (msg.mills > before.mills && !msg.finished) {
         this.hint(this.v.data.places[msg.mills - 1].name + '复工 · 全队 ×' + msg.bonus, 3.6);
@@ -244,10 +258,19 @@ export class Drive {
         this.audio.play('festival');
       }
       this.count++;
-    } else if (!this.panel && !this.hidden) {
-      this.audio.mix(me.speed, this.clock < this.grainUntil - 0.21, me.power > msg.frame);
     }
-    this.publish();
+    // 地块增量按序接收。网络峰值期间不要为每一条快照重绘 UI、操纵音轨。
+    // 进入面板时计时器仍推进。控制、购买、重连、结算单独立即刷新。
+    this.needReport = true;
+    if (
+      initial ||
+      op ||
+      reset ||
+      msg.finished ||
+      msg.mills !== before.mills ||
+      this.state.pending !== this.pending
+    )
+      this.publish();
   }
   offline() {
     this.online = false;
@@ -293,6 +316,7 @@ export class Drive {
       this.publish();
     }
     if (key === 'b') this.open('garage');
+    if (key === 't' && this.match.order && this.v.data.research) this.open('lab');
     if (key === 'm') this.open('map');
     if (key === 'p' || key === 'escape') this.open('pause');
     if (key === ' ') this.wind();
@@ -356,7 +380,7 @@ export class Drive {
   }
   open(panel: Exclude<Panel, null>) {
     if (this.match.finished || this.panel === panel) return;
-    if (panel === 'garage') this.until = 0;
+    if (panel === 'garage' || panel === 'lab') this.until = 0;
     this.back = this.panel === 'pause' ? 'pause' : null;
     this.panel = panel;
     this.clear();
@@ -392,6 +416,15 @@ export class Drive {
     const level = this.me.levels[index];
     if (this.command('buy', { index, level })) {
       this.pending = index;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
+  }
+  research(index: number) {
+    if (this.panel !== 'lab' || this.pending !== -1 || !this.match.order) return;
+    const level = this.me.tech?.[index];
+    if (level != null && this.command('research', { index, level })) {
+      this.pending = this.v.data.upgrades.length + index;
       this.pendingFrame = this.match.frame;
       this.publish();
     }
@@ -479,9 +512,19 @@ export class Drive {
     }
     for (const car of this.cars.values()) this.simulate(car, dt);
     const p = this.cars.get(this.uid)!;
-    if (this.clock >= this.report) {
-      this.report = this.clock + 0.1;
-      if (!this.panel || (this.state.notice && !this.match.finished && this.clock >= this.until))
+    if (this.clock >= this.nextAudio && this.canDrive() && this.options.sound) {
+      this.nextAudio = this.clock + 0.12;
+      this.audio.mix(this.me.speed, this.clock < this.grainUntil - 0.21, this.me.power > this.match.frame);
+    }
+    if (this.ready && this.clock >= this.report && !this.match.finished) {
+      this.report = this.clock + (this.panel ? 0.19 : 0.12);
+      if (
+        this.needReport ||
+        this.state.heading !== this.heading ||
+        (this.state.notice && this.clock >= this.until) ||
+        (this.state.gain && this.clock >= this.grainUntil) ||
+        (this.options.counter && this.fps !== this.state.fps)
+      )
         this.publish();
     }
     const height = this.v.ground(p.x, p.z);

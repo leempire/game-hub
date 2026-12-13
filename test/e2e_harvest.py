@@ -61,13 +61,13 @@ def main():
         def verify(page):
             expect(el(page, "play")).to_be_visible(timeout=36000)
             assert page.locator('canvas[aria-label="风穗原野三维农场"]').count() == 1
-            for key in ("cash", "mills", "view", "map", "menu", "wind", "auto", "garage", "stick"):
+            for key in ("cash", "mills", "lab", "view", "map", "menu", "wind", "auto", "garage", "stick"):
                 btn = el(page, key)
                 expect(btn).to_be_in_viewport(ratio=0.95)
                 box = btn.bounding_box()
                 assert min(box["height"], box["width"]) >= 44, (key, box)
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
-            for key in ("coins", "rate", "total"):
+            for key in ("coins", "rate", "total", "lab-count", "contract"):
                 assert el(page, key).evaluate(
                     "v=>v.scrollHeight<=v.clientHeight+1 && v.scrollWidth<=v.clientWidth+1"
                 ), key
@@ -106,6 +106,9 @@ def main():
             el(b, "wind").tap()
             game(host, lambda s: s["players"][1]["stock"] > 0)
             game(host, lambda s: s["players"][0]["coins"] >= 64)
+            contract = game(host, lambda s: s["order"]["batch"] >= 1)
+            assert contract["order"]["until"] > contract["frame"]
+            assert all(p["papers"] >= 1 for p in contract["players"])
             a.keyboard.up("w")
             el(b, "auto").tap()
             verify(a)
@@ -120,9 +123,34 @@ def main():
             after = max(receipt["frame"], receipt["players"][0]["power"])
             bought = game(host, lambda s: s["frame"] > after and s["players"][0]["levels"][0] == 1)
             seen = game(guest, lambda s: s["frame"] == bought["frame"] and s["players"][0]["levels"][0] == 1)
-            assert seen["players"][0]["width"] == bought["players"][0]["width"] > initial["players"][0]["width"]
+            assert (
+                seen["players"][0]["width"] == bought["players"][0]["width"] > initial["players"][0]["width"]
+            )
             assert row == el(a, "row-0").bounding_box(), (row, el(a, "row-0").bounding_box())
             image(a, "garage")
+            el(a, "garage-lab").click()
+            expect(el(a, "delivery")).to_contain_text("琥珀麦")
+            el(a, "branch-1").click()
+            node_boxes = [el(a, "skill-row-" + str(i)).bounding_box() for i in range(4)]
+            el(a, "research-0").click()
+            expect(el(a, "branch-1")).to_contain_text("1/4")
+            assert node_boxes == [el(a, "skill-row-" + str(i)).bounding_box() for i in range(4)]
+            el(b, "lab").tap()
+            expect(el(b, "branch-1")).to_contain_text("0/4")
+            el(b, "branch-2").tap()
+            el(b, "research-0").tap()
+            expect(el(b, "branch-2")).to_contain_text("1/4")
+            tech = game(host, lambda s: s["players"][1]["tech"][2] == 1)
+            assert tech["players"][0]["tech"] == [0, 1, 0]
+            assert tech["players"][1]["tech"] == [0, 0, 1]
+            image(a, "research")
+            image(b, "crew")
+            el(b, "order-guide").tap()
+            expect(el(b, "guide")).to_be_visible()
+            # 途中已有目的地时仍能从驾驶界面继续研究。
+            el(b, "lab").tap()
+            expect(el(b, "panel-lab")).to_be_visible()
+            el(b, "close").tap()
             el(a, "close").click()
             el(a, "map").click()
             el(a, "field-8").click()
@@ -141,16 +169,25 @@ def main():
             fresh = guest.message(
                 "sync", lambda msg: msg.get("game", {}).get("full"), offset=offset, timeout=35
             )["game"]
+            assert [p["tech"] for p in fresh["players"]] == [[0, 1, 0], [0, 0, 1]]
             assert fresh["stock"] >= bought["stock"] and fresh["players"][0]["levels"][0] == 1
             verify(b)
             b.set_viewport_size(dict(width=320, height=568))
             el(b, "resume").tap()
             verify(b)
             image(b, "portrait")
+            el(b, "lab").tap()
+            expect(el(b, "panel-lab")).to_be_visible(timeout=2400)
+            image(b, "portrait-lab")
+            el(b, "close").tap()
             b.set_viewport_size(dict(width=592, height=272))
             el(b, "resume").tap()
             verify(b)
             image(b, "compact")
+            el(b, "lab").tap()
+            expect(el(b, "panel-lab")).to_be_visible(timeout=2400)
+            image(b, "compact-lab")
+            el(b, "close").tap()
             el(b, "garage").tap()
             image(b, "small-garage")
             b.go_back()

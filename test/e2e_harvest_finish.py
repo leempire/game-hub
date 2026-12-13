@@ -60,6 +60,7 @@ def main():
         deadline = monotonic() + 570
         player.message("harvest_state", lambda m: m["game"]["frame"] > 0)
         previous = 0
+        learned = False
         held = ""
         i = 0
         while monotonic() < deadline:
@@ -81,6 +82,19 @@ def main():
                     flush=True,
                 )
                 page.screenshot(path=OUTPUT / f"harvest-mill-{previous}.png")
+            if p["papers"] and not learned:
+                if held:
+                    page.keyboard.up(held)
+                    held = ""
+                page.keyboard.press("t")
+                item("harvest-branch-1").click()
+                item("harvest-research-0").click()
+                player.message(
+                    "harvest_state",
+                    lambda m: m.get("action") == "research" and m["game"]["players"][0]["tech"] == [0, 1, 0],
+                )
+                item("harvest-close").click()
+                learned = True
             choices = available(p)
             if choices and msg["stock"] < msg["targets"][-1] * 0.85:
                 if held:
@@ -112,6 +126,22 @@ def main():
             if sign[key] * (p["x" if key in ("a", "d") else "z"] - goal) >= 0:
                 i += 1
                 key, goal = route[i]
+            # 低帧率下两次采样可能跨过整段地头。参照已下发的田界修正，
+            # 再转入下一排，避免脚本一直把车开向路边的树。
+            plot = catalog["fields"][4]
+            x0, z0 = plot["x"], plot["z"]
+            x1 = x0 + plot["cols"] * catalog["cell"]
+            z1 = z0 + plot["rows"] * catalog["cell"]
+            if i >= 2 and key in ("w", "s"):
+                if p["x"] > x1 - 4:
+                    key = "a"
+                elif p["x"] < x0 + 4:
+                    key = "d"
+            elif i >= 3:
+                if p["z"] > z1 - 3:
+                    key = "w"
+                elif p["z"] < z0 + 3:
+                    key = "s"
             if key != held:
                 if held:
                     page.keyboard.up(held)
@@ -124,6 +154,7 @@ def main():
             page.keyboard.up(held)
         final = snapshot()
         print("finish", final["frame"] / 20, final["stock"], final["players"][0]["levels"], "turns", i)
+        assert learned and final["players"][0]["tech"] == [0, 1, 0]
         assert final["finished"] and final["reason"] == "restored" and final["mills"] == 5
         expect(item("game-result")).to_contain_text("五座磨坊全部复工")
         page.screenshot(path=OUTPUT / "harvest-success.png")
@@ -134,6 +165,8 @@ def main():
         expect(item("harvest-play")).to_be_visible(timeout=36000)
         current = [m["game"] for m in player.frames if m.get("type") == "game_start"][-1]
         assert current["stock"] == 0 and current["seed"] != final["seed"] and current["cuts"] == []
+        assert current["order"]["batch"] == 0
+        assert current["players"][0]["tech"] == [0, 0, 0] and current["players"][0]["papers"] == 0
         assert not errors, errors
         browser.close()
         print("harvest full solo season and fresh season passed")
