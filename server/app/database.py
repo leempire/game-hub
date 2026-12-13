@@ -10,7 +10,7 @@ from uuid import uuid4
 from datetime import datetime, timezone, timedelta
 
 from app.ai_pricing import CREDIT_UNITS
-from app.game import color_duel
+from app.game import color_duel, isle_pack
 from app import turtle_soup_schema, ai_credit_schema, participants, competition_records, social_schema, talent_schema
 
 
@@ -691,6 +691,8 @@ def _build_snapshot(room: dict) -> dict:
         return {"game": game, "boards": {str(pid): snapshot(board) for pid, board in (gs.get("boards") or {}).items()}}
     if game == "color_duel":
         return color_duel.snapshot(gs)
+    if game == "isle_pack":
+        return isle_pack.snapshot(gs)
     if game == "uttt":
         from app.game.uttt import snapshot
         return snapshot(gs)

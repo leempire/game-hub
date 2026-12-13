@@ -29,6 +29,7 @@ import TetrisScreen from './screens/TetrisScreen';
 import UnoScreen from './screens/UnoScreen';
 import DoudizhuScreen from './screens/DoudizhuScreen';
 import GuandanScreen from './screens/GuandanScreen';
+import IslePackScreen from './screens/IslePackScreen';
 import ColorDuelScreen from './screens/ColorDuelScreen';
 import ConcentrationScreen from './screens/ConcentrationScreen';
 import FruitBellScreen from './screens/FruitBellScreen';
@@ -78,6 +79,7 @@ export type RootStackParamList = {
   Uno: { code: string };
   Doudizhu: { code: string };
   Guandan: { code: string };
+  IslePack: { code: string };
   ColorDuel: { code: string };
   Concentration: { code: string };
   FruitBell: { code: string };
@@ -331,6 +333,8 @@ function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any 
           navigation.navigate('Doudizhu', { code: c });
         } else if (game === 'guandan') {
           navigation.navigate('Guandan', { code: c });
+        } else if (game === 'isle_pack') {
+          navigation.navigate('IslePack', { code: c });
         } else if (game === 'color_duel') {
           navigation.navigate('ColorDuel', { code: c });
         } else if (game === 'concentration') {
@@ -442,6 +446,10 @@ function DoudizhuScreenWrapper({ route }: { route: { params: RootStackParamList[
 
 function GuandanScreenWrapper({ route }: { route: { params: RootStackParamList['Guandan'] } }) {
   return <GuandanScreen key={route.params.code} code={route.params.code} />;
+}
+
+function IslePackScreenWrapper({ route }: { route: { params: RootStackParamList['IslePack'] } }) {
+  return <IslePackScreen key={route.params.code} code={route.params.code} />;
 }
 
 function ColorDuelScreenWrapper({ route }: { route: { params: RootStackParamList['ColorDuel'] } }) {
@@ -686,6 +694,11 @@ export default function AppNavigation() {
             name="Guandan"
             component={GuandanScreenWrapper}
             options={{ orientation: 'default', title: gameTitle('guandan') }}
+          />
+          <Stack.Screen
+            name="IslePack"
+            component={IslePackScreenWrapper}
+            options={{ headerShown: false, gestureEnabled: false, orientation: 'default', title: gameTitle('isle_pack') }}
           />
           <Stack.Screen
             name="ColorDuel"

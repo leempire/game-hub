@@ -38,6 +38,7 @@ const LINKING = {
       TurtleSoup: 'turtle-soup/:code',
       Doudizhu: 'doudizhu/:code',
       Guandan: 'guandan/:code',
+      IslePack: 'isle-pack/:code',
       ColorDuel: 'color-duel/:code',
       Concentration: 'concentration/:code',
       FruitBell: 'fruit-bell/:code',

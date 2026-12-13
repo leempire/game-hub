@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rec
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
 import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
-  starfallColors, goldMinerColors, duelColors, revolutionColors } from './theme';
+  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -39,6 +39,27 @@ export function RevolutionIcon({ size = 56 }: { size?: number }) {
       stroke={c.gold} strokeWidth={2.4} fill="none" />
     <Circle cx={17} cy={33} r={3.4} fill={c.deep} stroke={c.gold} strokeWidth={2} />
     <Circle cx={43} cy={49} r={2.5} fill={c.ink} />
+  </Svg>;
+}
+
+export function IslePackIcon({ size = 56 }: { size?: number }) {
+  const c = isleColors;
+  return <Svg width={size} height={size} viewBox="0 0 64 64">
+    <Rect x="2" y="2" width="60" height="60" rx="14" fill={c.sky} />
+    <Circle cx="16" cy="16" r="9" fill={c.pearl} />
+    <Path d="M5 41Q10 35 14 39Q18 32 26 40L43 37Q48 29 53 36Q58 35 62 41V45H4Z" fill={c.cloud} />
+    <Path d="M11 46L20 56L26 55L34 62L44 54L49 54L54 45Z" fill={c.earth} />
+    <Ellipse cx="32" cy="45" rx="22" ry="5" fill={c.lime} stroke={c.moss} strokeWidth="2" />
+    <Path d="M12 34Q16 30 15 26Q11 18 15 9L26 17Q33 15 39 17L51 9Q53 22 49 27L54 34Q47 43 32 45Q17 44 12 34Z"
+      fill={c.amber} stroke={c.bark} strokeWidth="2.2" strokeLinejoin="round" />
+    <Path d="M17 15L23 20L18 24ZM48 15L42 20L47 24Z" fill={c.coral} />
+    <Path d="M15 34Q21 30 26 34L32 36L38 34Q44 30 51 34Q42 43 32 44Q22 43 15 34Z" fill={c.cloud} />
+    {[24, 41].map(x => <G key={x}><Ellipse cx={x} cy="29" rx="2.8" ry="3.8" fill={c.bark} />
+      <Circle cx={x+1} cy="28" r="1.2" fill={c.light} /></G>)}
+    <Path d="M28 34Q32 32 36 34Q33 40 28 34Z" fill={c.bark} />
+    <Path d="M32 15L34 20L38 21L34 23L32 27L30 23L26 21L30 20Z" fill={c.light} />
+    <Path d="M18 41Q32 47 46 41L41 47Q32 51 23 47Z" fill={c.teal} />
+    <Circle cx="33" cy="48" r="3.5" fill={c.gold} stroke={c.brass} strokeWidth="1.5" />
   </Svg>;
 }
 

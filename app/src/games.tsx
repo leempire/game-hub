@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, RevolutionIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon,
 } from './icons';
 
 /**
@@ -25,7 +25,7 @@ import {
 export type GameKey =
   | 'gomoku' | 'minesweeper' | 'reversi' | 'battleship' | 'dots' | 'ludo'
   | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'stasis' | 'luzhanqi' | 'spider' | 'uttt' | 'abyss'
-  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel';
+  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel' | 'isle_pack';
 
 export type GameCategoryKey = 'board' | 'table' | 'solo' | 'coop' | 'single' | 'arena';
 
@@ -54,7 +54,7 @@ export interface GameEntry {
  *  「我要一局棋」/「想拉几个人围一桌」，而不是「我想玩个海上的」。 */
 export const GAME_CATEGORIES: { key: GameCategoryKey; name: string; blurb: string }[] = [
   { key: 'board', name: '棋类对战', blurb: '两人轮流落子，一局定胜负' },
-  { key: 'table', name: '多人桌游', blurb: '出牌、掷骰或推理' },
+  { key: 'table', name: '多人桌游', blurb: '出牌、排阵、掷骰或推理' },
   { key: 'solo', name: '各玩各的', blurb: '同时开打，各自算成绩' },
   { key: 'arena', name: '团队竞技', blurb: '分队对抗，协同推塔' },
   { key: 'coop', name: '合作', blurb: '一起扛同一局，输赢同担' },
@@ -80,6 +80,8 @@ export const GAMES: GameEntry[] = [
   { key: 'battleship', title: '海战棋', short: '海战棋', desc: '布阵炮击，击沉对方全部舰船',
     ...playerBadge(2, 2, '对战'), category: 'board', ionicon: 'boat', Icon: BattleshipIcon },
 
+  { key: 'isle_pack', title: '浮岛兽团', short: '浮岛兽团', desc: '招募伙伴、升星换将，双路布阵自动交锋',
+    ...playerBadge(2, 2, '宠物自走棋'), category: 'table', ionicon: 'paw-outline', Icon: IslePackIcon },
   { key: 'uno', title: 'UNO 卡牌', short: 'UNO', desc: '经典卡牌对战，先出完手牌者胜',
     ...playerBadge(2, 4, '轮流行动'), category: 'table', ionicon: 'albums', Icon: UnoIcon },
   { key: 'doudizhu', title: '斗地主', short: '斗地主', desc: '叫分定地主，两名农民联手争先出完手牌',

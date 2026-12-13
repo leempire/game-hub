@@ -39,6 +39,7 @@ const ROUTE_BY_PATH: Record<string, string> = {
   'turtle-soup': 'TurtleSoup',
   doudizhu: 'Doudizhu',
   guandan: 'Guandan',
+  'isle-pack': 'IslePack',
   'color-duel': 'ColorDuel',
   concentration: 'Concentration',
   'fruit-bell': 'FruitBell',

@@ -1,3 +1,4 @@
+import { IsleHistory } from '../IslePackReplay';
 import { DuelHistory } from '../ColorDuelBoard';
 import { abyssResults } from '../abyss';
 import { StarfallStandings } from '../StarfallLobby';
@@ -22,7 +23,7 @@ import RecordShareActions from '../RecordShareActions';
 import { useAuth } from '../auth';
 import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot } from '../api';
 import { replayStepCount, snapshotAtStep } from '../replay';
-import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon } from '../icons';
+import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
 import LuzhanqiBoardView from './LuzhanqiBoardView';
 import { LzqView } from '../luzhanqi';
@@ -113,6 +114,7 @@ export default function HistoryScreen() {
     if (game === 'undercover') return <UndercoverIcon size={36} />;
     if (game === 'doudizhu') return <DoudizhuIcon size={36} />;
     if (game === 'guandan') return <GuandanIcon size={36} />;
+    if (game === 'isle_pack') return <IslePackIcon size={36} />;
     if (game === 'color_duel') return <ColorDuelIcon size={36} />;
     if (game === 'concentration') return <ConcentrationIcon size={36} />;
     if (game === 'fruit_bell') return <FruitBellIcon size={36} />;
@@ -202,7 +204,7 @@ export default function HistoryScreen() {
                   </View>
                 )}
                 <BoardSnapshot rec={rec} viewerId={user?.id} />
-                {rec.game !== 'gold_miner' && rec.game !== 'starfall' && rec.game !== 'color_duel' && <RecordShareActions token={token} recordId={rec.id}
+                {rec.game !== 'gold_miner' && rec.game !== 'starfall' && rec.game !== 'color_duel' && rec.game !== 'isle_pack' && <RecordShareActions token={token} recordId={rec.id}
                   resultOnly={rec.game === 'undercover' || rec.game === 'concentration' || rec.game === 'fruit_bell' ? rec.game : undefined} />}
               </View>
             )}
@@ -372,6 +374,11 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
         </Text>;
       })}
     </View>;
+  }
+  if (view.game === 'isle_pack') {
+    const names = rec.players.map(p => p.user_id === viewerId ? '你' : p.nickname || p.username);
+    return <IsleHistory view={view} side={rec.players[1]?.user_id === viewerId ? 'white' : 'black'}
+      names={{ black: names[0], white: names[1] }} />;
   }
   if (view.game === 'color_duel') {
     const names = rec.players.map(p => p.user_id === viewerId ? '你' : p.nickname || p.username);
