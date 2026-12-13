@@ -1,9 +1,9 @@
 // WebGL2 和 OpenGL ES 3 共享的实时材质。照明先将漫反射近似转到线性空间。
-const head = `#version 300 es
+export const head = `#version 300 es
 precision highp float;
 precision highp int;
 `;
-const scene = `
+export const scene = `
 uniform mat4 vp;
 uniform vec3 eye, sun;
 uniform float time, mirror;
@@ -44,7 +44,7 @@ vec3 sky(vec3 d){
 }
 `;
 
-const light = `
+export const light = `
 uniform sampler2D shadowMap;
 uniform mat4 lightVP;
 uniform float pixel;

@@ -51,6 +51,12 @@ def save_room(room: dict):
         gs = room["game_state"]
         players = {uid: dict(p, dx=0, dy=0, moving_until=0) for uid, p in gs["players"].items()}
         room = dict(room, game_state=dict(gs, players=players))
+    if room.get("game") == "harvest" and room.get("game_state"):
+        gs = room["game_state"]
+        players = {uid: dict(p, dx=0, dz=0, expires=0, speed=0, online=False)
+                   for uid, p in gs["players"].items()}
+        # 新连接收到完整田地，不携带旧连接的增量窗口或摇杆。
+        room = dict(room, game_state=dict(gs, players=players, recent={}))
     data = dumps_state(room)
     conn = database.get_conn()
     try:

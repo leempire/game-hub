@@ -577,6 +577,10 @@ def _build_results_record(room: dict) -> list[dict]:
                 result = "win" if team == summary["winner"] else "lose"
             results.append({"username": p["username"], "result": result})
         return results
+    if room["game"] == "harvest":
+        return [{"username": p["username"], "score": gs["players"][p["id"]]["stock"],
+                 "result": "win" if gs["reason"] == "restored" and not gs["players"][p["id"]]["departed"]
+                 else "lose"} for p in room["players"]]
     if room["game"] == "fish":
         from app.game.fish import ranking
         rows = {row["id"]: row for row in ranking(gs)}
@@ -705,6 +709,9 @@ def _build_snapshot(room: dict) -> dict:
     if game == "doudizhu":
         from app.game.doudizhu import snapshot
         return {**snapshot(gs), "game": game}
+    if game == "harvest":
+        from app.game.harvest import summary
+        return summary(gs)
     if game == "fish":
         from app.game.fish import ranking
         return {"game": game, "ranking": ranking(gs), "reason": gs["reason"]}

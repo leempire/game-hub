@@ -259,6 +259,15 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
   }
 
   if (view.game === 'starfall' && view.roster) return <StarfallStandings data={view} />;
+  if (view.game === 'harvest') {
+    return <View testID="harvest-history">
+      <Text style={{ color: colors.text, fontWeight: '700' }}>复工 {view.mills} 座磨坊 · 全队 {view.stock} 份 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>
+      {view.players.map((row: import('../harvest/types').Totals) => <View key={row.id} style={{marginTop:spacing.sm}}>
+        <Text style={{color:colors.text}} numberOfLines={1}>{row.name}{row.departed ? '（中途离开）' : ''}</Text>
+        <Text style={{color:colors.textSecondary}}>{row.stock} 份 · 收割 {row.area} 格 · 珍稀 {row.rare} 格</Text>
+      </View>)}
+    </View>;
+  }
   if (view.game === 'fish') {
     return <View>
       {view.ranking.map((row: import('../fish').FishRank) => <Text key={row.id} style={{ color: colors.text, marginVertical: spacing.xs }}>

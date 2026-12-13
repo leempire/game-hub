@@ -13,7 +13,7 @@ runInNewContext(code, { exports, URL, require: name => name === 'react-native'
 const open = exports.destinationAlreadyOpen;
 test('late initial room link never reopens a room after any of its games is already on top', () => {
   const target = { screen: 'Room', params: { code: 'ABC123' } };
-  for (const name of ['Room', 'Gomoku', 'Xiangqi', 'Dots', 'Uno', 'Stasis', 'UltimateTicTacToe', 'Spider'])
+  for (const name of ['Room', 'Gomoku', 'Xiangqi', 'Dots', 'Uno', 'Stasis', 'Harvest', 'UltimateTicTacToe', 'Spider'])
     assert.equal(open(target, { name, params: { code: 'ABC123' } }), true, name);
 });
 test('a different room, profile or read-only spectator never consumes a player room link', () => {
@@ -66,4 +66,15 @@ for (const name of ['Ridge', 'Wild']) test(name+' restores a solo journey link o
     assert.equal(entry.destinationAlreadyOpen(target, { name: 'Room' }), false);
     assert.equal(await entry.takePendingRoute(), null);
   }
+});
+
+test('harvest room links keep the code across sign in and avoid a nested duplicate', async () => {
+  const entry = {};
+  runInNewContext(code, { exports: entry, URL, require: name => name === 'react-native'
+    ? { Platform: { OS: 'android' } } : { getInitialURL: async () => 'gamehub://harvest/abc123' } });
+  const target = await entry.takePendingRoute();
+  assert.equal(target.screen, 'Harvest');
+  assert.equal(target.params.code, 'ABC123');
+  assert.equal(entry.destinationAlreadyOpen(target, {name: 'Harvest', params: target.params}), true);
+  assert.equal(await entry.takePendingRoute(), null);
 });

@@ -19,7 +19,7 @@ def main():
         expect(query).to_be_visible()
         expect(by("game-card-revolution")).to_be_visible()
         total = cards.count()
-        assert total >= 32
+        assert total >= 33
 
         def tap(key):
             by(key).tap()

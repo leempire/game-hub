@@ -47,6 +47,7 @@ const ROUTE_BY_PATH: Record<string, string> = {
   stasis: 'Stasis',
   abyss: 'Abyss',
   starfall: 'Starfall',
+  harvest: 'Harvest',
   fish: 'Fish',
   spider: 'Spider',
 };

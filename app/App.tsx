@@ -46,6 +46,7 @@ const LINKING = {
       Stasis: 'stasis/:code',
       Abyss: 'abyss/:code',
       Starfall: 'starfall/:code',
+      Harvest: 'harvest/:code',
       Fish: 'fish/:code',
       History: 'history',
       Competition: 'competition',

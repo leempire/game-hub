@@ -38,6 +38,7 @@ import UndercoverScreen from './screens/UndercoverScreen';
 import TurtleSoupScreen from './screens/TurtleSoupScreen';
 import StasisScreen from './screens/StasisScreen';
 import StarfallScreen from './screens/StarfallScreen';
+import HarvestScreen from './screens/HarvestScreen';
 import FishScreen from './screens/FishScreen';
 import AbyssScreen from './screens/AbyssScreen';
 import ProfileTab from './screens/ProfileTab';
@@ -95,6 +96,7 @@ export type RootStackParamList = {
   Stasis: { code: string };
   Abyss: { code: string };
   Starfall: { code: string };
+  Harvest: { code: string };
   Fish: { code: string };
   Admin: undefined;
   History: undefined;
@@ -355,6 +357,8 @@ function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any 
           navigation.navigate('Undercover', { code: c });
         } else if (game === 'starfall') {
           navigation.navigate('Starfall', { code: c });
+        } else if (game === 'harvest') {
+          navigation.navigate('Harvest', { code: c });
         } else if (game === 'fish') {
           navigation.navigate('Fish', { code: c });
         } else if (game === 'abyss') {
@@ -486,6 +490,10 @@ function UndercoverScreenWrapper({ route }: { route: { params: RootStackParamLis
 
 function StarfallScreenWrapper({ route }: { route: { params: RootStackParamList['Starfall'] } }) {
   return <StarfallScreen key={route.params.code} code={route.params.code} />;
+}
+
+function HarvestScreenWrapper({ route }: { route: { params: RootStackParamList['Harvest'] } }) {
+  return <HarvestScreen key={route.params.code} code={route.params.code} />;
 }
 
 function FishScreenWrapper({ route, navigation }: { route: any; navigation: any }) {
@@ -758,6 +766,11 @@ export default function AppNavigation() {
             name="Starfall"
             component={StarfallScreenWrapper}
             options={{ headerShown: false, gestureEnabled: false, orientation: 'default', title: gameTitle('starfall') }}
+          />
+          <Stack.Screen
+            name="Harvest"
+            component={HarvestScreenWrapper}
+            options={{ headerShown: false, gestureEnabled: false, orientation: 'landscape', navigationBarHidden: true, title: gameTitle('harvest') }}
           />
           <Stack.Screen
             name="Fish"
