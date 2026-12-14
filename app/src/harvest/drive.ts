@@ -11,7 +11,23 @@ export type Sounds = {
   mix: (speed: number, gather: boolean, wind: boolean) => void;
 };
 const directions = ['a', 's', 'd', 'w', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
-const keys = new Set([...directions, 'q', 'e', 'r', 'b', 'v', 'm', 'h', 'k', 't', ' ', 'escape', 'p', 'x']);
+const keys = new Set([
+  ...directions,
+  'q',
+  'e',
+  'r',
+  'b',
+  'v',
+  'm',
+  'h',
+  'j',
+  'k',
+  't',
+  ' ',
+  'escape',
+  'p',
+  'x',
+]);
 const pitch = [-0.263, -0.94, -0.127];
 
 type Revenue = { at: number; stock: number };
@@ -215,6 +231,7 @@ export class Drive {
     this.me = me;
     if (
       op === 'modify' ||
+      op === 'draft' ||
       op === 'cook' ||
       op === 'buy' ||
       op === 'research' ||
@@ -231,7 +248,7 @@ export class Drive {
       this.audio.play('upgrade');
       this.hint(op === 'invest' ? '印记已生效' : op === 'seal' ? '丰收印 +1' : '导航仪已升级');
     }
-    if (op === 'cook') this.audio.play('upgrade');
+    if (op === 'cook' || op === 'draft') this.audio.play('upgrade');
     if (op === 'modify') {
       this.audio.play('upgrade');
       this.hint('风仪改造已生效', 2);
@@ -450,6 +467,7 @@ export class Drive {
     if (key === 'b') this.open('garage');
     if (key === 't' && this.match.order && this.v.data.research) this.open('lab');
     if (key === 'm') this.open('map');
+    if (key === 'j' && this.match.rush && this.me.draft && this.v.data.rush) this.open('rush');
     if (key === 'k' && this.match.millhouse && this.v.data.kitchen) this.open('kitchen');
     if (key === 'h' && this.v.data.relics && this.match.relics) this.open('hunt');
     if (key === 'p' || key === 'escape') this.open('pause');
@@ -516,7 +534,14 @@ export class Drive {
   open(panel: Exclude<Panel, null>) {
     if (this.match.finished || this.panel === panel) return;
     if ((panel === 'pause' || panel === 'exit') && this.me.pilot) this.command('brake');
-    if (panel === 'kitchen' || panel === 'hunt' || panel === 'garage' || panel === 'lab' || panel === 'map')
+    if (
+      panel === 'rush' ||
+      panel === 'kitchen' ||
+      panel === 'hunt' ||
+      panel === 'garage' ||
+      panel === 'lab' ||
+      panel === 'map'
+    )
       this.until = 0;
     this.back = this.panel === 'pause' ? 'pause' : null;
     this.panel = panel;
@@ -606,6 +631,16 @@ export class Drive {
   }
   home() {
     if (this.command('home')) this.resume();
+  }
+  draft(index: number) {
+    const d = this.me.draft;
+    if (!d || this.panel !== 'rush' || this.pending !== -1 || !d.available || (index === -1 && !d.rerolls))
+      return;
+    if (this.command('draft', { index, revision: d.revision })) {
+      this.pending = this.v.data.upgrades.length + 25;
+      this.pendingFrame = this.match.frame;
+      this.publish();
+    }
   }
   cook(index: number) {
     const k = this.me.kitchen;

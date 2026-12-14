@@ -581,13 +581,15 @@ async def _handle_start(code: str, user_id: int):
         return
     try:
         prepared = None
-        if (room["game"] == "harvest" and room.get("harvest_region") in ("terrace","rail")
+        if (room["game"] == "harvest"
+                and (room.get("harvest_region") in ("terrace","rail") or room.get("harvest_mode") == "rush")
                 and room["status"] == "waiting" and room["host_id"] == user_id):
             from app.routers.rooms import room_update_required
             if any(room_update_required(room, sock.query_params.get("game_capability", ""))
                    for sock in _connections.get(code, {}).values()):
-                map_name = "赤岩高原" if room["harvest_region"] == "rail" else "梯田"
-                await _send_error(code, user_id, f"有人还没有{map_name}地图，请更新客户端或选回风穗原野")
+                feature = ("丰收冲刺" if room.get("harvest_mode") == "rush" else
+                           "赤岩高原地图" if room.get("harvest_region") == "rail" else "梯田地图")
+                await _send_error(code, user_id, f"有人还不支持{feature}，请更新客户端或调整目标和地区")
                 return
         if (room["game"] == "spider" and room["status"] == "waiting"
                 and room["host_id"] == user_id
@@ -3541,6 +3543,8 @@ def _harvest_action(room: dict, uid: int, data: dict):
         harvest.activate(gs, uid)
     elif op == "buy":
         harvest.buy(gs, uid, data.get("index"), data.get("level"))
+    elif op == "draft":
+        harvest.draft(gs, uid, data.get("index"), data.get("revision"))
     elif op == "cook":
         harvest.cook(gs,uid,data.get("index"),data.get("revision"))
     elif op == "modify":

@@ -8,7 +8,7 @@
 // 直接 `npx expo start`（不经脚本）时回落到 localhost，供本机开发用。
 const DEFAULT_API_BASE = 'http://localhost:50541';
 
-export const GAME_CAPABILITIES = 'isle_pack,isle_pack_line,color_duel,harvest,harvest_terrace,harvest_rail,starfall,starfall_world,starfall_conduit,fruit_bell,gold_miner,gold_miner_shared,undercover_whiteboard';
+export const GAME_CAPABILITIES = 'isle_pack,isle_pack_line,color_duel,harvest,harvest_terrace,harvest_rail,harvest_rush,starfall,starfall_world,starfall_conduit,fruit_bell,gold_miner,gold_miner_shared,undercover_whiteboard';
 
 function trimSlash(url: string): string {
   return url.replace(/\/+$/, '');

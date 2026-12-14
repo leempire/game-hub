@@ -113,7 +113,25 @@ export type Freight = {
   extra: number;
   until: number;
 };
+export type Draft = {
+  levels: number[];
+  branches: number[];
+  offer: number[];
+  available: number;
+  rerolls: number;
+  revision: number;
+};
+export type Rush = {
+  seconds: number;
+  tracks: { name: string; perk: string }[];
+  combo: number;
+  grades: string[];
+  cards: { name: string; note: string }[];
+  orders: number[];
+  maxLevel: number;
+};
 export type Farm = Region & {
+  rush?: Rush;
   rail?: {
     interval: number;
     price: number[];
@@ -145,6 +163,7 @@ export type Farm = Region & {
   colors: string[];
 };
 export type Totals = {
+  draft?: Pick<Draft, 'levels' | 'branches'>;
   id: number;
   name: string;
   seat: number;
@@ -165,6 +184,7 @@ export type Totals = {
 };
 export type Recap = Totals & { career?: { name: string; title: string; gain: number } };
 export type Driver = Totals & {
+  draft?: Draft;
   kitchen?: Kitchen;
   gears?: number;
   career?: License;
@@ -190,6 +210,7 @@ export type Driver = Totals & {
   fertile?: number;
 };
 export type Season = {
+  rush?: { limit: number; thresholds: number[]; grade: number; name: string };
   millhouse?: Millhouse;
   relics?: Relics;
   region?: string;
@@ -242,6 +263,7 @@ export type Panel =
   | 'lab'
   | 'hunt'
   | 'kitchen'
+  | 'rush'
   | null;
 export type Action =
   | 'sync'
@@ -255,6 +277,7 @@ export type Action =
   | 'dispatch'
   | 'invest'
   | 'cook'
+  | 'draft'
   | 'modify'
   | 'seal'
   | 'brake';

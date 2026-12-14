@@ -4,7 +4,7 @@ from .harvest_world import RULES
 
 STEPS = [0, 3, 8, 17, 30, 48]
 TITLES = ["学徒", "熟手", "技师", "领班", "专家", "大师"]
-AWARDS = {"short": 2, "standard": 4, "long": 6, "years": 10}
+AWARDS = {"short": 2, "standard": 4, "long": 6, "years": 10, "rush": 5}
 REQUIRED, MANUAL, RARE = 96, 500, 30
 SWITCH = 45
 DRIVER, BREEDER, TRADER, FITTER = range(4)
