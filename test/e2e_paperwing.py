@@ -67,11 +67,11 @@ def main():
         snap('port')
         # 模拟服务端已经放飞、浏览器丢回执。重试必须拿回同一条飞行。
         def drop(route):
-            reply = route.fetch(url=api + '/api/paperwing?waterfront=2')
+            reply = route.fetch(url=api + '/api/paperwing?waterfront=3')
             assert reply.ok and reply.json()['revision'] == 1
             route.abort()
 
-        page.route('**/api/paperwing?waterfront=2', drop, times=1)
+        page.route('**/api/paperwing?waterfront=3', drop, times=1)
         tap('launch')
         expect(item('panel-sync')).to_be_visible()
         tap('retry')
@@ -107,7 +107,7 @@ def main():
         tap('port')
         page.reload()
         expect(item('continue')).to_be_enabled(timeout=45000)
-        tap('route-neon')
+        tap('route-letter')
         tap('launch')
         expect(item('panel-replace')).to_be_visible()
         tap('cancel')

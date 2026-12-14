@@ -17,7 +17,7 @@ const headings = {
   splits: '分段计时',
   leave: '离开飞行',
   sync: '飞行尚未保存',
-  replace: '开始新航线',
+  replace: '重新放飞',
   result: '信已送达',
 };
 
@@ -286,7 +286,9 @@ export function Panels(props: Props) {
             </>
           )}
           {k === 'replace' && (
-            <Text style={u.body}>将替换上一次未完成的航线。已经取得的星级和纪录都会保留。</Text>
+            <Text style={u.body}>
+              将从这条航线的起点重新出发。其他航线的进度、已获星级和纪录都会保留。
+            </Text>
           )}
           {k === 'leave' && (
             <Text style={u.body}>
@@ -304,7 +306,10 @@ export function Panels(props: Props) {
           )}
         </ScrollView>
         <View
-          style={[u.row, { gap: 8, paddingHorizontal: 12, paddingBottom: small ? 7 : 12, paddingTop: 3 }]}
+          style={[
+            u.row,
+            { gap: 8, paddingHorizontal: 12, paddingBottom: small ? 7 : 12, paddingTop: 3 },
+          ]}
         >
           {k === 'pause' || k === 'result' ? (
             <>

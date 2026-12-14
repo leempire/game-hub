@@ -2,7 +2,7 @@
 import type { V3 } from '../cape/space';
 
 export type Sky = 'day' | 'sunset' | 'night';
-export type Key = 'letter' | 'breeze' | 'neon';
+export type Key = 'letter' | 'breeze' | 'neon' | 'creek' | 'halo';
 export type Mode = Key | 'free';
 export type Ring = [number, number, number, number, string];
 export type Site = [string, number, number, number, number, number, number];
@@ -94,14 +94,20 @@ export type Run = {
   plane: Plane;
   result: Score | null;
 };
+type Stop = { leg: number; ticks: number };
 export type Progress = {
+  parked?: Partial<Record<Key, Stop>>;
   revision: number;
   run: Run | null;
   records: Partial<Record<Key, Score & { count: number; fast?: TimeTrial }>>;
   ghost?: Sample[] | null;
 };
 export type City = Progress & { chart: Chart };
-export type Command = { revision: number } & ({ route: Key } | { orders: Order[] } | { recover: true });
+export type Command = { revision: number } & (
+  | { route: Key; resume?: true }
+  | { orders: Order[] }
+  | { recover: true }
+);
 
 const tau = Math.PI * 2;
 export const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
@@ -124,6 +130,35 @@ function craft(r: Rules, pos: V3 | Ring, heading: number): Plane {
     lifting: false,
     draft: 0,
   };
+}
+
+export function savedFlights({ parked, run }: Progress): (Stop & { key: Key })[] {
+  const stops = (Object.keys(parked ?? {}) as Key[]).map((key) => ({ key, ...parked![key]! }));
+  if (run && !run.result && run.route !== 'free')
+    stops.push({ key: run.route, leg: run.leg, ticks: run.ticks });
+  return stops;
+}
+
+export function nextFlight(progress: Progress, mode: Mode) {
+  const stops = savedFlights(progress);
+  return mode === 'free' ? stops[stops.length - 1] : stops.find((item) => item.key === mode);
+}
+
+// 只在接近当前环且大致对准时预告下一段。使用航段方向，避免掠过环心时角度跳变。
+export function turnHint(route: Route, run: Run): string {
+  const { leg, plane } = run;
+  const ring = route.rings[leg],
+    next = route.rings[leg + 1];
+  if (!ring || !next || Math.hypot(ring[0] - plane.x, ring[2] - plane.z) > 127) return '';
+  const approach = bearing(route.rings[leg - 1] ?? route.start, ring);
+  if (Math.abs(wrap(approach - plane.heading)) > 0.64) return '';
+  const angle = (wrap(bearing(ring, next) - approach) * 180) / Math.PI;
+  const turn =
+    Math.abs(angle) < 12 ? '' : (angle < 0 ? '左转 ' : '右转 ') + Math.round(Math.abs(angle)) + '°';
+  const change = next[1] - ring[1];
+  const climb = Math.abs(change) < 16 ? '' : change > 0 ? '抬头' : '下俯';
+  if (!turn && !climb) return '';
+  return '过环后 ' + [turn, climb].filter(Boolean).join(' · ');
 }
 
 export function spawn(c: Chart, mode: Mode, spot = 0): Run {

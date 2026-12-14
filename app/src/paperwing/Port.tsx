@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { wingColors as p } from '../theme';
-import { type Key, type Mode, type Sky, clamp } from './flight';
+import { type Key, type Mode, type Sky, clamp, nextFlight, savedFlights } from './flight';
 import {
   Action,
   Line,
@@ -40,21 +40,29 @@ function Seal({ size }: { size: number }) {
 export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
   const narrow = w < 512 || w < h * 0.95;
   const available = narrow ? h - (s.mode === 'free' ? 259 : 154) : h;
-  const grid = !narrow && h < 268;
+  const grid = available < 519;
   const tight = available < 382;
   const tiny = available < 323;
-  const room = Math.min(566, available - (tight ? 12 : 28));
+  const room = Math.min(665, available - (tight ? 12 : 28));
   const fit = narrow ? Math.min(w - 22, 413) : clamp(w * 0.365, Math.min(233, w * 0.47), 430);
-  const header = tiny ? clamp(available - 242, 26, 37) : tight ? 48 : Math.min(88, room * 0.207);
+  const header = tiny ? clamp(available - 218, 26, 37) : tight ? 48 : Math.min(79, room * 0.164);
   const pad = tiny ? 4 : tight ? 8 : clamp(fit * 0.052, 10, 23);
   const gap = tiny ? 2 : tight ? 6 : 9;
-  const showDescription = room >= 415;
-  const hasRun = s.progress.run && !s.progress.run.result;
-  const lineHeight = clamp(
-    Math.floor((room - header - 12 - pad * 2 - 2 * gap - 6 - 48 - (showDescription ? 44 : 0)) / 4),
-    44,
-    70,
-  );
+  const keys = Object.keys(g.c.routes) as Key[];
+  const rows = grid ? Math.ceil((keys.length + 1) / 2) : keys.length + 1;
+  const rowGap = grid ? (tiny ? 2 : 5) : 5;
+  const showDescription = grid ? available >= 403 : available >= 577;
+  const continuation = nextFlight(s.progress, s.mode);
+  const saved = savedFlights(s.progress);
+  const reserved =
+    header +
+    (tiny ? 5 : 12) +
+    pad * (tiny ? 1 : 1.6) +
+    2 * gap +
+    (rows - 1) * rowGap +
+    (tiny ? 44 : 48) +
+    (showDescription ? 39 + gap : 0);
+  const lineHeight = clamp(Math.floor((room - reserved) / rows), 44, 70);
   const route = s.mode === 'free' ? undefined : g.c.routes[s.mode];
   const skin = () => g.setOption({ skin: (s.opts.skin + 1) % 3 });
 
@@ -66,6 +74,8 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
       dim = on ? p.muted : p.navy;
     const label = r?.name ?? '自由飞行';
     const scene = r?.sky ?? s.sky;
+    const stop = saved.find((item) => item.key === k);
+    const pending = stop && r ? '续飞 ' + (stop.leg + 1) + '/' + r.rings.length + ' 环' : '';
     if (grid)
       return (
         <Pressable
@@ -78,7 +88,7 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
           style={({ pressed }) => [
             u.center,
             a.route,
-            { width: '49%', height: clamp((h - 104) / 2, 44, 67) },
+            { width: '49%', height: lineHeight, paddingHorizontal: 2, gap: lineHeight > 53 ? 4 : 1 },
             on && a.on,
             pressed && u.down,
           ]}
@@ -86,8 +96,17 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
           <Line size={14} color={ink}>
             {label}
           </Line>
-          {best ? (
-            <Rating stars={best.stars} size={12} />
+          {pending ? (
+            <Line size={11} color={on ? p.mint : p.jade}>
+              {pending}
+            </Line>
+          ) : best ? (
+            <View style={[u.row, { gap: 3 }]}>
+              <Rating stars={best.stars} size={10} />
+              <Line size={10} color={dim}>
+                {best.score} 分
+              </Line>
+            </View>
           ) : (
             <Line size={11} color={dim}>
               {r ? skyNames[scene] + ' · ' + r.rings.length + ' 环' : '无时限'}
@@ -129,9 +148,10 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
           <Line size={fit > 294 ? 17 : 15} color={ink} style={{ fontWeight: '900' }}>
             {label}
           </Line>
-          {lineHeight >= 51 && (
+          {(lineHeight >= 51 || !!pending) && (
             <Line size={11} color={dim} style={{ marginTop: 2 }}>
-              {r ? r.title + ' · ' + r.rings.length + ' 环' : g.c.spots.length + ' 处起点 · 无时限'}
+              {pending ||
+                (r ? r.title + ' · ' + r.rings.length + ' 环' : g.c.spots.length + ' 处起点 · 无时限')}
             </Line>
           )}
         </View>
@@ -300,12 +320,12 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
         <View
           style={
             grid
-              ? { flexDirection: 'row', flexWrap: 'wrap', gap: 3, justifyContent: 'space-between' }
-              : { gap: tiny ? 2 : tight ? 3 : 5 }
+              ? { flexDirection: 'row', flexWrap: 'wrap', rowGap, justifyContent: 'space-between' }
+              : { gap: rowGap }
           }
         >
-          {(Object.keys(g.c.routes) as Key[]).map(tile)}
-          {tile('free', 3)}
+          {keys.map(tile)}
+          {tile('free', keys.length)}
         </View>
         {showDescription && (
           <View style={{ height: 39, justifyContent: 'center' }}>
@@ -318,10 +338,11 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
           </View>
         )}
         <View style={[u.row, { gap: 7 }]}>
-          {!!hasRun && (
+          {!!continuation && (
             <Action
               name="continue"
               title="续飞"
+              aria={'续飞' + g.c.routes[continuation.key].name}
               icon="play"
               size={14}
               disabled={!s.ready || s.editing}
@@ -389,10 +410,10 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
         {times}
         <View style={[u.row, { gap: 6 }]}>
           {journal}
-          {(!grid || !times) && palette}
+          {(!tiny || !times) && palette}
         </View>
       </View>
-      {hasRun && !grid && w > 766 && s.mode !== 'free' && (
+      {continuation && !tiny && w > 766 && s.mode !== 'free' && (
         <View
           style={[
             u.glass,
@@ -400,8 +421,7 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
           ]}
         >
           <Line color={p.light} size={13}>
-            续飞 · {g.c.routes[s.progress.run!.route as Key].name}　
-            {Math.min(s.progress.run!.leg + 1, 99)} 环
+            续飞 · {g.c.routes[continuation.key].name}　{continuation.leg + 1} 环
           </Line>
         </View>
       )}

@@ -102,7 +102,7 @@ def test_server_replay_records_isolation_and_retries(client):
     a, b = [user(client, name)[2] for name in ('paperone', 'papertwo')]
     assert client.get(URL).status_code == 401
     new = client.get(URL, headers=a).json()
-    assert new['run'] is None and new['chart']['routes'] == wing.ROUTES
+    assert new['run'] is None and new['chart']['routes'] == wing.BASIC_ROUTES
     action = dict(route='neon', revision=0)
     rsp = client.post(URL, json=action, headers=a).json()
     assert rsp['revision'] == 1 and rsp['run'] == wing.new_run('neon')

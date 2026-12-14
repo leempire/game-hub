@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { wingColors as p } from '../theme';
 import { PadContext, BattlePad, usePadTouchSurface } from '../StarfallTouch';
 import { createBattlePads, changedContacts } from '../starfallInput';
-import { bearing, position, wrap, clamp } from './flight';
+import { bearing, position, wrap, clamp, turnHint } from './flight';
 import { Line, u, fmt, id, type Props, type Icon } from './ui';
 
 const viewNames = { trail: '跟随', wide: '远景', nose: '机头' };
@@ -160,7 +160,7 @@ function Readouts({ s, g, w, h }: Props) {
             : s.boost && plane.wind < 1
               ? '松开恢复风量'
               : '');
-  const advice =
+  const tutorial =
     s.opts.guides && !status && run.route === 'letter' && !run.hits && !run.resets
       ? seconds < 5
         ? '松杆滑翔，穿过金环'
@@ -176,6 +176,7 @@ function Readouts({ s, g, w, h }: Props) {
               ? '上推抬头，按住右侧借风'
               : ''
       : '';
+  const advice = tutorial || (route && s.opts.guides && !status ? turnHint(route, run) : '');
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <View style={[u.dark, a.box, { width, top: 9, left: 10 }]}>
