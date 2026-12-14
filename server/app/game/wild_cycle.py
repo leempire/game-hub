@@ -1,6 +1,6 @@
 """晨昏追迹。光照时钟与模拟帧分开，选时不推进猎物恢复与技能冷却。"""
 
-from . import wild_trails, wild_young
+from . import wild_trails, wild_young, wild_weather
 
 PHASES = ["白昼", "黄昏", "星夜", "黎明"]
 MARKS = {
@@ -17,6 +17,7 @@ def calendar(animal, rate):
     return dict(
         trails=wild_trails.catalog(animal),
         pup=wild_young.catalog(animal),
+        weather=wild_weather.catalog(animal, rate),
         duration=180 * rate,
         xp=14,
         supply=2,

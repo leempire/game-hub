@@ -7,6 +7,7 @@ import { wildColors as c } from '../theme';
 import { angle, meters, clamp } from '../ridge/world';
 import { ledge } from './climb';
 import { echo } from './pack';
+import { progressText } from './weather';
 import { faces } from './Watches';
 import { duration, destination } from './trails';
 import { timeOfDay } from './cycle';
@@ -21,6 +22,7 @@ function Status({ game, state, width, height }: Layout) {
   const task = w.data.hunt.story[p.chapter];
   const i = Math.floor(timeOfDay(w, p));
   const stage = w.data.cycle.phases[i];
+  const storm = p.weather?.run;
   const run = p.trail?.run;
   const next = destination(w, p);
   const n = task ? Math.min(progress(p)[task.field], task.goal) : 0;
@@ -95,28 +97,45 @@ function Status({ game, state, width, height }: Layout) {
       <Pressable
         testID="wild-task"
         accessibilityRole="button"
-        onPress={() => game.open(run ? 'trials' : 'story')}
+        onPress={() => game.open(storm ? 'weather' : run ? 'trials' : 'story')}
         style={[s.row, { height: 44, gap: 5, paddingHorizontal: 4 }]}
       >
-        <Ionicons name={run ? 'flag' : faces[i]} size={16} color={c.honey} style={s.shadow} />
+        {storm?.id === 0 ? (
+          <Ionicons
+            name="arrow-up"
+            size={16}
+            color={c.honey}
+            style={[s.shadow, { transform: [{ rotate: angle(storm.course - state.yaw) + 'rad' }] }]}
+          />
+        ) : (
+          <Ionicons
+            name={storm ? (storm.id === 1 ? 'rainy' : 'snow') : run ? 'flag' : faces[i]}
+            size={16}
+            color={c.honey}
+            style={s.shadow}
+          />
+        )}
         <Text
           numberOfLines={1}
+          adjustsFontSizeToFit
           maxFontSizeMultiplier={1.1}
           style={[s.num, s.shadow, { flex: 1, color: c.bone, fontSize: small ? 12 : 13 }]}
         >
-          {run
-            ? duration(p.tick - run.since, w.rules.rate) +
-              '  ' +
-              (next < 0 ? '捕猎' : w.data.places[next].name)
-            : state.quarry >= 0
-              ? stage.name + ' · ' + stage.title
-              : task
-                ? task.task + ' ' + n + '/' + task.goal
-                : p.water
-                  ? '家族团聚　自由潜游'
-                  : p.air
-                    ? '幼雕归巢　自由飞行'
-                    : '族群重聚　自由探索'}
+          {storm
+            ? progressText(w, p)
+            : run
+              ? duration(p.tick - run.since, w.rules.rate) +
+                '  ' +
+                (next < 0 ? '捕猎' : w.data.places[next].name)
+              : state.quarry >= 0
+                ? stage.name + ' · ' + stage.title
+                : task
+                  ? task.task + ' ' + n + '/' + task.goal
+                  : p.water
+                    ? '家族团聚　自由潜游'
+                    : p.air
+                      ? '幼雕归巢　自由飞行'
+                      : '族群重聚　自由探索'}
         </Text>
         <Ionicons name="chevron-forward" size={13} color={c.bone} style={s.shadow} />
       </Pressable>

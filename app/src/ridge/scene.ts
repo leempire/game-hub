@@ -51,6 +51,7 @@ export interface LandscapeArt {
   meadow?: (x: number, z: number) => boolean;
   cast: (device: Device, v: Valley, high: boolean) => (frame: Frame, eye: V3, hide: boolean) => Actor[];
   // 大片动态地物可合批绘制，和地形共用深度、光照、相机。
+  atmosphere?: (device: Device, high: boolean) => (vp: Mat, eye: V3, across: V3, frame: Frame) => void;
   field?: (
     device: Device,
     v: Valley,
@@ -165,6 +166,7 @@ export async function createScene(
   const rocks = boulders(device, v);
   const cast = (art?.cast ?? hikers)(device, v, high);
   const field = art?.field?.(device, v, high, units);
+  const atmosphere = art?.atmosphere?.(device, high);
   await progress(92);
   // 场景创建时绑定一次。分辨率缓冲与上采样只会占用 0 号槽位。
   // 阴影和倒影的槽位在各自写入后立即恢复。
@@ -387,6 +389,7 @@ export async function createScene(
       }
     }
     draw(main, mainVisible, false);
+    atmosphere?.(main.vp, main.eye, main.across, frame);
     scale.finish(output);
     gl.bindVertexArray(null);
     return main;

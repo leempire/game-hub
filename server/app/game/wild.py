@@ -2,7 +2,7 @@
 import math
 
 from .landscape import clamp
-from . import wild_pack, wild_cycle, wild_trails, wild_young
+from . import wild_pack, wild_cycle, wild_trails, wild_young, wild_weather
 from .wild_world import HUNT as H, RULES as R, Range
 
 
@@ -22,6 +22,7 @@ def start(world: Range):
     state['cycle'] = wild_cycle.start()
     state['trail'] = wild_trails.start()
     state['pup'] = wild_young.start()
+    state['weather'] = wild_weather.start()
     if 'family' in world.data:
         state['pack'] = wild_pack.start()
     return state
@@ -123,6 +124,7 @@ def _capture(w, s, a, k, surprise):
     s['carry'] += prey['rations']
     wild_cycle.credit(w, s, a)
     wild_young.observe(w, s, k)
+    wild_weather.credit(w, s, k)
     s['xp'] += prey['xp'] + (w.data['hunt']['hiddenBonus'] if surprise else 0)
     s['food'] = min(100, s['food'] + prey['restore'])
     s['energy'] = min(100, s['energy'] + w.data['hunt']['recoverHunt'])
@@ -272,6 +274,8 @@ def _step(w, s, ax, az, flags):
 
 def _trail(w, s):
     wild_young.advance(w, s)
+    if wild_weather.advance(w, s):
+        _story(s, w.data['hunt'])
     if wild_trails.advance(w, s):
         _story(s, w.data['hunt'])
 

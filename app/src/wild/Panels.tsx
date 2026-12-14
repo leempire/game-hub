@@ -5,6 +5,7 @@ import { wildColors as c } from '../theme';
 import { Terrain } from '../ridge/Map';
 import { angle, clamp, meters } from '../ridge/world';
 import { GAME_HELP } from '../help';
+import { WeatherPanel } from './WeatherPanel';
 import { s, Key, SwitchAnimal, Meter, type Layout, type Glyph } from './ui';
 import { rank, progress, points } from './sim';
 import type { Panel } from './hunt';
@@ -19,6 +20,7 @@ const titles: Record<Exclude<Panel, null>, string> = {
   cycle: '晨昏追迹',
   trials: '归途试炼',
   young: '春日幼伴',
+  weather: '风雪行踪',
   learn: '狼的天赋',
   settings: '画面与操作',
   pause: '野境追踪',
@@ -129,6 +131,14 @@ function Story({ game, state }: Layout) {
             秒内再命中可连击。高出猎物 {w.data.ride!.drop} 米再俯冲有额外经验。
           </Text>
         </View>
+      )}
+      {p.weather && w.data.cycle.weather && (
+        <Key
+          id="weather-entry"
+          label={'风雪行踪　' + p.weather.best.filter(Boolean).length + '/' + p.weather.best.length}
+          icon="partly-sunny-outline"
+          press={() => game.open('weather')}
+        />
       )}
       {p.pup && w.data.cycle.pup && (
         <Key
@@ -624,6 +634,7 @@ function Pause({ game, state, width, change }: Layout) {
     ['cycle', '晨昏追迹', 'time-outline'],
     ['trials', '归途试炼', 'flag-outline'],
     ['young', '春日幼伴', 'paw'],
+    ['weather', '风雪行踪', 'partly-sunny-outline'],
     ['learn', '狼的天赋', 'sparkles-outline'],
     ['settings', '画面设置', 'options-outline'],
     ['controls', '追踪指南', 'help-circle-outline'],
@@ -655,7 +666,12 @@ function Pause({ game, state, width, change }: Layout) {
       />
       <View style={[s.row, { flexWrap: 'wrap' }]}>
         {nav
-          .filter(([k]) => (k !== 'trials' || state.wolf.trail) && (k !== 'young' || state.wolf.pup))
+          .filter(
+            ([k]) =>
+              (k !== 'trials' || state.wolf.trail) &&
+              (k !== 'young' || state.wolf.pup) &&
+              (k !== 'weather' || state.wolf.weather),
+          )
           .map(([k, label, icon]) => (
             <Key
               key={k}
@@ -715,6 +731,8 @@ export function Panels(props: Layout) {
         <ScrollView key={panel} style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 10, padding: 14 }}>
           {panel === 'pause' ? (
             <Pause {...props} />
+          ) : panel === 'weather' ? (
+            <WeatherPanel {...props} />
           ) : panel === 'young' ? (
             <Young {...props} />
           ) : panel === 'trials' ? (

@@ -3,6 +3,7 @@ import type { BufferSet } from '../cape/gl';
 import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { animalModel } from '../ridge/animals';
 import { Material as M, Sculpt, skeleton } from '../ridge/sculpt';
+import { atmosphere } from './rain';
 import type { Actor, LandscapeArt } from '../ridge/scene';
 import type { Frame } from '../ridge/view';
 import { clamp } from '../ridge/world';
@@ -88,6 +89,7 @@ export const wildArt: LandscapeArt = {
   textures: { trees: require('../../assets/wild/birches.png'), coat: require('../../assets/wild/pelt.png') },
   autumn: true,
   diurnal: true,
+  atmosphere,
   sun: norm([-0.74, 0.42, -0.66]),
   cast(device, valley, high) {
     const w = valley as Habitat;
