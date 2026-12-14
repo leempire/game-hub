@@ -39,6 +39,8 @@ fun main() {
   fun fetch() = store.fetch(base, name, bytes.size.toLong()) {}
   try {
     check(store.missing(listOf(name)) == listOf(name))
+    check(store.installed().isEmpty())
+    check(runCatching { store.remember("../unsafe") }.isFailure)
     mode = "cut"
     check(runCatching { fetch() }.isFailure)
     check(!final.exists() && part.length() == 30000L)
@@ -67,6 +69,9 @@ fun main() {
     jobs.forEach { it.get() }
     check(ranges.size == before + 1 && ranges.last() == "bytes=190-")
     check(final.readBytes().contentEquals(bytes))
+    store.remember("isle_pack")
+    store.remember("isle_pack")
+    check(PackStore(dir).installed() == listOf("isle_pack"))
     val old = dir.resolve("a".repeat(64) + ".wav")
     old.writeBytes(bytes)
     store.prune(setOf(name))
@@ -74,10 +79,13 @@ fun main() {
     listOf("../$name", "notahash.wav", "$hash.js", "$hash.exe").forEach {
       check(runCatching { store.fetch(base, it, 100) {} }.isFailure)
     }
-    check(runCatching { store.remove(listOf(name, "../bad")) }.isFailure && final.isFile)
-    store.remove(listOf(name))
-    store.remove(listOf(name))
-    check(!final.exists())
+    check(runCatching { store.remove("isle_pack", listOf(name, "../bad")) }.isFailure && final.isFile)
+    check(runCatching { store.remove("../bad", listOf(name)) }.isFailure && final.isFile)
+    check(store.installed() == listOf("isle_pack"))
+    part.writeBytes(bytes.copyOf(64))
+    store.remove("isle_pack", listOf(name))
+    store.remove("isle_pack", listOf(name))
+    check(!final.exists() && !part.exists() && store.installed().isEmpty())
     println("PackStore OK: remove, resume, reuse, corrupt, ignore range, concurrent, prune, names")
   } finally {
     server.stop(0)

@@ -11,6 +11,27 @@ import java.security.MessageDigest
 internal class PackStore(val dir: File) {
   private val fileName = Regex("[0-9a-f]{64}\\.(png|jpg|webp|wav|mp3)")
 
+  private val receipt = Regex("installed-([a-z][a-z0-9_]{0,63})")
+
+  private fun marker(game: String): File {
+    val name = "installed-$game"
+    require(receipt.matches(name))
+    return File(dir, name)
+  }
+
+  // 零字节标记和资源同寿命。只记游戏编号，不随账号备份到另一台设备。
+  @Synchronized
+  fun installed(): List<String> = dir.listFiles().orEmpty().mapNotNull {
+    if (it.isFile) receipt.matchEntire(it.name)?.groupValues?.get(1) else null
+  }
+
+  @Synchronized
+  fun remember(game: String) {
+    val f = marker(game)
+    if (!dir.isDirectory && !dir.mkdirs()) throw IOException("PACK_STORAGE")
+    if (!f.isFile && !f.createNewFile()) throw IOException("PACK_STORAGE")
+  }
+
   private fun file(name: String): File {
     require(fileName.matches(name))
     return File(dir, name)
@@ -45,9 +66,11 @@ internal class PackStore(val dir: File) {
   }
 
   @Synchronized
-  fun remove(names: List<String>) {
+  fun remove(game: String, names: List<String>) {
+    // 全部路径通过校验后才开始删除。先撤销标记，避免又被放进更新队列。
     val targets = names.map(::file)
-    targets.forEach { f ->
+    val all = listOf(marker(game)) + targets + targets.map { it.resolveSibling(it.name + ".part") }
+    all.forEach { f ->
       if (f.exists() && !f.delete()) throw IOException("PACK_STORAGE")
     }
   }

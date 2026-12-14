@@ -12,7 +12,10 @@ def check(apk, root):
     if not required:
         raise ValueError('资源清单为空')
     with ZipFile(apk) as archive:
-        bundle = archive.read('assets/index.android.bundle')
+        entry = archive.getinfo('assets/index.android.bundle')
+        bundle = archive.read(entry)
+        print(f'安装包 {apk.stat().st_size / 2**20:.2f} MiB，程序压缩后 {entry.compress_size / 2**20:.2f} MiB'
+              f'，原始程序 {entry.file_size / 2**20:.2f} MiB')
         digests = {}
         for name, size in required.items():
             media = root / 'server/data/game-packs' / name

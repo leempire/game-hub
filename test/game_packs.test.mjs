@@ -13,7 +13,7 @@ const code = ts.transpileModule(readFileSync(new URL('../app/src/packTransfer.ts
 }).outputText;
 const api = {};
 runInNewContext(code, { exports: api });
-const { makeTransfer, packSize, packError, packInventory } = api;
+const { makeTransfer, packSize, packError, packInventory, inspectPacks } = api;
 const { compile, digest } = generator;
 
 test('按内容发布，旧资源仍可用。图片有尺寸，音频和共享地形从正确入口可达', () => {
@@ -48,7 +48,11 @@ function device() {
   const disk = new Set();
   const log = [];
   const listeners = new Set();
+  const known = new Set();
   const storage = {
+    remember: async game => { known.add(game); },
+    installed: async () => [...known],
+    remove: async (game, keys) => { known.delete(game); for (const key of keys) disk.delete(key); },
     prune: async keep => { for (const k of disk) if (!keep.includes(k)) disk.delete(k); },
     missing: async keys => keys.filter(k => !disk.has(k)),
     addListener: (_, fn) => {
@@ -145,4 +149,107 @@ test('短暂故障自动续试，确定失败和中途返回不继续', async ()
   storage.fetch = async () => { attempts++; throw Error('PACK_HTTP_503'); };
   await makeTransfer(storage, '', packs, async () => { stop = true; })('lake', ignore, () => stop);
   assert.equal(attempts, 1);
+});
+
+test('只更新已下载的游戏，变动的共用文件按一次计量，同一份清单覆盖安装不发请求', async () => {
+  const { storage, log, disk } = device();
+  const source = { ...packs, cabin: { pine: 5000, door: 6 } };
+  const play = makeTransfer(storage, '', source);
+  await play('forest', ignore, open);
+  await play('lake', ignore, open);
+  const before = await inspectPacks(storage, source);
+  assert.equal(before.patchBytes, 0);
+  await makeTransfer(storage, '', source)(before.updates, ignore, open);
+  assert.deepEqual(log, ['pine', 'mist', 'water']);
+  const upgrade = {
+    cabin: { oak: 5100, door: 6 },
+    forest: { oak: 5100, mist: 100 },
+    lake: { oak: 5100, fish: 52 },
+  };
+  const todo = await inspectPacks(storage, upgrade);
+  assert.equal(todo.patchBytes, 5152);
+  assert.deepEqual([...todo.updates], ['forest', 'lake']);
+  assert.equal(todo.rows[0].tracked, false);
+  const progress = [];
+  log.length = 0;
+  await makeTransfer(storage, '', upgrade)(todo.updates, p => progress.push(p), open);
+  assert.deepEqual(log, ['oak', 'fish']);
+  assert.deepEqual([...disk], ['mist', 'oak', 'fish']);
+  assert.equal(progress.at(-1).done, 5152);
+  assert(progress.every(p => p.total === 5152 && p.count === 2));
+  const after = await inspectPacks(storage, upgrade);
+  assert.equal(after.patchBytes, 0);
+  assert.equal(after.rows[0].needed, 6);
+  assert.deepEqual(await storage.installed(), ['forest', 'lake']);
+});
+
+test('旧版完整资源可以补登记，取消、共享命中、清理后的游戏均不进入更新', async () => {
+  const { storage, log, disk } = device();
+  disk.add('pine');
+  disk.add('mist');
+  const before = await inspectPacks(storage, packs);
+  assert.deepEqual(log, []);
+  assert.deepEqual(await storage.installed(), ['forest']);
+  await storage.remove('forest', before.rows[0].exclusive);
+  assert.deepEqual([...disk], ['pine']);
+  assert.equal((await inspectPacks(storage, packs)).updates.length, 0);
+  disk.clear();
+  await makeTransfer(storage, '', packs)('lake', ignore, () => log.length > 0);
+  assert.deepEqual(await storage.installed(), []);
+  assert.equal((await inspectPacks(storage, packs)).updates.length, 0);
+  assert.deepEqual(log, ['pine']);
+});
+
+test('批量补丁中途退出只续余下的文件，校验之前进度不提前到达百分百', async () => {
+  const { storage, log, listeners } = device();
+  for (const game of Object.keys(packs)) await storage.remember(game);
+  const transfer = makeTransfer(storage, '', packs);
+  const before = await inspectPacks(storage, packs);
+  assert.equal(before.patchBytes, 5123);
+  await transfer(before.updates, ignore, () => log.length === 1);
+  const todo = await inspectPacks(storage, packs);
+  assert.equal(todo.patchBytes, 123);
+  const report = [];
+  const fetch = storage.fetch;
+  storage.fetch = async (...args) => {
+    for (const cb of listeners) cb({ file: args[1], bytes: args[2] });
+    assert(report.at(-1) < 123);
+    await fetch(...args);
+  };
+  await transfer(todo.updates, p => report.push(p.done), open);
+  assert.equal(report.at(-1), 123);
+  assert.deepEqual(log, ['pine', 'mist', 'water']);
+  assert.equal(listeners.size, 0);
+});
+
+test('安装记录失败不会阻断已校验的资源，已取消的请求不会留下记录', async () => {
+  const { storage, log } = device();
+  storage.remember = async () => { throw Error('PACK_SPACE'); };
+  await makeTransfer(storage, '', packs)('forest', ignore, open);
+  await makeTransfer(storage, '', packs)('forest', ignore, () => true);
+  assert.deepEqual(log, ['pine', 'mist']);
+  assert.equal((await inspectPacks(storage, packs)).rows[0].needed, 0);
+  assert.deepEqual(await storage.installed(), []);
+});
+
+
+test('覆盖更新使用已安装程序的版本，开发宿主与浏览器使用各自的来源', () => {
+  const js = ts.transpileModule(readFileSync(new URL('../app/src/appUpdate.ts', import.meta.url), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const out = {};
+  const platform = { OS: 'android' };
+  const native = { applicationId: 'com.gamehub.app', nativeBuildVersion: '45', nativeApplicationVersion: '1.2.3' };
+  const constants = { __esModule: true, default: { expoConfig: { android: { versionCode: 41 }, version: '1.2.0' } } };
+  runInNewContext(js, { exports: out, require: name => ({
+    'expo-application': native,
+    'expo-constants': constants,
+    'react-native': { Platform: platform },
+  })[name] ?? {} });
+  const read = () => ({ ...out.getCurrentVersion() });
+  assert.deepEqual(read(), { versionName: '1.2.3', versionCode: 45 });
+  native.applicationId = 'dev.host';
+  assert.deepEqual(read(), { versionName: '1.2.0', versionCode: 41 });
+  platform.OS = 'web';
+  assert.deepEqual(read(), { versionName: 'web', versionCode: 0 });
 });

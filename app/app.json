@@ -2,7 +2,7 @@
   "expo": {
     "name": "GameHub",
     "slug": "gamehub",
-    "version": "1.53.1",
+    "version": "1.53.2",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -29,12 +29,14 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "./withGameHubLaunch.cjs",
       [
         "expo-build-properties",
         {
           "android": {
             "usesCleartextTraffic": true,
             "enableMinifyInReleaseBuilds": true,
+            "enableBundleCompression": true,
             "extraProguardRules": "-keep class expo.modules.gl.** { *; }\n-keep class expo.modules.** extends android.view.View { public <init>(...); }",
             "enableShrinkResourcesInReleaseBuilds": true,
             "useLegacyPackaging": true,
