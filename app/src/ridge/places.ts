@@ -164,33 +164,104 @@ function pier(m: Sculpt, v: Valley) {
   }
 }
 
+// 由下而上在回声瀑背后的陡坡上找等高线。岩板前端错开，根部收进崖壁，
+// 深水槽少长苔，两侧的石缝保留浅绿。全部并入瀑布已有的静态网格。
+function ledges(m: Sculpt, v: Valley) {
+  const random = seeded(13577);
+  function wall(z: number, y: number) {
+    let a = -243,
+      b = -222;
+    for (let i = 0; i < 9; i++) {
+      const x = (a + b) * 0.5;
+      if (v.height(x, z) > y) a = x;
+      else b = x;
+    }
+    return (a + b) * 0.5;
+  }
+  for (let base = 1.94; base < 30; ) {
+    const height = Math.min(31.29 - base, 0.72 + random() * 2.17);
+    const lean = (random() - 0.5) * 0.136;
+    for (let start = -56 + 4.98 * random(); start < -24; ) {
+      const width = 1.39 + random() * 3.71;
+      const outer = Math.min(1, Math.abs(start + width * 0.5 + 39) / 8);
+      const reach = (0.15 + 1.04 * random()) * (0.21 + 0.68 * outer);
+      const color = tint(0xb9c3c8, 0.81 + 0.179 * random());
+      const moss = outer > 0.61 && random() < 0.7;
+      const slices = [
+        0,
+        0.111 + 0.08 * random(),
+        0.46 + random() * 0.13,
+        0.82 + random() * 0.1,
+        1,
+      ].map((t, i) => {
+        const z = start + width * t;
+        const y =
+          base + lean * (z + 39) + 0.43 * Math.sin(z * 0.42 + base * 0.094) + random() * 0.361;
+        const f = wall(z, Math.min(30.9, Math.max(2.31, y + height * 0.61)));
+        const edge = Math.min(1, Math.max(0, (15.2 - Math.abs(z + 39)) * 0.34));
+        // 水帘最下段贴近潭边，岩板在水下收回，避免穿过水面。
+        const lip =
+          f -
+          1.16 +
+          edge * (1.11 + (i === 0 || i === 4 ? -0.57 : reach * (0.47 + random() * 0.959)));
+        const x = Math.abs(z + 39) < 5.84 ? Math.min(lip, -228.38 - 0.174 * y) : lip;
+        const top = y + height * (0.94 + random() * 0.26);
+        const layer = (random() - 0.57) * 0.4;
+        const offset = (random() - 0.5) * 0.53;
+        return [
+          [f - 1.86, y - 0.12, z],
+          [x - 0.17, y + 0.04, z + offset],
+          [x + 0.049 + layer, y + (0.22 + random() * 0.21) * height, z - offset * 0.57],
+          [x - 0.077 - layer, top - height * 0.13, z + offset * 0.41],
+          [x - 0.53, top, z - offset * 0.66],
+          [f - 2.17, top + 0.073, z],
+        ] as V3[];
+      });
+      for (let i = 1; i < slices.length; i++) {
+        const a = slices[i - 1],
+          b = slices[i];
+        for (let j = 0; j < 5; j++)
+          m.panel(
+            a[j],
+            a[j + 1],
+            b[j + 1],
+            b[j],
+            j >= 3 && moss ? 0x9ca45d : j === 0 ? tint(color, 0.768) : color,
+            M.Boulder,
+          );
+      }
+      start += width * (0.658 + 0.26 * random());
+    }
+    base += height * 0.904;
+  }
+}
+
 function falls(m: Sculpt, v: Valley) {
   const rng = seeded(133);
-  for (let i = 0; i < 34; i++) {
-    const x = -228.62 + rng() * 3.1,
+  for (let i = 0; i < 30; i++) {
+    const x = -227.57 + rng() * 2.31,
       z = -44.617 + rng() * 11.26;
     m.ellipsoid(
-      [x, v.height(x, z) + 0.053, z],
+      [x, v.height(x, z) + 0.062, z],
       [1.21 * rng() + 0.41, 0.063 + rng() * 0.17, 0.27 + rng() * 0.626],
       0xefefef,
       M.Foam,
       8,
     );
   }
-  for (let i = 0; i < 124; i++) {
-    const x = -240.21 + 20 * rng(),
-      z = -48 + rng() * 19;
-    const y = v.height(x, z);
-    const part = z > -44.6 && z < -41.5;
-    const size = (part ? 0.64 : 1) * (0.34 + rng() ** 1.7 * 2.779);
-    if (x > -225 && Math.abs(z + 39) < 3) continue;
+  ledges(m, v);
+  // 岸边湿石埋入河床，远离标牌和附近的动物。
+  for (let i = 0; i < 64; i++) {
+    const x = -225.14 + rng() * 30;
+    const z = creek(x, (i % 2 ? 1 : -1) * (0.91 + rng() * 0.17));
+    const r = (0.095 + 0.87 * rng() ** 2) * Math.min(1, 0.22 + Math.abs(x + 219) * 0.17);
     m.ellipsoid(
-      [x, y - 0.076, z],
-      [size, size * (0.58 + rng() * 0.45), size * 0.78],
-      tint(0xa8bbac, 0.521 + 0.537 * rng()),
+      [x, v.height(x, z) - 0.087 * r, z],
+      [r, r * 0.577, r * 0.73],
+      tint(0xbec3b3, 0.762 + rng() * 0.43),
       M.Boulder,
-      9,
-      0.69,
+      7,
+      0.61,
     );
   }
   const bank = (x: number, f: number): V3 => {

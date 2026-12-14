@@ -633,6 +633,12 @@ void main(){
     delta.x+=wind*.088*delta.y;
     delta.z+=sin(root.x+time)*.035*delta.y;
   }else density=1.-smoothstep(range-4.,range,d);
+#ifdef GROVE
+  if(type>2.5){
+    delta.x+=wind*.004*offset.y;
+    density=1.-smoothstep(range-6.,range+1.,d);
+  }
+#endif
   p=root+delta;
   gl_Position=density<.005?vec4(2.,2.,2.,1.):vp*vec4(p,1.);
 }
@@ -643,6 +649,9 @@ in vec2 uv;
 in vec4 info;
 in float density;
 uniform sampler2D trees,needle,needleAlpha,flora,bark;
+#ifdef GROVE
+uniform sampler2D fronds;
+#endif
 uniform float broadleaf;
 vec3 sampleLeaf(){
   if(info.x<.5){
@@ -651,6 +660,13 @@ vec3 sampleLeaf(){
     return t.rgb;
   }
   if(info.x<1.5){
+#ifdef GROVE
+    vec4 t=texture(fronds,uv,-1.12);
+    vec2 footprint=fwidth(uv);
+    float fade=1.-smoothstep(.11,.31,max(footprint.x,footprint.y));
+    if(t.a*density*fade<.29)discard;
+    return mix(t.rgb,vec3(dot(t.rgb,vec3(.43,.467,.103))),uv.y<.5?.19:.071);
+#else
     if(broadleaf>.5){
       vec4 t=texture(trees,uv);
       if(t.a*density<.548)discard;
@@ -661,6 +677,7 @@ vec3 sampleLeaf(){
     }
     if(texture(needleAlpha,uv).r*density<.228)discard;
     return texture(needle,uv).rgb;
+#endif
   }
   if(info.x<2.5){
 #ifdef VISTA
@@ -674,7 +691,17 @@ vec3 sampleLeaf(){
   }
   if(density<.235)discard;
   vec3 wood=texture(bark,uv).rgb;
+#ifdef GROVE
+  if(info.x>3.5){
+    float node=fract(local.y*2.59+info.y*8.);
+    float band=smoothstep(.012,.041,abs(node-.053));
+    vec3 cane=mix(vec3(.235,.293,.137),vec3(.451,.456,.19),.5+.5*sin(info.y*14.2+local.y*.24));
+    return cane*(.71+.97*wood.g+.061*cos(uv.x*36.))*(.71+.29*band+.214*smoothstep(.955,1.,node));
+  }
+  return mix(wood,vec3(.473,.44,.37),.266);
+#else
   return mix(wood,mix(vec3(.77,.732,.644),wood,smoothstep(.26,.57,wood.r)),broadleaf);
+#endif
 }
 `;
 export const plantShadowF =
@@ -748,6 +775,17 @@ void main(){
     color*=vec3(.833,.877,.91);
     ao=.8;back=.0;
   }
+#ifdef GROVE
+  if(info.x>2.5){
+    float a=uv.x*6.283185;
+    n=normalize(mix(vec3(cos(a),.09,sin(a)),n,.46*info.w));
+    ao=.65+.26*smoothstep(.0,.13,f);back=.041;
+  }else if(info.x>.5&&info.x<1.5){
+    float cover=1.-smoothstep(.24,.946,f);
+    color*=vec3(1.175,.916,1.026);
+    back=.126+.14*sat(-dot(n,sun));ao=1.-.22*cover;
+  }
+#endif
   float shade=visibility(p,n);
 #ifdef VISTA
   shade*=mix(.165,1.,texture(map,mapUV(p.xz)).a);
@@ -914,12 +952,21 @@ void main(){
     float m=noise(vec2(p.z*.37,p.y*.056+time*.381));
     float h=noise(vec2(p.z*.81,p.y*.24+time*1.36));
 #ifdef VISTA
-    float water=noise(vec2((p.x-time*3.23)*.122,p.z*.473));
-    float splash=exp(-.27*abs(p.x+227.));
-    float foam=k==12?.72+.26*h:sat(.72*splash+water*.38+m*.13);
-    vec3 pool=mix(vec3(.061,.212,.219),vec3(.286,.489,.519),sky(normalize(reflect(-toward,normal))).b*water);
-    lit=mix(pool,vec3(.886,.949,1.034),foam);
-    lit*=.81+.198*shade;
+    // 溪水沿 x 轴出谷。水花集中在落水处，细波随水流带向下游。
+    float splash=exp(-.391*max(.0,p.x+225.));
+    vec2 st=vec2((p.x-time*2.26)*.187,p.z*.153);
+    vec4 flow=texture(noiseTex,st);
+    vec4 fine=texture(noiseTex,st*2.316+flow.b*.191+time*vec2(.10,.052));
+    vec2 slope=flow.rg+fine.gr*.47-.735;
+    vec3 ripple=normalize(vec3(slope.x*.33,1.,slope.y*.25));
+    float foam=smoothstep(.53,.734,.53*flow.b+.286*fine.b+.156*m+.636*splash);
+    foam=mix(foam,.774+.199*fine.b,k==12?.94:.57*splash);
+    float viewAngle=1.-sat(dot(ripple,toward));
+    vec3 reflected=sky(reflect(-toward,ripple));
+    vec3 pool=mix(vec3(.053,.175,.167),vec3(.153,.347,.371),flow.b);
+    pool+=reflected*(.077+.31*pow(viewAngle,4.))+.096*(fine.b-.43);
+    lit=mix(pool,vec3(.802,.929,.991)*(.861+.223*fine.b),foam);
+    lit*=.854+.164*shade;
 #else
     lit=mix(vec3(.276,.656,.711),vec3(.957,.992,1.),k==12?.96:sat(m*.78+h*.56));
 #endif

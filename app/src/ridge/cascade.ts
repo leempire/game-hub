@@ -21,9 +21,9 @@ export function cascade(device: Device) {
       }
   };
   for (const [center, width, reach, density] of [
-    [-39.14, 6.21, 11.79, 0.43],
-    [-35.39, 3.28, 12.43, 0.79],
-    [-43.37, 3.82, 12.67, 0.88],
+    [-39.14, 7.04, 12.41, 0.58],
+    [-35.39, 3.28, 13.11, 0.79],
+    [-43.37, 3.82, 13.51, 0.88],
     [-40.24, 1.23, 13.38, 0.62],
     [-37.64, 1.32, 13.69, 0.83],
     [-42.56, 2.07, 14.18, 0.97],
@@ -91,22 +91,25 @@ void main(){
     float t=shape.y;
     float seed=shape.z;
     float flow=t*4.24-time*1.71+seed;
-    float fine=noise(vec2(p.z*.791+seed,flow*.91));
-    float roll=noise(vec2(p.z*.273+seed,flow*.414));
-    float width=smoothstep(.0,.26,min(u,1.-u)+.207*(fine-.55)+.146*(roll-.51));
-    vec2 grains=texture(noiseTex,vec2(p.z*.918,flow*.79)).rg;
-    float stream=noise(vec2(p.z*.387+roll*.11+seed,flow*.084));
-    float fog=smoothstep(.22,.95,t);
-    float layer=.336*roll+.315*fine+.349*stream;
-    float bubbles=smoothstep(.339,.742,layer+.077*fog+.204*(grains.x-.5));
-    tint=mix(vec3(.357,.597,.677),vec3(1.096,1.137,1.14),.227+.773*bubbles);
-    float spray=noise(vec2(p.z*.269,flow*.791+fine*.37));
-    tint+=.13*(spray-.45);
-    alpha=width*shape.w*smoothstep(.213,.654,layer+fog*.121)*(.964-.237*fog);
+    float fog=smoothstep(.17,.96,t);
+    float roll=noise(vec2(p.z*.247+seed,flow*.581));
+    float streak=p.z+.231*(roll-.5)+seed;
+    vec4 droplets=texture(noiseTex,vec2(streak*.81,flow*.981));
+    float fine=droplets.b;
+    float width=smoothstep(.0,.235,min(u,1.-u)+.29*(fine-.55)+.187*(roll-.51));
+    float thread=noise(vec2(streak*1.121+fine*.184,flow*.307));
+    float stream=noise(vec2(p.z*.331+roll*.153+seed,flow*.146));
+    float layer=.246*roll+.315*fine+.271*stream+.168*thread;
+    float spume=noise(vec2(streak*.434,flow*1.67+fine*.41));
+    float bubbles=smoothstep(.272,.795,layer+.056*fog+.221*(droplets.x-.5)+.31*(spume-.47));
+    float curtain=.251+.749*bubbles;
+    tint=mix(vec3(.279,.523,.596),vec3(1.126,1.195,1.18),curtain);
+    tint+=.245*(spume-.45)+.19*(thread-.5);
+    alpha=smoothstep(.0,.085,min(u,1.-u))*width*shape.w*smoothstep(.192,.62,layer+.055*fog+.054*roll)*(.944-.135*fog);
   }else{
     vec2 uv=shape.xy*2.-1.;
     float n=noise((p.zy+vec2(-time*.21,-time*.58))*.34+shape.z);
-    alpha=-shape.w*.249*(1.-smoothstep(.0,1.,dot(uv,uv)+.42*(n-.5)))*(.37+n);
+    alpha=-shape.w*.225*(1.-smoothstep(.0,1.,dot(uv,uv)+.42*(n-.5)))*(.37+n);
     tint=vec3(.787,.907,.966);
   }
   frag=vec4(atmosphere(tint,p),alpha);

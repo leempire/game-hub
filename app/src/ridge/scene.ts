@@ -8,6 +8,7 @@ import { cascade, streamV, streamF } from './cascade';
 import { places, boulders } from './places';
 import { animalModel, animalRig } from './animals';
 import { ranger, stride } from './ranger';
+import { twigs } from './twigs';
 import { forest } from './forest';
 import { groundcover, groundV, groundF } from './groundcover';
 import * as shader from './shaders';
@@ -31,7 +32,12 @@ export const ids = {
   flora: require('../../assets/ridge/flora.png'),
   clouds: require('../../assets/cape/clouds.jpg'),
 };
-export type Textures = Record<Exclude<keyof typeof ids, 'snow'>, MapSource> & {
+export type Textures = Record<
+  Exclude<keyof typeof ids, 'snow' | 'needle' | 'needleAlpha'>,
+  MapSource
+> & {
+  needle?: MapSource;
+  needleAlpha?: MapSource;
   snow?: MapSource;
   coat?: MapSource;
   grain?: MapSource;
@@ -53,9 +59,11 @@ export function localArt(v: Valley) {
       : area === 'dunhuang'
         ? require('../../assets/ridge_trips/aeolian.webp')
         : require('../../assets/ridge_trips/erratic.webp');
-  const { snow, ...common } = ids;
+  const { snow, needle, needleAlpha, ...common } = ids;
+  const broad = area === 'guilin' || area === 'dunhuang';
   return {
     ...common,
+    ...(broad ? {} : { needle, needleAlpha }),
     trees,
     bedrock,
     ...(area === 'yamdrok' ? {} : { underwood: require('../../assets/ridge_trips/underwood.webp') }),
@@ -226,6 +234,7 @@ export async function createScene(
         ),
       ]),
     ),
+    ...(vista && grove ? { fronds: device.texture(twigs(), 0, 0, false) } : {}),
     map: device.texture(floor, v.side, v.side, false),
     noiseTex: device.texture(breeze(), 256, 256),
     shadowMap: shadowMap.texture,
@@ -236,6 +245,7 @@ export async function createScene(
   const program = (a: string, b: string) => {
     const flags =
       (vista ? '#define VISTA\n' : '') +
+      (vista && grove ? '#define GROVE\n' : '') +
       (grouped ? '#define TRIP_PARTY\n' : '') +
       (zone ? '#define ' + zone + '\n' : '') +
       (art?.frost ? '#define FROST\n' : '') +
@@ -381,7 +391,7 @@ export async function createScene(
       activate(program);
       program.vec('visitor', main.eye);
       program.set('range', trees.range);
-      trees.draw(reflected, shadow);
+      trees.draw(reflected, shadow, visible, main.eye);
     };
     const actors = cast(frame, main.eye, hide);
     const airborne =

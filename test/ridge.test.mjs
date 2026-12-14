@@ -715,3 +715,160 @@ test('山体接缝在各级细节下两两吻合，行走高程不变，树根�
     for (const count of edges.values()) if (count !== 2) assert.fail('细节层级之间有裂口或叠面');
   }
 });
+
+test('四格枝叶贴图在重进时一致，边缘透明，枝梗从左侧中心接入', () => {
+  const { twigs } = load('twigs');
+  const { rgba, width, height } = twigs();
+  assert.ok(rgba.byteLength <= 768 * 1024);
+  assert.deepEqual(twigs().rgba, rgba);
+  const w = width / 2,
+    h = height / 2;
+  for (let cell = 0; cell < 4; cell++) {
+    const left = (cell % 2) * w,
+      top = Math.floor(cell / 2) * h;
+    const alpha = (u, v) => rgba[((v + top) * width + left + u) * 4 + 3];
+    let covered = 0;
+    for (let v = 0; v < h; v++)
+      for (let u = 0; u < w; u++) {
+        if (!alpha(u, v)) continue;
+        if (u < 2 || u >= w - 2 || v < 2 || v >= h - 2) assert.fail('叶片越过格子边缘');
+        covered++;
+      }
+    assert.ok(covered > w * h * 0.084 && covered < w * h * 0.81);
+    assert.equal(alpha(2, h / 2), 255);
+  }
+});
+
+test('竹丛与阔叶树从同一根点分枝，远近画质保留秆数与朝向', () => {
+  const { broadTree, isBamboo } = load('branches');
+  const { seeded } = load('../cape/space');
+  assert.equal(isBamboo('dunhuang', 0), false);
+  assert.equal(isBamboo('guilin', 0), true);
+  const root = [4, 3, -9];
+  for (const bamboo of [true, false]) {
+    const render = (close) => {
+      const tips = [],
+        bases = [];
+      let count = 0;
+      const quad = (center, vertices, uv, type, tint, h) => {
+        assert.equal(center, root);
+        assert.equal(h, 12);
+        assert.ok(vertices.flat().every(Number.isFinite) && uv.every(Number.isFinite) && tint > 0);
+        count++;
+        if (type === 1) {
+          assert.ok(uv[0] >= 0 && uv[2] <= 1);
+          assert.equal(uv[1] < 0.5, bamboo);
+          assert.equal(uv[3] < 0.5, bamboo);
+          return;
+        }
+        assert.equal(type, bamboo ? 4 : 3);
+        if (vertices[0][1] < 0) bases.push(vertices[0][1]);
+        if (type === 4 && vertices[2][1] > h * 0.9) tips.push(vertices[2][1]);
+      };
+      broadTree({ quad }, root, 12, bamboo, seeded(734), close);
+      assert.ok(count < 500);
+      return { count, bases: [...new Set(bases)], tips: [...new Set(tips)] };
+    };
+    const low = render(false),
+      high = render(true);
+    assert.ok(high.count > low.count);
+    assert.equal(high.bases.length, bamboo ? 7 : 1);
+    assert.deepEqual(high.bases, low.bases);
+    assert.deepEqual(high.tips, low.tips);
+  }
+});
+
+test('植被按相机和阴影视锥独立筛选，剔除远块并正确合并两种索引', () => {
+  const { PlantRanges } = load('plantRanges');
+  const ranges = new PlantRanges(),
+    calls = [];
+  const gl = {
+    UNSIGNED_SHORT: 5123,
+    TRIANGLES: 4,
+    bindVertexArray() {},
+    drawElements(mode, n, type, offset) {
+      calls.push([n, type, offset]);
+    },
+  };
+  const buffer = { array: {}, count: 2000, elements: { type: 5123 } };
+  const quad = (x) =>
+    Float32Array.from([0, 1, 2, 3].flatMap((i) => [x, 0, 0, i % 2, Math.floor(i / 2), 0]));
+  const tree = quad(1);
+  const at = (data, i) => ranges.add(data, i * 24, 6);
+  const render = (visible, eye = [0, 0, 0]) => {
+    calls.length = 0;
+    ranges.draw({ gl }, buffer, visible, eye, 26);
+    return calls;
+  };
+  at(new Float32Array(), 0);
+  at(quad(74), 0);
+  at(quad(-8), 1);
+  at(tree, 3);
+  at(quad(5), 120);
+  assert.deepEqual(
+    render(() => true),
+    [
+      [18, 5123, 12],
+      [6, 5123, 1440],
+    ],
+  );
+  assert.deepEqual(
+    render((x) => x > 0),
+    [
+      [6, 5123, 36],
+      [6, 5123, 1440],
+    ],
+  );
+  assert.deepEqual(
+    render(() => false),
+    [],
+  );
+  assert.deepEqual(
+    render(() => true, [74, 0, 0]),
+    [[6, 5123, 0]],
+  );
+  ranges.reset();
+  buffer.elements.type = 5125;
+  at(tree, 22);
+  assert.deepEqual(
+    render(() => true),
+    [[6, 5125, 528]],
+  );
+  ranges.reset();
+  assert.deepEqual(
+    render(() => true),
+    [],
+  );
+});
+
+test('远处沙梁在坐标边界收平，沿湖植被与玩家仍沿用行走网格', () => {
+  const pack = JSON.parse(
+    gunzipSync(
+      readFileSync(new URL('../server/app/game/ridge_maps/dunhuang.land', import.meta.url)),
+    ),
+  );
+  const v = new Valley({ ...world, ...pack, area: 'dunhuang', vista: scenery });
+  const before = v.heights.slice();
+  const shape = load('strata').strata(v);
+  assert.deepEqual(v.heights, before);
+  let crests = 0;
+  for (let i = 0; i < before.length; i++) {
+    const rise = shape.profile[i] - before[i];
+    const vtx = shape.vertex(i);
+    if (!Number.isInteger(vtx) || vtx < 0 || vtx > 16777215) assert.fail('位移编码越界');
+    if (
+      (i < v.side ||
+        i >= before.length - v.side ||
+        i % v.side === 0 ||
+        i % v.side === v.side - 1) &&
+      vtx !== 0
+    )
+      assert.fail('地形边缘不连续');
+    if (before[i] <= 0 && vtx !== 0) assert.fail('改变了湖岸');
+    if (vtx !== 0 && Math.abs((((vtx >> 8) & 255) - 128) * 1.25 - rise) > 0.626)
+      assert.fail('远山高差超出编码范围');
+    if (i < v.half * v.side && rise > 1) crests++;
+  }
+  assert.ok(crests > 1200);
+  for (const [, x, z] of v.data.objects) assert.equal(shape.anchor(x, z), 0);
+});
