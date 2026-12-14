@@ -16,7 +16,9 @@ class GamePacksModule : Module() {
     Events("progress")
     Constant("root") { Uri.fromFile(store.dir).toString() }
     AsyncFunction("missing") { files: List<String> -> store.missing(files) }
-    AsyncFunction("remove") { files: List<String> -> store.remove(files) }
+    AsyncFunction("installed") { store.installed() }
+    AsyncFunction("remember") { game: String -> store.remember(game) }
+    AsyncFunction("remove") { game: String, files: List<String> -> store.remove(game, files) }
     AsyncFunction("prune") { files: List<String> -> store.prune(files.toSet()) }
     AsyncFunction("fetch") { base: String, name: String, size: Int ->
       store.fetch(base, name, size.toLong()) { bytes ->

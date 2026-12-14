@@ -29,7 +29,7 @@ export interface ApkDownloadHandle {
   cancel: () => void;
 }
 
-// APK 有 80 MB 量级，移动网络下「下载中」可能持续几十秒到几分钟。
+// 移动网络下「下载中」可能持续几十秒到几分钟。
 // 旧实现用 downloadAsync：没有进度、没有超时、断线只能整包重下 ——
 // 一旦网络抖动，Promise 会长时间不落地，界面永远停在「下载中」。
 // 现在改为可续传下载 + 进度回调 + 停滞看门狗 + 自动重试。
@@ -78,12 +78,10 @@ export function getCurrentVersion(): { versionCode: number; versionName: string 
   if (Platform.OS === 'web') {
     return { versionCode: 0, versionName: 'web' };
   }
-  const vc = Constants.expoConfig?.android?.versionCode
-    || (Constants as any).manifest?.android?.versionCode
-    || 0;
-  const vn = Constants.expoConfig?.version
-    || (Constants as any).manifest?.version
-    || '1.0.0';
+  // 正式安装包优先使用系统实际安装的版本号。Expo Go 自身的版本与项目无关。
+  const native = Platform.OS === 'android' && Application.applicationId === 'com.gamehub.app';
+  const vc = (native && Number(Application.nativeBuildVersion)) || Constants.expoConfig?.android?.versionCode || 0;
+  const vn = (native && Application.nativeApplicationVersion) || Constants.expoConfig?.version || '1.0.0';
   return { versionCode: vc, versionName: vn };
 }
 
