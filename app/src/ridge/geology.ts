@@ -23,7 +23,12 @@ void main(){
     vec2 slope=(mod(floor(delta/vec2(65536.,1.)),256.)-128.)/72.;
     float blend=smoothstep(140.,342.,distance(position,observer));
     n=mix(normal,normalize(vec3(slope.x,1.,slope.y)),blend);
-    insolation=mix(lightLevel,vec2(.961,1.),blend);
+    // 沟槽两端柔和保留原地形的遮阴。过渡区避开旧沟壁的锯齿投影。
+    float side=abs(position.x);
+    float offset=abs(side-151.*sqrt(max(0.,(position.z+61.)/115.)));
+    float shoulder=smoothstep(116.,165.,side)*(1.-smoothstep(52.,99.,offset));
+    float amount=shoulder*smoothstep(66.,151.,position.z)*(1.-smoothstep(464.,576.,position.z));
+    insolation=mix(lightLevel,vec2(.92,1.),blend*amount);
   }
 #endif
   gl_Position=vp*vec4(p,1.);
@@ -133,7 +138,7 @@ void main(){
   float fan=dot(p.xz,wind)*.857+.128*p.y+fold*9.5+fleck*4.14+drift*5.17;
   float band=sin(fan+.41*sin(fan))*(1.-smoothstep(1.2,3.,fwidth(fan)));
   float comb=.051*ripples+.028*stripes+.057*(grain.a-.5)+.009*band;
-  vec3 sand=mix(vec3(.76,.495,.325),vec3(.921,.685,.433),ochre);
+  vec3 sand=mix(vec3(.764,.529,.351),vec3(.914,.678,.434),ochre);
   sand*=.95+comb+.12*grains.g-path*.087*(1.-farAway);
   float breeze=noise(vec2(p.x*.004-p.z*.002,p.y*.005+p.z*.0021));
   sand*=mix(vec3(.814,.731,.761),vec3(1.06,1.047,1.012),smoothstep(-.19,.43,dot(normal,sun)));
@@ -146,7 +151,7 @@ void main(){
   vec3 grove=mix(vec3(.683,.471,.296),vec3(.237,.293,.116),oasis);
   grove*=.54+.46*grains.g+.24*fleck;
   float green=max(oasis,1.-smoothstep(.1,2.1,p.y));
-  base=mix(sand*(.962+.083*breeze),mix(grove,earth*vec3(1.36,1.13,.98),path),shore*(.41+.59*green));
+  base=mix(sand*(.919+.083*breeze),mix(grove,earth*vec3(1.36,1.13,.98),path),shore*(.41+.59*green));
   normal=normalize(normal+vec3(wind.x,0.,wind.y)*(.147*ripples+.047*stripes+.021*band)+
     vec3(grain.r-.5,.0,grain.g-.5)*.073);
 #else

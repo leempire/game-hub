@@ -81,6 +81,23 @@ function dunes(v: Valley) {
       for (let t = -3; t <= 3; t++) x += softened[k + t * side] * (4 - Math.abs(t));
       profile[k] = x / 16;
     }
+  // 沙脊的方向随主坡缓慢偏转。下风坡较陡，小沙舌在接近绿洲时收平。
+  for (let j = 1; j < side - 1; j++) {
+    const z = (j - v.half) * v.step;
+    for (let i = 1; i < side - 1; i++) {
+      const k = j * side + i,
+        y = profile[k];
+      if (y <= 7) continue;
+      const x = (i - v.half) * v.step;
+      const w = ramp((y - 7) / 62) * ramp((570 - Math.max(Math.abs(x), Math.abs(z))) / 86);
+      const phase = x * 0.0393 + z * 0.0292 + 1.24 * Math.sin(0.0194 * z - 0.011 * x) + 0.0157 * y;
+      const crest = 1 - Math.sqrt((1 - Math.cos(phase + 0.398 * Math.sin(phase))) * 0.5 + 0.0021);
+      profile[k] +=
+        w *
+        ((crest - 0.36) * (7.65 + 3.54 * Math.sin(z * 0.039 + x * 0.012)) +
+          3.12 * Math.sin(z * 0.041 - x * 0.0127 + Math.sin(0.0224 * x)));
+    }
+  }
   function vertex(i: number) {
     const rise = profile[i] - h[i];
     if (rise === 0) return 0;

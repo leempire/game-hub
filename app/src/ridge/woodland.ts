@@ -6,6 +6,7 @@ import { clamp, type Valley } from './world';
 import { ridgeShift, type strata } from './strata';
 import type { Visible } from './clip';
 import { head, scene } from './shaders';
+import { isBamboo } from './branches';
 import { foliageIndices } from './forest';
 
 interface Patch {
@@ -42,7 +43,7 @@ export function woodland(v: Valley, shape: ReturnType<typeof strata>) {
   // 已有实体和近处三维主干一一配对，补植的小树只在中远处可见。
   for (const [kind, x, z, h] of v.data.objects) {
     if (kind) continue;
-    const side = broad ? Number(oasis || Math.sin(x * 141.25) > 0.1) : Number(r() > 0.52);
+    const side = broad ? Number(!isBamboo(area, x)) : Number(r() > 0.52);
     plant(x, v.height(x, z), z, h, h * ((broad ? 0.251 : 0.174) + r() * 0.08), side);
   }
   const spread = area === 'kanas' ? 4.68 : karst ? 4.9 : needles ? 4.16 : oasis ? 3.32 : 4.68;
@@ -183,7 +184,10 @@ void main(){
   float dist=distance(root,visitor);
   float d=distance(root.xz,visitor.xz);
   bool shrub=type>=6.;
-  float density=shrub?smoothstep(8.,21.,dist):filler?smoothstep(26.,61.,dist):(mirror>.5?1.:smoothstep(range-10.,range-1.,d));
+  float density=shrub?smoothstep(8.,21.,dist):filler?smoothstep(26.,61.,dist):smoothstep(range-10.,range-1.,d);
+#ifndef GROVE
+  if(mirror>.5&&!filler)density=1.;
+#endif
   if(density<.008){
     gl_Position=vec4(2.,2.,2.,1.);
     return;
@@ -228,7 +232,6 @@ export const woodlandF =
   head +
   `
 uniform sampler2D underwood,trees;
-uniform float broadleaf;
 in vec2 uv;
 in vec3 factor,air;
 flat in vec3 info;
@@ -241,8 +244,21 @@ void main(){
     if(tex.a*info.y*smoothstep(.0,.038,edge)<.46)discard;
   }else{
     tex=texture(trees,uv,-.93);
-    float cutoff=mix(.316,.547,broadleaf);
-    if(tex.a*info.y<cutoff || (broadleaf>.5 && abs(uv.x-.5)<.018))discard;
+#ifdef GROVE
+    // 旧树图集的两半在枝尖重叠，按叶簇的轮廓收边，避免一刀竖线或夹带邻树。
+    float u=fract(uv.x*2.);
+    float rim=min(u,1.-u);
+    float coverage=1.;
+    if(rim<.174){
+      float t=uv.y*129.;
+      float profile=.026*sin(t)+.019*cos(t*2.67)+.015*sin(t*5.83);
+      coverage=smoothstep(.016,.116,rim+profile+(tex.g-.367)*.132);
+    }
+    float cutoff=mod(info.x,2.)<.5?.502:.59;
+    if(tex.a*info.y*coverage<cutoff)discard;
+#else
+    if(tex.a*info.y<.316)discard;
+#endif
   }
   vec3 leaf=tex.rgb;
 #ifdef ALTAI

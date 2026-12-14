@@ -1,3 +1,6 @@
+import { PlantRanges } from './plantRanges';
+import type { Visible } from './clip';
+import { broadTree, isBamboo } from './branches';
 import { clearGround } from './banks';
 import type { Device, BufferSet } from '../cape/gl';
 import { seeded, type V3 } from '../cape/space';
@@ -42,7 +45,7 @@ class Leaves {
     private readonly meadowAt?: (x: number, z: number) => boolean,
   ) {}
   items: number[] = [];
-  // 0 远林，1 针叶，2 草花，3 树皮。仅在远林中把本地横轴转向镜头。
+  // 0 远林，1 小枝，2 草花，3 树皮，4 竹秆。仅在远林中把本地横轴转向镜头。
   quad(
     center: V3,
     verts: V3[],
@@ -73,13 +76,7 @@ class Leaves {
     const y = v.height(x, z);
     const broad = v.data.area === 'guilin' || v.data.area === 'dunhuang';
     const w = h * ((broad ? 0.236 : 0.159) + r() * 0.083);
-    const idx = broad
-      ? v.data.area === 'dunhuang' || Math.sin(x * 141.25) > 0.1
-        ? 0.5
-        : 0
-      : r() > 0.48
-        ? 0.5
-        : 0;
+    const idx = broad ? (!isBamboo(v.data.area, x) ? 0.5 : 0) : r() > 0.48 ? 0.5 : 0;
     this.quad(
       [x, y - h * 0.026, z],
       [
@@ -98,6 +95,10 @@ class Leaves {
   trunk(v: Valley, x: number, z: number, h: number, r: () => number, detail: boolean) {
     const y = v.height(x, z);
     const center: V3 = [x, y, z];
+    if (v.data.vista && (v.data.area === 'guilin' || v.data.area === 'dunhuang')) {
+      broadTree(this, center, h, isBamboo(v.data.area, x), r, detail);
+      return;
+    }
     const rad = h * 0.018;
     const bark = (a: number, l: number): V3 => {
       const k = rad * (1 - l * 0.92 + 0.63 * Math.max(0, 1 - l * 19));
@@ -230,16 +231,18 @@ class Leaves {
 }
 
 // 按 4 米草地格和单棵近树缓存 CPU 几何。只保留当前窗口，不随探索路程增长。
-// 每 8 米移动一次窗口，合并后仍然只上传、绘制两批近景。
-function batches() {
+// 每 8 米移动一次窗口，合并后只上传两批近景。
+function batches(ranges?: PlantRanges) {
   let cache = new Map<number, Float32Array>();
   let slab = new Float32Array(0);
   return (visit: (take: (key: number, fill: () => number[]) => void) => void) => {
     const next = new Map<number, Float32Array>();
     let n = 0;
+    ranges?.reset();
     visit((k, fill) => {
       const data = cache.get(k) ?? new Float32Array(fill());
       next.set(k, data);
+      ranges?.add(data, n, stride);
       n += data.length;
     });
     cache = next;
@@ -262,6 +265,7 @@ export function forest(
   airborne = false,
 ) {
   const canopy = new Leaves(autumn, meadow);
+  const grove = v.data.vista && (v.data.area === 'guilin' || v.data.area === 'dunhuang');
   const spruces: Scenery[] = [];
   const r = seeded(74625);
   for (const item of v.data.objects) {
@@ -281,8 +285,10 @@ export function forest(
   let lastX = NaN,
     lastY = NaN,
     lastZ = NaN;
-  const gatherTrees = batches(),
-    gatherGrass = batches();
+  const branches = v.data.vista ? new PlantRanges() : undefined;
+  const fields = v.data.vista ? new PlantRanges() : undefined;
+  const gatherTrees = batches(branches),
+    gatherGrass = batches(fields);
   const cells = Math.ceil((range + 6) / 4);
   function update(eye: V3) {
     const x = Math.round(eye[0] / 8) * 8,
@@ -328,11 +334,16 @@ export function forest(
   return {
     range,
     update,
-    draw(reflection: boolean, shadow: boolean) {
+    draw(reflection: boolean, shadow: boolean, visible: Visible, eye: V3) {
       if (distant) device.draw(distant);
-      if (!reflection) {
-        if (local.count) device.draw(local);
-        if (flowers.count && (!shadow || high)) device.draw(flowers);
+      // 竹林和绿洲临水的近树在镜中用同一份三维枝干，草花仍只画在岸上。
+      if (local.count && (!reflection || grove)) {
+        if (branches) branches.draw(device, local, visible, eye, range + 1);
+        else device.draw(local);
+      }
+      if (!reflection && flowers.count && (!shadow || high)) {
+        if (fields) fields.draw(device, flowers, visible, eye, range);
+        else device.draw(flowers);
       }
     },
   };
