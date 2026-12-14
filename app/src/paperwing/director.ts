@@ -6,6 +6,7 @@ import {
   compress,
   copyRun,
   move,
+  nextFlight,
   position,
   replay,
   spawn,
@@ -164,6 +165,8 @@ export class Director {
         ? options.stamps.filter((k) => chart.sights?.some((q) => q.key === k))
         : options.stamps,
     };
+    this.mode = nextFlight(saved, 'free')?.key ?? 'letter';
+    this.sky = chart.routes[this.mode].sky;
     this.run = spawn(chart, this.mode);
     this.publish();
   }
@@ -288,7 +291,7 @@ export class Director {
       this.enter(spawn(this.c, this.mode, this.spot));
       return;
     }
-    if (this.progress.run && !this.progress.run.result && !force) {
+    if (!force && nextFlight(this.progress, this.mode)) {
       this.open('replace');
       return;
     }
@@ -296,9 +299,12 @@ export class Director {
     void this.submit({ revision: this.progress.revision, route: this.mode });
   }
   resume() {
+    if (this.editing || this.sending || this.again || !this.ready || this.page !== 'port') return;
+    const selected = nextFlight(this.progress, this.mode);
+    if (!selected) return;
     const run = this.progress.run;
-    if (this.editing || this.sending || this.again || !this.ready || !run || run.result) return;
-    this.enter(run);
+    if (run && !run.result && run.route === selected.key) this.enter(run);
+    else void this.submit({ revision: this.progress.revision, route: selected.key, resume: true });
   }
   port() {
     if (this.sending || this.again || this.count) return;

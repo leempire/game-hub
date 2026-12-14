@@ -37,10 +37,10 @@ print(json.dumps([w.chart(),tests]))
   ),
 );
 
-test('纸翼三条航线的转弯、借风、撞楼、过环与分段回放均与后端一致', () => {
+test('纸翼五条航线的转弯、借风、撞楼、过环与分段回放均与后端一致', () => {
   const [chart, runs] = fixtures;
   const city = new model.Airspace(chart);
-  assert.equal(runs.length, 15);
+  assert.equal(runs.length, 25);
   let hits = 0,
     passed = 0;
   for (const [key, orders, reference] of runs) {
@@ -216,7 +216,7 @@ test('保存丢回执时操纵分段保留，重试、排队复位与一个版�
   assert.equal(g.get().saving, false);
   g.open('pause');
   g.port();
-  g.select('neon');
+  g.select('letter');
   g.start();
   assert.equal(g.get().panel, 'replace');
   g.close();
@@ -490,4 +490,53 @@ test('游船沿苏州河双向通航，两次调头无瞬移且能从三座支�
     prior = now;
   }
   assert.equal(passes.size, 3);
+});
+
+test('航线各自保留进度，续飞切回旧记录会等待服务端快照', async () => {
+  const last = model.spawn(catalog, 'halo');
+  last.ticks = 330;
+  const { game: g, calls } = harness(last);
+  assert.equal(g.get().mode, 'halo');
+  assert.equal(g.get().sky, 'night');
+  g.select('creek');
+  g.start();
+  assert.equal(g.get().panel, undefined);
+  const current = model.spawn(catalog, 'creek');
+  const parked = { halo: { ticks: last.ticks, leg: last.leg } };
+  calls[0].resolve({ run: current, revision: 1, records: {}, parked });
+  await settle();
+  assert.equal(g.get().run.route, 'creek');
+  g.open('pause');
+  g.port();
+  assert.equal(model.nextFlight(g.get().progress, 'free').key, 'creek');
+  assert.equal(model.nextFlight(g.get().progress, 'neon'), undefined);
+  g.select('halo');
+  g.start();
+  assert.equal(g.get().panel, 'replace');
+  g.close();
+  g.resume();
+  g.resume();
+  assert.equal(calls.length, 2);
+  assert.deepEqual({ ...calls.at(-1).cmd }, { revision: 1, route: 'halo', resume: true });
+  calls.at(-1).resolve({ run: last, revision: 2, records: {}, parked: { creek: { leg: 0, ticks: 0 } } });
+  await settle();
+  assert.equal(g.get().page, 'fly');
+  assert.equal(g.get().sky, 'night');
+  assert.equal(g.get().run.ticks, 330);
+  g.dispose();
+});
+
+test('过环提示只在接近、对准时出现，区分左右、抬头和最后一环', () => {
+  const route = { start: [0, 0, 0], rings: [[0, 0, -240], [-240, 31, -240], [-240, 0, -360]] };
+  const run = { leg: 0, plane: { x: 0, z: 0, heading: 0 } };
+  assert.equal(model.turnHint(route, run), '');
+  run.plane.z = -190;
+  assert.equal(model.turnHint(route, run), '过环后 左转 90° · 抬头');
+  run.plane.heading = Math.PI;
+  assert.equal(model.turnHint(route, run), '');
+  run.plane = { x: -170, z: -240, heading: -Math.PI / 2 };
+  run.leg++;
+  assert.equal(model.turnHint(route, run), '过环后 右转 90° · 下俯');
+  run.leg++;
+  assert.equal(model.turnHint(route, run), '');
 });

@@ -60,6 +60,48 @@ ROUTES = {
                      [-164, 69, 560, 40, '十六铺码头'],
                  ]),
 }
+BASIC_ROUTES = ROUTES
+ROUTES = {
+    **BASIC_ROUTES,
+    'creek': dict(name='苏河晨递', title='桥头掠影', sky='day', difficulty=2, par=78,
+                  desc='顺苏州河的水弯向东，掠过外白渡桥后攀向浦江。',
+                  start=[-1290, 55, -677],
+                  rings=[
+                      [-1170, 51, -639, 31, '苏河拂晓'],
+                      [-951, 43, -642, 29, '旧仓库'],
+                      [-768, 39, -676, 27, '里弄晨风'],
+                      [-584, 43, -693, 29, '沿河步道'],
+                      [-355, 51, -693, 24, '外白渡桥'],
+                      [-148, 54, -693, 34, '两江汇流'],
+                      [62, 77, -637, 36, '北外滩'],
+                      [191, 106, -487, 37, '滨江平台'],
+                      [202, 94, -286, 36, '东方明珠'],
+                      [106, 73, -137, 33, '渡船晨班'],
+                      [-94, 68, -93, 35, '江上邮路'],
+                      [-286, 93, -140, 41, '外滩回执'],
+                  ]),
+    'halo': dict(name='双岸灯航', title='沿江急转', sky='night', difficulty=3, par=114,
+                 desc='从十六铺的水面借风，绕过钟楼与明珠的灯火。',
+                 start=[18, 32, 938],
+                 rings=[
+                     [-31, 26, 694, 23, '十六铺水面'],
+                     [-90, 40, 454, 25, '江面借风'],
+                     [-206, 91, 261, 29, '金陵东路'],
+                     [-323, 121, 77, 28, '穹顶灯火'],
+                     [-353, 128, -133, 26, '外滩钟楼'],
+                     [-272, 93, -332, 29, '江岸灯廊'],
+                     [-121, 62, -418, 25, '浦江转弯'],
+                     [71, 88, -372, 27, '江心风场'],
+                     [211, 137, -449, 29, '滨江折返'],
+                     [328, 168, -562, 25, '码头灯塔'],
+                     [478, 178, -517, 25, '明珠北侧'],
+                     [524, 173, -338, 23, '塔身过隙'],
+                     [492, 145, -151, 23, '国际会议中心'],
+                     [376, 110, 6, 29, '浦东江畔'],
+                     [195, 79, 123, 27, '江上夜游'],
+                     [-11, 45, 170, 27, '双岸之夜'],
+                 ]),
+}
 TAKEOFFS = [
     ['外滩钟楼', -696, 128, -24, math.pi/2],
     ['东方明珠', 263, 278, -531, 2.26],
@@ -70,8 +112,8 @@ TAKEOFFS = [
 ]
 
 
-def chart(legacy=False):
-    result = dict(routes=ROUTES, rules=RULES, portal=city.PORTAL, pearls=city.PEARLS,
+def chart(legacy=False, expanded=True):
+    result = dict(routes=ROUTES if expanded and not legacy else BASIC_ROUTES, rules=RULES, portal=city.PORTAL, pearls=city.PEARLS,
                   thermals=city.THERMALS)
     if legacy:
         return dict(result, spots=TAKEOFFS, buildings=city.LEGACY_BUILDINGS, solids=city.LEGACY_SOLIDS)
