@@ -563,3 +563,48 @@ test('列车班次只提示一次，选择高价作物只改变标记，收入�
   assert.equal(game.get().match.stock, match.stock);
   game.dispose();
 });
+
+test('丰收冲刺只提交槽位、局号和个人修订，未确认不连发', () => {
+  const { game, sent, audio } = session();
+  game.keyDown('j');
+  game.keyUp('j');
+  assert.equal(game.get().panel, null);
+  const init = change(2, 0, {
+    rush: { limit: 3600, name: '未达标', thresholds: [1, 10, 20, 30], grade: 0 },
+    mode: 'rush',
+  });
+  init.players[0].draft = {
+    levels: Array(12).fill(0),
+    branches: [0, 0, 0],
+    offer: [0, 4, 9],
+    rerolls: 2,
+    available: 1,
+    revision: 0,
+  };
+  game.sync(init, 'sync');
+  game.keyDown('j');
+  assert.equal(game.get().panel, 'rush');
+  game.draft(-1);
+  game.draft(0);
+  assert.deepEqual(structuredClone(sent), [
+    { type: 'harvest_action', op: 'draft', seed: match.seed, index: -1, revision: 0 },
+  ]);
+  const next = structuredClone(init);
+  next.frame = 4;
+  next.base = 2;
+  Object.assign(next.players[0].draft, { revision: 1, rerolls: 1, offer: [1, 5, 10] });
+  game.sync(next, 'draft');
+  assert.ok(audio.includes('upgrade'));
+  game.draft(1);
+  assert.equal(sent[1].revision, 1);
+  assert.equal(sent[1].index, 1);
+  const done = structuredClone(next);
+  done.frame = 6;
+  done.base = 4;
+  Object.assign(done.players[0].draft, { revision: 2, available: 0, branches: [0, 1, 0] });
+  game.sync(done, 'draft');
+  game.draft(2);
+  assert.equal(sent.length, 2);
+  assert.equal(game.get().pending, -1);
+  assert.equal(clock(Math.ceil((done.rush.limit - 3599) / 20)), '00:01');
+});

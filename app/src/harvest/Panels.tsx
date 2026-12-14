@@ -12,6 +12,7 @@ import { Lab } from './Lab';
 import { Freight } from './Freight';
 import { Wheels, Zones } from './Water';
 import { Pilot } from './Pilot';
+import { Rally } from './Rally';
 import { KitchenPanel } from './Kitchen';
 import { Hunt } from './Hunt';
 
@@ -88,6 +89,7 @@ function Roster({ game, state }: Layout) {
       <Label style={s.gold}>
         本季 {clock(match.frame / v.rules.rate)}　全队 {amount(match.stock)} 份　×{match.bonus}
       </Label>
+      {match.rush && <Key id="team-rally" label="丰收冲刺 · 改装" press={() => game.open('rush')} />}
       <Freight state={state} game={game} />
       <Wheels state={state} game={game} />
       <View style={[s.box, { padding: 10, gap: 9 }]}>
@@ -445,7 +447,8 @@ function Guidance({ game }: Layout) {
       <Text style={s.note}>
         空格启动顺风，基础效果是提速、加宽并让每格收成变为 {power.value} 倍，每 {power.cooldown} 秒可用一次。B
         打开工坊改良收获车和雇用助手。地图点寻宝或按 H 追踪风仪零件，点方向箭头对准目标。T
-        打开订单与研究。谷币各自使用，产量共同累计。五座磨坊复工即可完成本季。
+        打开订单与研究。谷币各自使用，产量共同累计。丰收冲刺按三分钟结算，点倒计时或按 J
+        改装，其他季长按复工进度结算。
       </Text>
     </>
   );
@@ -455,6 +458,7 @@ const titles = {
   lab: '订单与研究',
   hunt: '失落的风仪',
   kitchen: '谷物加工坊',
+  rush: '丰收冲刺',
   map: '原野地图',
   pause: '风穗原野',
   help: '驾驶手册',
@@ -472,10 +476,15 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
         (p === 'garage' && key === 'b') ||
         (p === 'map' && key === 'm') ||
         (p === 'hunt' && key === 'h') ||
+        (p === 'rush' && key === 'j') ||
         (p === 'kitchen' && key === 'k') ||
         (p === 'pause' && key === 'p')
       ) {
         if (!repeated) game.close();
+        return true;
+      }
+      if (p === 'rush' && !repeated && /^[1-3]$/.test(key)) {
+        game.draft(Number(key) - 1);
         return true;
       }
       if (p === 'garage' && !repeated && /^[1-5]$/.test(key)) {
@@ -569,6 +578,7 @@ export function Panels(props: Layout & { exit: () => void; busy: boolean }) {
           {p === 'lab' && <Lab {...props} />}
           {p === 'garage' && <Garage {...props} />}
           {p === 'map' && <Atlas {...props} />}
+          {p === 'rush' && <Rally {...props} />}
           {p === 'kitchen' && <KitchenPanel {...props} />}
           {p === 'hunt' && <Hunt {...props} />}
           {p === 'score' && <Roster {...props} />}

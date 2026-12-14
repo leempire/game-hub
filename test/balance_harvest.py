@@ -37,6 +37,7 @@ def simulate(
     job=-1,
     stars=0,
     kitchen=-1,
+    draft=None,
 ):
     players = [dict(id=k + 1, nickname=f"车手{k + 1}") for k in range(n)]
     gs = g.create(
@@ -75,6 +76,11 @@ def simulate(
     for frame in range(g.HZ * 60 * 24):
         if frame % 4 == 0:
             for uid, p in gs["players"].items():
+                if mode == "rush" and draft is not None and frame % g.HZ == 0:
+                    d = p["draft"]
+                    if g.rush.available(gs, d):
+                        slot = draft if draft >= 0 else (2 if navigation else 0)
+                        g.draft(gs, uid, slot, d["revision"])
                 if mode == "years" and legacy != "unspent" and frame % g.HZ == 0:
                     track = {
                         "field": [0, 0, 0, 2, 2, 2, 1],
@@ -165,6 +171,11 @@ def simulate(
     assert gs["stock"] == sum(p["stock"] for p in gs["players"].values())
     return dict(
         players=n,
+        **(
+            dict(**g.rush.report(gs), draft=draft, stock=gs["stock"], status=gs["reason"])
+            if mode == "rush"
+            else {}
+        ),
         kitchen=kitchen,
         bags=gs["millhouse"]["bags"],
         made=[p["kitchen"]["made"] for p in gs["players"].values()],
@@ -199,7 +210,7 @@ def simulate(
         seed=seed,
         first_buy=median(first) if first else None,
         mills=peaks,
-        finish=peaks[-1] if gs["finished"] else None,
+        finish=peaks[-1] if gs["finished"] and peaks else None,
         auto_pct=round(sum(p["assisted"] for p in gs["players"].values()) * 100 / max(1, gs["stock"]), 1),
         p95_ms=round(durations[int(0.95 * len(durations))], 3),
         tiles=len(gs["cuts"]),
@@ -215,7 +226,18 @@ def main():
     parser.add_argument("--rail", action="store_true", help="赤岩高原全部季长、车队人数与运输量")
     parser.add_argument("--terrace", action="store_true", help="测试两地图、不同规模车队、开闸时机和完成时间")
     parser.add_argument("--kitchen", action="store_true", help="比较各加工配方、队伍与作物路线")
+    parser.add_argument("--rush", action="store_true", help="丰收冲刺三地图的截止产量、分档和改装策略")
     args = parser.parse_args()
+    if args.rush:
+        for name in ("prairie", "terrace", "rail"):
+            world = region_world(name)
+            for seed in args.seeds:
+                for n in (1, 2, 4, 6):
+                    for move in (None, "order"):
+                        for route in (None, -1, 1):
+                            row = simulate(world, n, "rush", seed=seed, navigation=move, draft=route)
+                            print(json.dumps(dict(region=name, **row)), flush=True)
+        return
     if args.kitchen:
         for name in ("prairie", "terrace"):
             world = region_world(name)

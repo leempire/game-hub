@@ -6,7 +6,7 @@ import { WorldPads } from '../WorldPads';
 import { angle, bearing, clamp, meters } from '../ridge/world';
 import { harvestColors as c } from '../theme';
 import { Label, Meter, s, type Glyph, type Layout } from './ui';
-import { amount } from './farm';
+import { amount, clock } from './farm';
 
 function IconKey({
   id,
@@ -40,6 +40,8 @@ function Top(props: Layout) {
   const i = Math.min(v.places.length - 1, m.mills);
   const target = m.targets[i],
     prev = i ? m.targets[i - 1] : (m.years?.base ?? 0);
+  const rush = m.rush;
+  const next = rush?.thresholds[rush.grade];
   const waiting = m.years && m.years.remaining > 0 && m.stock >= m.targets[m.targets.length - 1];
   return (
     <>
@@ -78,28 +80,48 @@ function Top(props: Layout) {
       </BattlePad>
       <BattlePad
         testID="harvest-mills"
-        press={() => game.open('score')}
-        accessibilityLabel="全队产量和磨坊进度"
+        press={() => game.open(rush ? 'rush' : 'score')}
+        accessibilityLabel={rush ? '丰收冲刺倒计时与改装' : '全队产量和磨坊进度'}
         style={[
           s.box,
           a.gauge,
           { left: slim ? 8 : (width - 206) * 0.5, width: slim ? 175 : 206, top: slim ? 67 : 8 },
         ]}
       >
-        <View style={[s.row, { justifyContent: 'space-between' }]}>
-          <Label small>
-            {m.years ? '第' + (m.years.index + 1) + '年' : v.places[i].name}　{m.mills}/{v.places.length}
-          </Label>
-          <Label small style={s.gold}>
-            ×{m.bonus}
-          </Label>
-        </View>
-        <Meter p={(m.stock - prev) / Math.max(1, target - prev)} />
-        <Label id="harvest-total" small>
-          {waiting
-            ? '产量已达标 · 再交 ' + m.years!.remaining + ' 单'
-            : (m.years ? '' : '全队　') + amount(m.stock) + ' / ' + amount(target, true)}
-        </Label>
+        {rush ? (
+          <>
+            <View style={[s.row, { justifyContent: 'space-between' }]}>
+              <Label id="harvest-countdown" small style={s.gold}>
+                {clock(Math.ceil((rush.limit - m.frame) / v.rules.rate))}　
+                {rush.grade ? rush.name : m.mills + '/5'}
+              </Label>
+              <Label id="harvest-mods" small style={{ color: p.draft?.available ? c.mint : c.paper }}>
+                改装 {p.draft?.available ?? 0}
+              </Label>
+            </View>
+            <Meter p={next ? m.stock / next : 1} />
+            <Label id="harvest-total" small>
+              {next ? amount(m.stock) + ' / ' + amount(next, true) : '全队 ' + amount(m.stock) + ' 份'}
+            </Label>
+          </>
+        ) : (
+          <>
+            <View style={[s.row, { justifyContent: 'space-between' }]}>
+              <Label small>
+                {m.years ? '第' + (m.years.index + 1) + '年' : v.places[i].name}　{m.mills}/{v.places.length}
+              </Label>
+              <Label small style={s.gold}>
+                ×{m.bonus}
+              </Label>
+            </View>
+            <Meter p={(m.stock - prev) / Math.max(1, target - prev)} />
+            <Label id="harvest-total" small>
+              {waiting
+                ? '产量已达标 · 再交 ' + m.years!.remaining + ' 单'
+                : (m.years ? '' : '全队　') + amount(m.stock) + ' / ' + amount(target, true)}
+            </Label>
+          </>
+        )}
       </BattlePad>
       <View style={[s.row, { position: 'absolute', right: 8, top: 8, gap: slim ? 4 : 6 }]}>
         <IconKey

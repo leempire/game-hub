@@ -3,7 +3,7 @@
 import math
 import random
 
-from . import harvest_kitchen as kitchen, harvest_rail as rail
+from . import harvest_kitchen as kitchen, harvest_rail as rail, harvest_rush as rush
 from .landscape import clamp
 from . import harvest_terrace as terrace, harvest_relics as relics
 from . import harvest_pilot as pilot, harvest_years as years, harvest_career as career
@@ -12,7 +12,7 @@ from .harvest_world import CELL, CROPS, LIMIT, MILLS, RULES, SIZE, SPAWN_Z
 HZ = RULES["rate"]
 STEP = 1 / HZ
 MAX_PLAYERS = 6
-MODES = {"short": 0.17, "standard": 1, "long": 3.5, years.MODE: 1}
+MODES = {"short": 0.17, "standard": 1, "long": 3.5, years.MODE: 1, rush.MODE: 0.68}
 MILESTONES = [460, 15000, 190000, 1430000, 6200000]
 MULTIPLIERS = [1, 2, 3, 4, 6, 8]
 TRAITS = [
@@ -169,7 +169,7 @@ def _cooldown(p):
     return POWER["cooldown"] - (4 if p.get("tech", NONE)[0] else 0)
 
 
-def _helper(p, frame, orders=0):
+def _helper(p, frame, orders=0, mills=0):
     units = value(p, 3)
     mechanical = p.get("tech", NONE)[2]
     if mechanical:
@@ -183,11 +183,14 @@ def _helper(p, frame, orders=0):
         units = relics.helper(units, p)
     if k := p.get("kitchen"):
         units = units * (100 + k["helper"]) // 100
+    if "draft" in p:
+        units = rush.helper(p, units, mills)
     return years.process(p, units, orders) if "seals" in p else units
 
 
 def catalog():
     return dict(
+        rush=rush.CATALOG,
         kitchen=kitchen.CATALOG,
         relics=relics.CATALOG,
         career=career.CATALOG,
@@ -271,6 +274,7 @@ def create(players, seed, mode="standard", *, medals=None, region="prairie"):
     years.init(gs)
     relics.begin(gs)
     kitchen.begin(gs)
+    rush.begin(gs)
     return gs
 
 
@@ -311,6 +315,10 @@ def _active(gs, uid):
     if not gs or gs["finished"] or uid not in gs["players"] or gs["players"][uid]["departed"]:
         raise ValueError("当前不在收获季")
     return gs["players"][uid]
+
+
+def draft(gs, uid, index, revision):
+    rush.select(gs, _active(gs, uid), index, revision)
 
 
 def assign(gs, uid, index, revision):
@@ -374,7 +382,7 @@ def _progress(gs):
         if "years" in gs and gs["mills"] == len(MILLS) - 1 and years.remaining(gs):
             break
         gs["mills"] += 1
-        if gs["mills"] == len(MILLS) and not years.progress(gs):
+        if gs["mills"] == len(MILLS) and "rush" not in gs and not years.progress(gs):
             gs.update(finished=True, reason="restored")
             break
 
@@ -450,6 +458,9 @@ def _gather(gs, p, f, rect, r, frame):
     base_value = gs["yields"][f["crop"]] if "yields" in gs else crop["value"]
     unit = base_value + (1 if breed >= 4 else 0)
     rare = (12 if breed else RARE) + career.power(p, career.BREEDER)
+    draft_state = p.get("draft")
+    if draft_state:
+        rare += draft_state["levels"][2] * 8
     cols = f["cols"]
     first = max(0, math.floor((x - r - a) / CELL))
     end = min(cols, math.ceil((x + r - a) / CELL))
@@ -493,6 +504,8 @@ def _gather(gs, p, f, rect, r, frame):
         fill = cells * (RESEARCH["priority"] if priority else 1)
         if priority and career.power(p, career.TRADER):
             fill += cells
+        if priority and draft_state:
+            fill += draft_state["levels"][5] * cells
         p["fulfilled"] += fill
         order["current"] += fill
     if mechanical >= 4:
@@ -502,6 +515,8 @@ def _gather(gs, p, f, rect, r, frame):
         amount = amount * 125 // 100
     amount += 50 * cells if mechanical >= 2 else 0
     amount = career.field(p, amount, priority)
+    if draft_state:
+        amount = rush.field(draft_state, p, amount, priority, frame)
     return years.cut(gs, p, f["crop"], cells, priority, amount) if "years" in gs else amount
 
 
@@ -543,9 +558,9 @@ def advance(gs, online, world):
         if p["speed"] or frame % HZ == 0:
             for f, rect in zip(world.data["fields"], world.areas):
                 amount += _gather(gs, p, f, rect, width * 0.5, frame)
-        gain_rate = years.income(p, premium, diverse) if multi else premium
+        gain_rate = years.income(p, premium, diverse) if multi else rush.income(p, frame, premium)
         extra = (
-            _helper(p, frame, order["batch"] if order else 0) * bonus * gain_rate // 100
+            _helper(p, frame, order["batch"] if order else 0, gs["mills"]) * bonus * gain_rate // 100
             if frame % HZ == 0
             else 0
         )
@@ -571,9 +586,11 @@ def advance(gs, online, world):
     if order:
         _delivery(gs, frame)
     _progress(gs)
+    if "rush" in gs:
+        rush.settle(gs)
 
 
-def _driver(p, frame, papers, multiplier, orders=0, savings=0):
+def _driver(p, frame, papers, multiplier, orders=0, savings=0, mills=0):
     width, speed, yield_rate = effects(p, frame)
     result = {
         key: p[key]
@@ -602,7 +619,7 @@ def _driver(p, frame, papers, multiplier, orders=0, savings=0):
         width=round(width, 3),
         max_speed=round(speed, 3),
         rate=yield_rate,
-        helper=_helper(p, frame, orders),
+        helper=_helper(p, frame, orders, mills),
     )
     if "seals" in p:
         result.update(seals=p["seals"][:], extra_seals=p["extra_seals"], available=savings)
@@ -630,6 +647,7 @@ def summary(gs):
         game="harvest",
         **terrace.report(gs),
         **rail.report(gs),
+        **rush.report(gs),
         **relics.report(gs),
         **({"millhouse": kitchen.report(gs["millhouse"])} if "millhouse" in gs else {}),
         **({"years": years.report(gs)} if "years" in gs else {}),
@@ -663,6 +681,7 @@ def summary(gs):
                 )
                 if k in p
             }
+            | ({"draft": rush.personal(gs, p, True)} if "draft" in p else {})
             | ({"career": career.stamp(gs, p)} if "career" in p else {})
             | ({"made": p["kitchen"]["made"][:]} if "kitchen" in p else {})
             for p in gs["players"].values()
@@ -685,6 +704,7 @@ def snapshot(gs, since=None):
     result = dict(
         **terrace.report(gs),
         **rail.report(gs),
+        **rush.report(gs),
         **relics.report(gs),
         **({"millhouse": kitchen.report(gs["millhouse"])} if "millhouse" in gs else {}),
         frame=frame,
@@ -702,9 +722,10 @@ def snapshot(gs, since=None):
                 p,
                 frame,
                 papers,
-                bonus * (years.income(p, premium, diverse) if multi else premium),
+                bonus * (years.income(p, premium, diverse) if multi else rush.income(p, frame, premium)),
                 orders,
                 years.available(gs, p) if multi else 0,
+                gs["mills"],
             )
             for p in gs["players"].values()
         ],
@@ -712,6 +733,8 @@ def snapshot(gs, since=None):
     )
     for row in result["players"]:
         p = gs["players"][row["id"]]
+        if "draft" in p:
+            row["draft"] = rush.personal(gs, p)
         if "kitchen" in p:
             row["kitchen"] = kitchen.personal(p["kitchen"])
         if "mods" in p:

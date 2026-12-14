@@ -89,7 +89,15 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
       <GameResult
         visible={m.finished}
         title="收获季结束"
-        result={won ? (m.years ? '三年丰收 · 全部联营' : '五座磨坊全部复工') : '农场停工'}
+        result={
+          m.rush
+            ? '丰收冲刺 · ' + m.rush.name
+            : won
+              ? m.years
+                ? '三年丰收 · 全部联营'
+                : '五座磨坊全部复工'
+              : '农场停工'
+        }
         reason={'合计 ' + amount(m.stock) + ' 份 · 用时 ' + clock(m.frame / game.v.rules.rate)}
         onBackToRoom={() => back()}
         onViewHistory={() => back(true)}
@@ -129,6 +137,11 @@ function Play({ game, exit, busy, back, request }: PlayProps) {
             >
               收获 {amount(p.stock)} 份 · {amount(p.area)} 格 · 珍稀 {amount(p.rare)} 格
             </Text>
+            {p.draft && (
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.textSecondary }}>
+                改装　田间 {p.draft.branches[0]}　调度 {p.draft.branches[1]}　机械 {p.draft.branches[2]}
+              </Text>
+            )}
             {p.career && game.v.data.career && (
               <Text
                 testID={'harvest-earned-' + p.seat}
