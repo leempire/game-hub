@@ -131,4 +131,5 @@ fi
 echo ""
 echo "=== Release complete ==="
 echo "Version: $VERSION_NAME (code: $NEW_VC)"
-echo "APK: $APK_DEST ($((APK_SIZE / 1024 / 1024)) MB)"
+APK_SIZE=$(stat -c%s "$APK_DEST")
+echo "Universal APK: $APK_DEST ($APK_SIZE bytes)"
