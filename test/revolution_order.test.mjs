@@ -35,6 +35,11 @@ test('track includes both ends and supports a tenth of a percentage point', () =
 
 test('readouts preserve the configured font for short values and fit mixed numbers and text', () => {
   assert.equal(fittedSize('9.99', 55, 14), 14);
+  const description = '每级让单个程序的产量翻倍';
+  assert.equal(fittedSize(description, 142, 13), 11);
+  for (let width = 112; width <= 170; width++) {
+    assert.ok(Math.ceil(fittedSize(description, width, 13)) * description.length <= width);
+  }
   assert.ok(fittedSize('1.9e150', 54, 14) < 13);
   assert.ok(fittedSize('9999999999999', 126, 18) <= 15);
   assert.ok(fittedSize('每秒产出 9.876e198 神经网络', 200, 14) >= 12);

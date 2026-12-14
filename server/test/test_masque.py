@@ -37,6 +37,11 @@ def test_save_preview_replay_and_isolation(client):
     choice = dict(revision=1, cards=flush)
     pre = client.post(URL + '/preview', json=choice, headers=a).json()['result']
     assert pre['points'] == 460 and pre['passes']
+    assert pre['gap'] == 0 and pre['progress'] == 1000
+    assert pre['events'][-1]['subtotal'] == pre['points']
+    single = client.post(URL + '/preview', json=dict(revision=1, cards=flush[:1]), headers=a).json()['result']
+    assert single['gap'] == start['run']['target'] - single['points'] > 0
+    assert single['progress'] == single['points'] * 1000 // start['run']['target']
     assert client.get(URL, headers=a).json()['run'] == start['run']
     command = dict(choice, op='play')
     saved = client.post(URL, json=command, headers=a).json()

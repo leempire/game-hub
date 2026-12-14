@@ -27,7 +27,11 @@ export function fittedSize(text: string, width: number, size: number) {
     else if (/^[0-9e+-]$/.test(ch)) units += 0.63;
     else units += 1.01;
   }
-  return Math.min(size, Math.max(9, Math.floor((width - 1) * 2 / Math.max(1, units)) / 2));
+  // 部分浏览器会将每个汉字的 11.5 像素字宽取到 12，整句再按 11.5 估宽会少算。
+  // 中文按整像素排版，纯数字保留半级字号以充分使用窄列。
+  const scale = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/u.test(text) ? 1 : 2;
+  const fitted = Math.min(size, (width - 1) / Math.max(1, units));
+  return Math.min(size, Math.max(9, Math.floor(fitted * scale) / scale));
 }
 
 export function percentage(step: number) {

@@ -152,14 +152,27 @@ export function Details() {
       <Text style={ui.paragraph}>{Object.entries(r.payout).map(([k, value]) => k + ' +' + value).join('　')}</Text>
     </View>}
     {result && <>
-      <Line size={18} color={p.mint}>{c.hands[result.hand][0]} Lv.{result.level}　得分 {exact(result.points)}</Line>
+      <View style={[ui.slot, { gap: 6 }]}>
+        <View style={ui.between}>
+          <Line color={p.gold} size={17}>{c.hands[result.hand][0]} Lv.{result.level}</Line>
+          <Line color={p.pale}>{result.events.length} 步</Line>
+        </View>
+        <Line size={21} color={p.mint} id="masque-full-score">得分 {exact(result.points)}</Line>
+        {preview && result.gap !== undefined && <Line color={p.gold}>
+          {result.passes ? '本手可以达成目标' : '本手打出后还差 ' + exact(result.gap)}
+        </Line>}
+      </View>
       <Line>底分 {exact(result.chips)}　×　倍率 {factor(result.mult, true)}</Line>
       <Line>亮灯 {result.lights} 张　·　结算后 {result.charge} 回声　·　金币 {result.income >= 0 ? '+' : ''}{result.income}</Line>
       {result.lead && !result.leadHit && <Line color={p.pink}>本手没有触发领演效果，仍会消耗回声</Line>}
-      {result.events.map((e, i) => <View key={i} style={[ui.slot, ui.row, { gap: 5 }]}>
-        <Line style={{ width: '29%' }} color={e.key ? p.gold : p.pale}>{e.label}</Line>
-        <Line style={{ width: '40%' }}>{e.change}</Line>
-        <Line style={{ flex: 1, textAlign: 'right' }} color={p.mint}>{short(e.chips)} × {factor(e.mult)}</Line>
+      {result.events.map((e, i) => <View key={i} style={[ui.slot, ui.row, { gap: 6 }]}>
+        <View style={{ width: '38%', gap: 2 }}>
+          <Line color={e.key ? p.gold : p.pale}>{i + 1}. {e.label}</Line>
+          <Line size={13}>{e.change}</Line>
+        </View>
+        <Line color={p.pale} style={{ flex: 1, textAlign: 'center' }}>{short(e.chips)} × {factor(e.mult)}</Line>
+        {e.subtotal !== undefined && <Line style={{ width: '22%', textAlign: 'right' }}
+          label={'累计 ' + exact(e.subtotal)} color={p.mint} id={'masque-subtotal-' + i}>{short(e.subtotal, 7)}</Line>}
       </View>)}
     </>}
   </Sheet>;

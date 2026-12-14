@@ -1,7 +1,7 @@
 """沪上纸翼。游戏只接收分段的操纵量，由固定步重放决定飞行状态。"""
 import math
 
-from . import city
+from . import city, trail
 
 FPS = 30
 RULES = dict(hz=FPS, cruise=34, yaw=1.21, climb=.52, dive=.77, glide=.029,
@@ -87,7 +87,7 @@ def new_run(key):
     route = ROUTES[key]
     craft = _craft(route['start'], _heading(route['start'], route['rings'][0]))
     return dict(route=key, ticks=0, hits=0, resets=0, centers=0, leg=0,
-                distance=0., plane=craft, result=None)
+                distance=0., plane=craft, result=None, splits=[])
 
 
 def recover(run, collision=False):
@@ -99,6 +99,7 @@ def recover(run, collision=False):
     pos = route['rings'][i-1] if i else route['start']
     run['plane'] = _craft(pos, _heading(pos, route['rings'][i]))
     run['hits' if collision else 'resets'] += 1
+    trail.sample(run, True)
 
 
 def _finish(run, route):
@@ -180,6 +181,8 @@ def _step(run, turn, pitch, lift):
     rings = route['rings']
     passed = _through(before, p, rings[i], rings[i-1] if i else route['start'])
     if passed:
+        if 'splits' in run:
+            run['splits'].append(run['ticks'])
         run['leg'] += 1
         if passed == 2:
             run['centers'] += 1
@@ -193,11 +196,13 @@ def advance(run, orders):
             if run['result']:
                 return
             _step(run, turn / 100, pitch / 100, lift)
+            trail.sample(run)
 
 
 def record(records, run):
     best = records.setdefault(run['route'], dict(count=0, score=0))
     best['count'] += 1
+    trail.save(best, run)
     outcome = run['result']
     if (outcome['score'], -outcome['ticks']) > (best['score'], -best.get('ticks', 0)):
         best.update(outcome)

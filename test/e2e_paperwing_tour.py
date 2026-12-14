@@ -64,11 +64,42 @@ def main():
         print(saved['result'], flush=True)
         assert saved['result']['stars'] == 3 and saved['leg'] == 8
         assert saved['hits'] == saved['resets'] == 0
+        assert len(saved['splits']) == 8 and saved['splits'][-1] == saved['ticks']
+        assert 'ghost' not in commits[-1].json()
+        item('open-splits').tap()
+        expect(item('fastest')).to_contain_text('新纪录')
+        expect(item('split-8')).not_to_have_text('—')
+        expect(item('delta-1')).to_have_text('—')
+        page.set_viewport_size(dict(width=960, height=610))
+        expect(item('panel-splits')).to_be_visible()
+        page.wait_for_timeout(750)
+        page.screenshot(path=OUTPUT / 'paperwing-splits.png')
+        item('okay').tap()
         item('port').tap()
         expect(item('route-letter')).to_contain_text(str(saved['result']['score']) + ' 分')
         expect(item('continue')).to_have_count(0)
         page.reload()
         expect(item('route-letter')).to_contain_text(str(saved['result']['score']) + ' 分', timeout=40000)
+        # 重开会载入本人的最好航迹。偏离轨迹让影子进入可视范围，暂停后切换同飞。
+        item('launch').tap()
+        expect(item('fly')).to_be_visible()
+        assert len(commits[-1].json()['ghost']) > 30
+        item('camera').tap()
+        page.keyboard.down('d')
+        page.wait_for_timeout(295)
+        page.keyboard.up('d')
+        page.wait_for_timeout(2300)
+        page.screenshot(path=OUTPUT / 'paperwing-ghost.png')
+        item('pause').tap()
+        expect(item('save')).to_have_text('已保存')
+        assert 'ghost' not in commits[-1].json()
+        item('open-splits').tap()
+        expect(item('fastest')).to_contain_text('最快')
+        expect(item('split-ghost')).to_contain_text('同飞已开启')
+        item('split-ghost').tap()
+        expect(item('split-ghost')).to_contain_text('同飞已关闭')
+        item('okay').tap()
+        expect(item('panel-pause')).to_be_visible()
         assert not errors, errors
         browser.close()
 

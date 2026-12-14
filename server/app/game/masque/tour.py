@@ -142,7 +142,11 @@ def preview(g, cards, lead='', details=True):
     if lead and not can_lead(g, lead):
         raise ValueError('无法使用这张戏面领演')
     result = evaluate(g, cards, lead, details)
-    result['passes'] = result['points'] + g['score'] >= g['target']
+    projected = g['score'] + result['points']
+    result['passes'] = projected >= g['target']
+    if details:
+        result['gap'] = max(0, g['target'] - projected)
+        result['progress'] = min(1000, projected * 1000 // g['target'])
     return result
 
 

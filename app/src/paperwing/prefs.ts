@@ -8,6 +8,7 @@ export type Options = {
   high: boolean;
   skin: number;
   guides: boolean;
+  ghost: boolean;
   album: Postcard[];
 };
 
@@ -27,6 +28,7 @@ export function preferences(raw: string | null): Options {
     high: value.high !== false,
     skin: value.skin === 1 || value.skin === 2 ? value.skin : 0,
     guides: value.guides !== false,
+    ghost: value.ghost !== false,
     album: album(value.album),
   };
 }

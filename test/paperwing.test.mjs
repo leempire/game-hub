@@ -321,3 +321,59 @@ test('城市所有模型和顶点索引有效，旋转后的追尾镜头不会�
   assert.ok(cam.near < 5 && !game.space.inside(...cam.eye, 0.5));
   game.dispose();
 });
+
+test('个人航迹用较短弧插值，复位处断开，靠近自己或离得过远时不遮挡', () => {
+  const { locate, shadow, duration, difference } = load('./ghost');
+  const points = [
+    [0, 0, 0, 0, 3100, 100, 0, 0],
+    [6, 50, 200, 300, -3100, 300, -160, 0],
+    [12, -3000, 450, 712, 0, 0, 0, 1],
+    [18, -2960, 490, 665, 0, 100, 0, 1],
+  ];
+  const mid = locate(points, 3);
+  assert.deepEqual([...mid.at], [2.5, 10, 15]);
+  assert.ok(Math.abs(Math.abs(mid.heading) - Math.PI) < 1e-5);
+  assert.equal(locate(points, 9), undefined);
+  assert.equal(locate(points, 12).segment, 1);
+  assert.equal(locate(points, 22), undefined);
+  assert.equal(shadow(points, 6, [5, 20, 30], 30), undefined);
+  assert.equal(shadow(points, 6, [0, 0, 640], 30), undefined);
+  const ghost = shadow(points, 18, [-295, 40, 100], 30);
+  assert.ok(ghost.tail.length >= 2 && ghost.tail.every((p) => p[0] < -290));
+  assert.equal(duration(1799, 30), '0:59.97');
+  assert.equal(duration(1800, 30), '1:00.00');
+  assert.equal(difference(-4, 30), '快 0.13 秒');
+  assert.equal(difference(0, 30), '持平');
+});
+
+test('同飞与保存互不干扰，续飞和重试不丢轨迹，取景时收起', async () => {
+  const { game, calls, progress, accept } = harness();
+  const track = [
+    [0, -6790, 1280, -240, 1571, 0, 0, 0],
+    [90, -5720, 1250, -240, 1571, 0, 0, 0],
+  ];
+  progress.records.letter = { fast: { ticks: 1800, splits: [321, 500, 820] } };
+  progress.ghost = track;
+  game.start();
+  await accept();
+  delete progress.ghost;
+  assert.ok(game.tick(0.1).shadow);
+  game.setOption({ ghost: false });
+  assert.equal(game.tick(0.1).shadow, undefined);
+  game.setOption({ ghost: true });
+  for (let i = 0; i < 6; i++) game.tick(0.16);
+  assert.equal(calls.length, 2);
+  await accept();
+  assert.ok(game.tick(0.05).shadow);
+  assert.deepEqual([...game.get().reference], [321, 500, 820]);
+  game.open('pause');
+  await accept();
+  assert.equal(game.tick(0.1).shadow, undefined);
+  game.open('photo');
+  assert.equal(game.tick(0.1).shadow, undefined);
+  game.close();
+  game.port();
+  game.resume();
+  assert.ok(game.tick(0.1).shadow);
+  game.dispose();
+});

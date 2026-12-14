@@ -94,6 +94,31 @@ def main():
             expect(item("missing-0")).to_have_text("66")
             expect(item("slider")).to_be_disabled()
             snap(320, 568, "shortfall")
+            # 数值从缺 66 经缺 1 到刚好足量，再变回不足。图标和提交状态都改变，
+            # 但用量表、滑条和确认按钮位置必须保持原样。
+            for width, height in ((320, 568), (568, 320), (390, 844)):
+                page.set_viewport_size(dict(width=width, height=height))
+                expect(item("missing-0")).to_have_text("66")
+                page.evaluate("() => document.fonts.ready")
+                page.wait_for_timeout(180)
+                def measure_order():
+                    return {k: item(k).bounding_box() for k in
+                            ("order", "costs", "cost-0", "need-0", "have-0", "missing-0",
+                             "slider", "confirm", "dialog-close")}
+                baseline = measure_order()
+                for stock, left in (("65", "1"), ("66", "—"), ("0", "66")):
+                    set_stock(user.uid, item0=stock)
+                    expect(item("have-0")).to_have_text(stock)
+                    expect(item("missing-0")).to_have_text(left)
+                    if stock == "66":
+                        expect(item("confirm")).to_be_enabled()
+                    else:
+                        expect(item("confirm")).to_be_disabled()
+                    current = measure_order()
+                    assert current == baseline, (width, stock, {
+                        key: [box, current[key]] for key, box in baseline.items() if box != current[key]})
+                    no_overflow(page)
+            page.set_viewport_size(dict(width=320, height=568))
             page.go_back()
             expect(item("dialog")).to_have_count(0)
             expect(item('unit-item0')).to_be_visible()

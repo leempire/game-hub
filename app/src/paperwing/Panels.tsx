@@ -4,6 +4,7 @@ import { wingColors as p } from '../theme';
 import { GAME_HELP } from '../help';
 import { PostcardView } from './PostcardView';
 import { MapView } from './Map';
+import { Splits } from './Splits';
 import { u, id, Line, PostEdge, Rating, Action, fmt, names, type Props, type Icon } from './ui';
 import type { Options } from './prefs';
 
@@ -12,6 +13,7 @@ const headings = {
   help: '飞行指南',
   settings: '纸机与设置',
   chart: '航线地图',
+  splits: '分段计时',
   leave: '离开飞行',
   sync: '飞行尚未保存',
   replace: '开始新航线',
@@ -60,6 +62,7 @@ function Preferences({ g, s, full, fullscreen }: Props) {
         {toggle('assist', '辅助', 'compass-outline')}
         {toggle('invert', '俯仰', 'swap-vertical', ['正向', '反向'])}
         {toggle('guides', '指引', 'navigate-outline')}
+        {toggle('ghost', '同飞', 'trail-sign-outline')}
         {Platform.OS === 'web' && (
           <Action
             name="full-play"
@@ -73,7 +76,7 @@ function Preferences({ g, s, full, fullscreen }: Props) {
         )}
       </View>
       <Text style={u.body}>
-        接近光环时，辅助会在松杆后微调方向。稳镜能减少镜头倾斜。改画质会重新加载场景，飞行进度保留。
+        接近光环时，辅助会在松杆后微调方向。稳镜能减少镜头倾斜。同飞会显示自己最快的纸翼和过环时间差。改画质会重新加载场景，飞行进度保留。
       </Text>
     </View>
   );
@@ -172,6 +175,16 @@ export function Panels(props: Props) {
           <Line style={u.title} size={20}>
             {headings[k]}
           </Line>
+          {(k === 'result' || k === 'pause') && s.run.route !== 'free' && s.run.splits && (
+            <Action
+              name="open-splits"
+              title="分段"
+              icon="stopwatch-outline"
+              tone="paper"
+              size={13}
+              onPress={() => g.open('splits')}
+            />
+          )}
           {k === 'result' && (
             <Action
               name="photo"
@@ -250,6 +263,7 @@ export function Panels(props: Props) {
           )}
           {k === 'chart' && <MapView {...props} />}
           {k === 'settings' && <Preferences {...props} />}
+          {k === 'splits' && <Splits {...props} />}
           {k === 'help' && (
             <>
               {GAME_HELP.paperwing.sections.map((part) => (

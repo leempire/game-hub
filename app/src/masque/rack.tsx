@@ -15,7 +15,7 @@ type DragProps = {
 // 点击和长按交给 Pressable。只有手指持续横移才接手拖动，松开时按最终槽位提交一次。
 function Drag({ kind, index, count, step, width, height, styleY, children, label, id, onPress,
   onLongPress, selected, active }: DragProps) {
-  const { shape: { rotated }, blocked, speed, reorder } = useRun();
+  const { shape: { rotated }, clip, blocked, speed, reorder } = useRun();
   const [dragging, drag] = useState(false);
   const [x] = useState(() => new Animated.Value(0));
   const [y] = useState(() => new Animated.Value(speed ? Math.max(18, height * .24) : styleY));
@@ -47,13 +47,16 @@ function Drag({ kind, index, count, step, width, height, styleY, children, label
     });
   }, [kind, rotated, x, index, count, step, reorder, blocked]);
   return <Animated.View {...responder.panHandlers} style={{ position: 'absolute', width, height, left: step * index,
-    top: 0, zIndex: dragging ? 50 : active ? 35 : selected ? 20 + index : index + 1,
+    top: 0, opacity: clip && kind === 'card' && !selected && !active ? .54 : 1, zIndex: dragging ? 50 : active ? 35 : selected ? 20 + index : index + 1,
     ...(Platform.OS === 'web' ? { touchAction: 'none' } : {}), transform: [{ translateX: x }, { translateY: y }, { scale: dragging ? 1.08 : active ? 1.035 : 1 }] }}>
     <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label}
       accessibilityHint="左右拖动可换位置" accessibilityState={{ selected, disabled: blocked }}
       delayLongPress={430} onLongPress={onLongPress} onPress={onPress} disabled={blocked}
       style={({ pressed }) => [ui.fill, pressed && ui.down]}>
       <View pointerEvents="none">{children}</View>
+      {active && <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
+        borderWidth: 3, borderColor: p.mint, borderRadius: width * .105,
+      }]} />}
     </Pressable>
   </Animated.View>;
 }

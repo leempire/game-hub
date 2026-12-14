@@ -43,11 +43,24 @@ def _load(conn, uid):
                 records=json.loads(row['records_json'])), row['receipt']
 
 
+def _view(data, path=False):
+    """轨迹仅随读档或新开航线下发，每秒的控制回执里只带分段用时。"""
+    def public(row):
+        return {k: v for k, v in row.items() if k != '_path'}
+
+    run, records = data['run'], data['records']
+    result = dict(revision=data['revision'], run=public(run) if run else None,
+                  records={k: public(v) for k, v in records.items()})
+    if path and run and not run['result']:
+        result['ghost'] = records.get(run['route'], {}).get('_path')
+    return result
+
+
 @router.get('')
 def load(uid: int = Depends(get_current_user_id)):
     conn = get_conn()
     try:
-        return dict(_load(conn, uid)[0], chart=wing.chart())
+        return dict(_view(_load(conn, uid)[0], True), chart=wing.chart())
     finally:
         conn.close()
 
@@ -60,10 +73,11 @@ def command(action: Command, uid: int = Depends(get_current_user_id)):
         data, last = _load(conn, uid)
         if action.revision != data['revision']:
             if last == digest:
-                return data
+                return _view(data, action.route is not None)
             raise HTTPException(409, '航线已在别处更新，请重新载入')
         if action.route:
             data['run'] = wing.new_run(action.route)
+            wing.trail.begin(data['run'], wing.FPS)
         else:
             run = data['run']
             if run is None or run['result']:
@@ -81,16 +95,17 @@ def command(action: Command, uid: int = Depends(get_current_user_id)):
             ON CONFLICT(user_id) DO UPDATE SET revision=excluded.revision,
                 run_json=excluded.run_json, records_json=excluded.records_json,
                 receipt=excluded.receipt WHERE paperwing_flights.revision=?
-        """, (uid, action.revision + 1, json.dumps(data['run']), json.dumps(data['records']),
+        """, (uid, action.revision + 1, json.dumps(data['run'], separators=(',', ':')),
+              json.dumps(data['records'], separators=(',', ':')),
               digest, action.revision))
         if cur.rowcount != 1:
             conn.rollback()
             data, last = _load(conn, uid)
             if last == digest:
-                return data
+                return _view(data, action.route is not None)
             raise HTTPException(409, '航线已在别处更新，请重新载入')
         conn.commit()
         data['revision'] += 1
-        return data
+        return _view(data, action.route is not None)
     finally:
         conn.close()
