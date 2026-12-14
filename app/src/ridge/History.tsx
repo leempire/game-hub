@@ -12,6 +12,8 @@ import { loadLandscape } from './land';
 import { byName, type Summary } from './party';
 import Surface, { type SceneGame } from './Surface';
 import { Key, Loading, s } from './ui';
+import { SavePhoto } from './SavePhoto';
+import { still } from './photo';
 import { Valley, type Shot } from './world';
 
 // 战绩只有静止镜头。相同场景切换照片时更新机位即可，无需重开 WS、加载个人存档或重建 GL。
@@ -34,23 +36,7 @@ function roll(v: Valley, first: Shot, progress: (n: number) => void, ready: (yes
       return { active: true, ready: loaded, panel: 'review', shot, revision: shot.no };
     },
     tick() {
-      return {
-        lens: shot,
-        shot,
-        clock: shot.tick / v.rules.rate,
-        photo: true,
-        heading: shot.yaw,
-        speed: 0,
-        trip: {
-          x: shot.x,
-          y: shot.y - v.rules.eyes,
-          z: shot.z,
-          yaw: shot.yaw,
-          tick: shot.tick,
-          vy: 0,
-          meters: 0,
-        },
-      };
+      return still(shot, v.rules.rate, v.rules.eyes);
     },
   } satisfies SceneGame & { select: (next: Shot) => void };
 }
@@ -145,11 +131,12 @@ function Slideshow({ view, close }: { view: Summary; close: () => void }) {
         >
           <View style={s.spread} pointerEvents="box-none">
             <Key icon="chevron-back" label="战绩" testID="ridge-reel-close" press={close} />
-            <View pointerEvents="none" style={a.caption}>
+            <View pointerEvents="none" style={[a.caption, { paddingHorizontal: 8, flexShrink: 1 }]}>
               <Text style={[s.note, s.digits]} numberOfLines={1}>
                 {index + 1} / {photos.length}
               </Text>
             </View>
+            {scene && ready && !error && <SavePhoto key={shot.no} game={scene} shot={shot} />}
           </View>
           {ready && !error && (
             <View pointerEvents="box-none" style={[s.spread, { marginTop: 'auto' }]}>
@@ -196,9 +183,14 @@ export function RidgeHistory({ view }: { view: Summary }) {
   const close = () => set(false);
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   useEffect(() => {
-    if (!open || Platform.OS !== 'android' || view.book.album[0]?.aspect < 1) return;
-    nav.setOptions({ orientation: 'landscape', navigationBarHidden: true });
-    return () => nav.setOptions({ orientation: 'portrait', navigationBarHidden: false });
+    if (!open || Platform.OS !== 'android') return;
+    nav.setOptions({
+      orientation: view.book.album[0]?.aspect < 1 ? 'portrait' : 'landscape',
+      navigationBarHidden: true,
+      statusBarHidden: true,
+    });
+    return () =>
+      nav.setOptions({ orientation: 'portrait', navigationBarHidden: false, statusBarHidden: false });
   }, [nav, open, view]);
   useModalBackGuard(open, close);
   return (
@@ -232,6 +224,8 @@ export function RidgeHistory({ view }: { view: Summary }) {
       {open && (
         <Modal
           visible
+          statusBarTranslucent
+          navigationBarTranslucent
           supportedOrientations={['portrait', 'landscape']}
           onRequestClose={close}
           animationType="fade"

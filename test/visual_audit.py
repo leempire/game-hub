@@ -41,7 +41,12 @@ def admin_credentials():
 WEB_ONLY_API = re.compile(r'window\.(confirm|alert|prompt)|(?<![\w.$])(alert|confirm|prompt)\s*\(')
 # DOM API 只允许在有平台守卫的浏览器适配层；对局屏不得裸调 DOM。
 DOM_API = re.compile(r'window\.(addEventListener|removeEventListener|dispatchEvent)|(?<![\w.$])document\.|new\s+CustomEvent')
-DOM_API_ALLOWED_FILES = {'backGuard.tsx', 'spiderFullscreen.ts'}
+# 按完整路径限定适配层，避免其他目录里的同名文件也被放行。照片下载仅在 .web.ts 中操作画布。
+DOM_API_ALLOWED_FILES = {
+    APP_SRC / 'backGuard.tsx',
+    APP_SRC / 'spiderFullscreen.ts',
+    APP_SRC / 'ridge/photoFile.web.ts',
+}
 EMOJI = re.compile(r'[\U0001F000-\U0001FAFF' + chr(0x2600) + '-' + chr(0x27BF) + chr(0xFE0F) + chr(0x2B00) + '-' + chr(0x2BFF) + ']')
 RESULTS = []
 
@@ -93,7 +98,7 @@ def audit_source_static():
             code = line.split('//')[0]  # 粗暴剔除行尾注释，避免注释误报
             if WEB_ONLY_API.search(code):
                 bad.append(f'{f.name}:{i}: {line.strip()[:60]}')
-            if f.name not in DOM_API_ALLOWED_FILES and DOM_API.search(code):
+            if f not in DOM_API_ALLOWED_FILES and DOM_API.search(code):
                 bad_dom.append(f'{f.name}:{i}: {line.strip()[:60]}')
     check('源码静态', '无浏览器专属confirm/alert/prompt', not bad, str(bad[:3]))
     check('源码静态', 'DOM API仅在平台适配层', not bad_dom, str(bad_dom[:3]))

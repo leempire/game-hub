@@ -1,4 +1,4 @@
-import type { Device, MapSource, Program, BufferSet } from '../cape/gl';
+import type { Device, MapSource, Program, BufferSet, Target } from '../cape/gl';
 import { identity, norm, dot, sub, type Mat, type V3 } from '../cape/space';
 import { camera, lightCamera, sunlight, type Frame, type Quality } from './view';
 import { landMap, mountains, waterways, breeze } from './terrain';
@@ -222,7 +222,7 @@ export async function createScene(
     figureShadow = program(shader.figureV, shader.shadowF);
   const water = program(shader.waterV, shader.waterF);
   const quad = device.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), [2]);
-  const scale = resolution(device, quad);
+  const scale = resolution(device, quad, art ? 16 : 24);
   await progress(54);
   const hills = mountains(device, v);
   const lake = waterways(device, v);
@@ -259,15 +259,15 @@ export async function createScene(
         shot?: number;
       }
     | undefined;
-  return (frame: Frame, step = 0) => {
+  return (frame: Frame, step = 0, print?: Target) => {
     const level = frame.shot || (frame.photo && !art) ? 0 : step;
-    const output = scale.select(level);
+    const output = print ? undefined : scale.select(level);
     // 仅使用原缓冲的左下区域，渲染档位变化时不分配新显存。
     const area = auxiliaryScale(level);
     const shadowEdge = Math.round(size * area);
     const shadowArea = shadowEdge / size;
-    const width = gl.drawingBufferWidth,
-      height = gl.drawingBufferHeight;
+    const width = print?.width ?? gl.drawingBufferWidth,
+      height = print?.height ?? gl.drawingBufferHeight;
     const { trip: p, shot } = frame;
     const sun = frame.light?.sun ?? midday;
     const aspect = shot?.aspect ?? width / height;
@@ -374,7 +374,8 @@ export async function createScene(
         device.targetView(mirror);
         if (area < 1)
           gl.viewport(0, 0, Math.round(mirror.width * area), Math.round(mirror.height * area));
-      } else scale.begin(output);
+      } else if (print) device.targetView(print);
+      else scale.begin(output);
       clear(!reflect && !!shot && !art);
       if (!reflect && shot)
         gl.viewport(

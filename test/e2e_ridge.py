@@ -2,6 +2,7 @@
 import os
 import re
 from playwright.sync_api import expect, sync_playwright
+from ridge_photo import save_photo
 from e2e_gold_miner_smoke import OUTPUT, Player
 
 
@@ -59,6 +60,7 @@ def main():
         tap('picture-0')
         expect(item('review')).to_contain_text('马鹿')
         snap('review')
+        save_photo(page, saved[-1].json()['trip']['album'][0], 'solo')
         tap('review-back')
         tap('species')
         expect(item('best-0')).to_be_visible()

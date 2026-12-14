@@ -7,6 +7,7 @@ export const packStorage = Platform.OS === 'android'
       root: string;
       deviceAbi?: string;
       terrain?: (name: string) => Promise<string>;
+      savePhoto?: (uri: string, filename: string) => Promise<void>;
       verifyApk?: (filename: string, sha256: string) => Promise<boolean>;
     }>('GameHubPacks') : null;
 

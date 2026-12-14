@@ -8,6 +8,7 @@ import { Atlas } from './Map';
 import { Crew, Companions } from './Crew';
 import { byName } from './party';
 import { Destinations } from './Destinations';
+import { SavePhoto } from './SavePhoto';
 
 function Settings({ state, game }: Layout) {
   const o = state.options;
@@ -224,6 +225,9 @@ function Review({ state, game }: Layout) {
             style={{ position: 'absolute', left: 12, top: 12 }}
             press={() => game.close()}
           />
+          <View style={{ position: 'absolute', right: 12, top: 12 }}>
+            <SavePhoto key={shot.no} game={game} shot={shot} />
+          </View>
           <View pointerEvents="none" style={[a.caption, { left: 14, bottom: 14, maxWidth: '90%' }]}>
             <Text numberOfLines={1} style={s.strong}>
               {shot.group
