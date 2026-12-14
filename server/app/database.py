@@ -180,6 +180,14 @@ def _create_tables(conn: sqlite3.Connection):
         trip_json TEXT NOT NULL,
         receipt TEXT NOT NULL
     )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS ridge_routes (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        area TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        trip_json TEXT NOT NULL,
+        receipt TEXT NOT NULL,
+        PRIMARY KEY(user_id, area)
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS cape_voyages (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         revision INTEGER NOT NULL,

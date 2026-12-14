@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '../auth';
+import { endpoint, loadTrip } from '../ridge/land';
 import { onConfirmLeave } from '../backGuard';
 import type { RootStackParamList } from '../navigation';
 import { useJourney, WorldView, type SessionAdapter } from '../WorldSession';
@@ -30,9 +33,14 @@ function parse(raw: string | null): Options {
   }
 }
 
-type HikeProps = { game: Expedition; exit: () => void; reload: () => void };
+type HikeProps = {
+  game: Expedition;
+  exit: () => void;
+  reload: () => void;
+  toArea: (area: string) => void;
+};
 
-function Hike({ game, exit, reload }: HikeProps) {
+function Hike({ game, exit, reload, toArea }: HikeProps) {
   const state = useSyncExternalStore(game.subscribe, game.get);
   return (
     <WorldView
@@ -61,7 +69,7 @@ function Hike({ game, exit, reload }: HikeProps) {
       )}
     >
       {(layout) => {
-        const props = { ...layout, game, state, exit, reload };
+        const props = { ...layout, game, state, exit, reload, toArea };
         return (
           <>
             {!state.ready ? (
@@ -83,7 +91,7 @@ const adapter: SessionAdapter<Save & { world: Region }, Command, Save, Expeditio
   prefs: 'ridge.options.v1',
   path: '/api/ridge',
   create({ world, ...save }, raw, send, remember) {
-    const audio = soundscape();
+    const audio = soundscape(world.area);
     const game = new Expedition(new Valley(world), save, parse(raw), send, audio, remember);
     return {
       game,
@@ -95,9 +103,17 @@ const adapter: SessionAdapter<Save & { world: Region }, Command, Save, Expeditio
   },
 };
 
-export default function RidgeScreenWrapper() {
+function Journey({ area, toArea }: { area: string; toArea: (name: string) => void }) {
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { game, failure, reload } = useJourney(adapter);
+  const route = useMemo<typeof adapter>(
+    () => ({
+      ...adapter,
+      path: endpoint(area),
+      load: (token, signal) => loadTrip(area, token, signal),
+    }),
+    [area],
+  );
+  const { game, failure, reload } = useJourney(route);
   const leaving = useRef(false);
   const exit = useCallback(() => {
     leaving.current = true;
@@ -107,12 +123,16 @@ export default function RidgeScreenWrapper() {
     const ask = () => {
       if (leaving.current) return;
       const st = game?.get();
-      if (!game || !st || !st.active || !st.ready) {
+      if (!game || !st || !st.ready) {
         exit();
         return;
       }
       if (st.panel) {
         game.close();
+        return;
+      }
+      if (!st.active) {
+        exit();
         return;
       }
       if (st.photo) {
@@ -136,11 +156,12 @@ export default function RidgeScreenWrapper() {
     <View style={a.screen}>
       <StatusBar hidden />
       {game ? (
-        <Hike game={game} exit={exit} reload={reload} />
+        <Hike game={game} exit={exit} reload={reload} toArea={toArea} />
       ) : failure ? (
         <View style={[s.fill, s.center, a.message]}>
           <Text style={s.heading}>暂时无法出发</Text>
           <Text style={s.note}>{failure}</Text>
+          {area !== 'songhu' && <Key label="返回松湖" press={() => toArea('songhu')} />}
           <View style={s.row}>
             <Key label="返回游戏库" press={exit} />
             <Key main label="重新连接" press={reload} />
@@ -152,6 +173,32 @@ export default function RidgeScreenWrapper() {
     </View>
   );
 }
+// 地区切换会重建会话，先释放上一片林地、音轨和网络请求。
+export default function RidgeScreenWrapper() {
+  const { user } = useAuth();
+  const pref = 'ridge.area.' + user?.id;
+  const [area, setArea] = useState('');
+  useEffect(() => {
+    let mounted = true;
+    void AsyncStorage.getItem(pref)
+      .catch(() => null)
+      .then((key) => {
+        if (mounted) setArea(key && /^[a-z]{1,20}$/.test(key) ? key : 'songhu');
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [pref]);
+  const toArea = useCallback(
+    (name: string) => {
+      void AsyncStorage.setItem(pref, name).catch(() => {});
+      setArea(name);
+    },
+    [pref],
+  );
+  return area ? <Journey key={area} area={area} toArea={toArea} /> : <View style={a.screen} />;
+}
+
 const a = StyleSheet.create({
   screen: { flex: 1, overflow: 'hidden', backgroundColor: c.deep },
   message: { gap: 16, padding: 20, alignSelf: 'center', maxWidth: 560 },

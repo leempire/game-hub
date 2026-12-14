@@ -30,7 +30,17 @@ export const defaults: Options = {
   guides: true,
   sensitivity: 1,
 };
-export type Panel = 'pause' | 'map' | 'journal' | 'guide' | 'settings' | 'leave' | 'sync' | 'review' | null;
+export type Panel =
+  | 'areas'
+  | 'pause'
+  | 'map'
+  | 'journal'
+  | 'guide'
+  | 'settings'
+  | 'leave'
+  | 'sync'
+  | 'review'
+  | null;
 export interface Audio {
   resume(): void;
   silence(): void;
@@ -90,7 +100,10 @@ const keys = new Set([
 ]);
 
 function near(v: Valley, p: Trip) {
-  return v.data.places.reduce((best, a, i, list) => (meters(p, a) < meters(p, list[best]) ? i : best), 0);
+  return v.data.places.reduce(
+    (best, a, i, list) => (meters(p, a) < meters(p, list[best]) ? i : best),
+    0,
+  );
 }
 
 // 模拟帧独立于 React 和 GPU 提交。网络只排一条写请求，慢回包之后重放仍在本机的输入。
@@ -141,7 +154,7 @@ export class Expedition {
   ) {
     this.trip = { ...saved.trip };
     this.heading = saved.trip.yaw;
-    this.lens = { yaw: this.heading, pitch: 0.014, zoom: 1, aspect: 16 / 9 };
+    this.lens = { yaw: this.heading, pitch: this.startPitch(), zoom: 1, aspect: 16 / 9 };
     this.publish();
   }
   subscribe = (fn: () => void) => {
@@ -204,7 +217,8 @@ export class Expedition {
     this.speed = 0;
   }
   private mix() {
-    if (this.active && this.ready && !this.panel && !this.hidden && this.options.sound) this.audio.resume();
+    if (this.active && this.ready && !this.panel && !this.hidden && this.options.sound)
+      this.audio.resume();
     else this.audio.silence();
   }
   private play(event: Parameters<Audio['play']>[0]) {
@@ -278,9 +292,13 @@ export class Expedition {
     this.flush();
     this.publish();
   }
+  private startPitch() {
+    const p = this.v.data.places[0];
+    return p && meters(p, this.trip) < 22 ? (this.v.data.pitch ?? 0.014) : 0.014;
+  }
   recenter() {
     this.lens.yaw = this.heading;
-    this.lens.pitch = this.photo ? -0.18 : 0.014;
+    this.lens.pitch = this.photo ? -0.18 : this.startPitch();
     this.publish();
   }
   run() {
@@ -294,8 +312,9 @@ export class Expedition {
     if (this.panel || this.locked()) return;
     this.muteInput();
     this.photo = !this.photo;
-    this.lens.pitch = clamp(this.lens.pitch + (this.photo ? -0.186 : 0.186), -1.28, 1.28);
-    this.lens.zoom = this.photo ? this.v.rules.lens[1] : 1;
+    const scenic = this.v.data.area && this.v.data.area !== 'songhu';
+    this.lens.pitch = clamp(this.lens.pitch + (scenic ? 0 : this.photo ? -0.186 : 0.186), -1.28, 1.28);
+    this.lens.zoom = this.photo && !scenic ? this.v.rules.lens[1] : 1;
     this.noticeUntil = 0;
     this.publish();
   }
@@ -326,7 +345,8 @@ export class Expedition {
     }
     if (this.panel || this.locked()) return;
     if (this.drag) {
-      const k = (3.19 * this.options.sensitivity) / (Math.max(220, Math.min(w, h) * 1.33) * this.lens.zoom);
+      const k =
+        (3.19 * this.options.sensitivity) / (Math.max(220, Math.min(w, h) * 1.33) * this.lens.zoom);
       this.lens.yaw = angle(this.lens.yaw + (pos[0] - this.drag[0]) * k);
       this.lens.pitch = clamp(this.lens.pitch - (pos[1] - this.drag[1]) * k, -1.39, 1.39);
     }
@@ -394,11 +414,14 @@ export class Expedition {
         -1.39,
         1.39,
       );
-      lens.yaw = angle(lens.yaw + ((held('arrowright') - held('arrowleft')) * 1.64) / r.rate / lens.zoom);
+      lens.yaw = angle(
+        lens.yaw + ((held('arrowright') - held('arrowleft')) * 1.64) / r.rate / lens.zoom,
+      );
     }
     const dx =
       this.stick[0] + held('d') - held('a') + (this.photo ? 0 : held('arrowright') - held('arrowleft'));
-    const dy = this.stick[1] + held('s') - held('w') + (this.photo ? 0 : held('arrowdown') - held('arrowup'));
+    const dy =
+      this.stick[1] + held('s') - held('w') + (this.photo ? 0 : held('arrowdown') - held('arrowup'));
     const k = (this.photo ? 38 : 100) / Math.max(1, Math.hypot(dx, dy));
     const s = Math.sin(lens.yaw),
       c = Math.cos(lens.yaw);
@@ -446,7 +469,11 @@ export class Expedition {
     const shot = this.shot;
     const lens = this.active
       ? this.lens
-      : { ...this.lens, yaw: this.trip.yaw + 0.061 * Math.sin(this.elapsed * 0.084), pitch: 0.042 };
+      : {
+          ...this.lens,
+          yaw: this.trip.yaw + 0.061 * Math.sin(this.elapsed * 0.084),
+          pitch: this.startPitch() + 0.028,
+        };
     return {
       trip: this.trip,
       lens,
@@ -491,7 +518,7 @@ export class Expedition {
         if (command.travel != null) {
           this.heading = this.trip.yaw;
           this.photo = false;
-          this.lens = { ...this.lens, yaw: this.heading, pitch: 0.016, zoom: 1 };
+          this.lens = { ...this.lens, yaw: this.heading, pitch: this.startPitch(), zoom: 1 };
           this.target = null;
           this.prior = null;
           this.panel = null;

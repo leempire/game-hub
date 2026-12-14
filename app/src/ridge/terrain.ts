@@ -5,7 +5,17 @@ import { clamp, type Valley } from './world';
 import type { Visible } from './clip';
 export type { Visible } from './clip';
 
-function relief(x: number, z: number) {
+function relief(x: number, z: number, area?: string) {
+  if (area === 'dunhuang') {
+    return (
+      46 + 53 * Math.abs(Math.sin(x / 136 + 1.56 * Math.cos(z / 191))) + 25 * Math.sin((x - z) / 118)
+    );
+  }
+  if (area === 'guilin' || area === 'wuling') {
+    const spine = Math.cos(x / 42 + Math.sin(z / 51)) * Math.sin(z / 53 + Math.cos(x / 96));
+    const shoulder = area === 'wuling' ? Math.pow(Math.max(0, spine), 0.34) : Math.max(0, spine);
+    return 22 + 174 * shoulder + 35 * Math.sin(x / 95);
+  }
   // 可行走边界以外的冰川与锯齿形山脊。最内圈与服务端网格共用一排顶点。
 
   let h = 0;
@@ -37,6 +47,8 @@ function relief(x: number, z: number) {
     );
   };
   const rough = 44 * f(105) - 35 * Math.abs(f(49)) + 17 * f(23) - 12 * Math.abs(f(13)) + 5 * f(5.5);
+  if (area === 'yamdrok') return 127 + Math.max(0, h * 0.58 + rough * 0.85);
+  if (area === 'kanas') return 85 + Math.max(0, h * 0.44 + rough * 0.62);
   return 56 + Math.max(0, h * 0.572 + rough);
 }
 
@@ -74,7 +86,7 @@ export function mountains(device: Device, valley: Valley) {
       const off = (j * n + i) * 6;
       grid[off] = x;
       grid[off + 2] = z;
-      grid[off + 1] = fade === 0 ? h : h + (relief(x, z) - h) * fade;
+      grid[off + 1] = fade === 0 ? h : h + (relief(x, z, valley.data.area) - h) * fade;
     }
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -156,7 +168,13 @@ export function mountains(device: Device, valley: Valley) {
   device.indices(mesh, indices.subarray(0, k));
   const ordered: Tile[] = [];
   return {
-    draw(visible: Visible, eye: V3, detail: number, pass?: 'dive' | 'mirror' | 'shore', range = Infinity) {
+    draw(
+      visible: Visible,
+      eye: V3,
+      detail: number,
+      pass?: 'dive' | 'mirror' | 'shore',
+      range = Infinity,
+    ) {
       gl.bindVertexArray(mesh.array);
       // 优先写入近山深度，让后方被遮挡的远景尽早退出片元处理。
       ordered.length = 0;

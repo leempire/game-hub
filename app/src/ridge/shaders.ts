@@ -23,6 +23,13 @@ float noise(vec2 p){return texture(noiseTex,p).b;}
 vec3 horizon(vec3 d){
   float glow=pow(max(0.,dot(d,sun)),6.);
   vec3 clearSky=mix(vec3(.712,.817,.889),vec3(1.,.866,.696),glow*.82);
+#ifdef OASIS
+  clearSky=mix(vec3(.979,.794,.583),vec3(1.,.75,.388),glow);
+#elif defined(PILLARS) || defined(KARST)
+  clearSky=vec3(.837,.912,.896);
+#elif defined(TIBET)
+  clearSky=mix(vec3(.579,.771,.923),vec3(1.,.903,.793),glow);
+#endif
 #ifdef TWILIGHT
   return dayTone(clearSky,
     mix(vec3(.805,.485,.508),vec3(1.17,.76,.37),glow),
@@ -100,6 +107,21 @@ vec3 atmosphere(vec3 col,vec3 p){
   float fog=.00104*mix(1.19,.69,smoothstep(5.,264.,max(0.,p.y)*.63+max(0.,eye.y)*.37));
   if(plateau>.5)fog=mix(.00143,.00182,smoothstep(44.,232.,eye.y));
   vec3 air=vec3(.52,.691,.818);
+#ifdef PILLARS
+  float levelFog=smoothstep(14.,107.,111.-p.y+25.*noise(p.xz*.0037));
+  fog=.00133+levelFog*.00277;
+  air=vec3(.65,.79,.807);
+#elif defined(KARST)
+  fog=.00156;
+  air=vec3(.586,.783,.798);
+#elif defined(TIBET)
+  fog*=.48;
+#elif defined(ALTAI)
+  fog*=.75;
+#elif defined(OASIS)
+  fog=.00081;
+  air=vec3(.985,.732,.471);
+#endif
 #ifdef TWILIGHT
   fog*=1.+tint.x*.14+tint.y*.21+tint.z*.37;
   air=dayTone(air,vec3(.467,.392,.535),vec3(.032,.066,.142),vec3(.563,.546,.704));
@@ -147,6 +169,13 @@ vec3 sky(vec3 d){
   }
   c=dayTone(c,evening,dark,morning);
   disk=dayTone(disk,vec3(1.43,.632,.192),vec3(.22,.397,.646),vec3(1.18,.819,.619));
+#endif
+#ifdef OASIS
+  c=mix(vec3(.966,.657,.383), vec3(.252,.52,.743),smoothstep(.02,.63,y))+.092*white;
+#elif defined(TIBET)
+  c=mix(c*vec3(.61,.774,1.08),vec3(.96,.997,1.),white*.63);
+#elif defined(KARST) || defined(PILLARS)
+  c=mix(c,vec3(.81,.909,.935),.41);
 #endif
   c=mix(horizon(d),c,smoothstep(.015,.39,d.y));
   float shine=pow(s,7.)*.213+pow(s,104.)*.25+pow(s,1400.)*.498+smoothstep(.99981,.99995,s)*1.4;
@@ -264,6 +293,16 @@ void main(){
   float dist=distance(p,eye);
   float mottled=noise(p.xz*.0106);
   float grit=noise(p.xz*.123);
+#if defined(PILLARS) || defined(KARST) || defined(TIBET) || defined(ALTAI)
+  // 远山的条纹不能重复平铺到天际线。沿山脊的两个斜向取样，减轻大坡面的棋盘感。
+  vec2 facet=p.xz+vec2(p.y*.678,-p.y*.447);
+  float outcrop=noise(mat2(.0017,.0024,-.0024,.0017)*facet);
+  vec2 displaced=facet*.006+vec2(mottled*.17,outcrop*.66);
+  float cracks=noise(displaced)+.53*noise(displaced.yx*3.52);
+  float remote=smoothstep(27.,134.,dist);
+  grit=mix(grit,.202+.44*cracks,remote);
+  mottled=mix(mottled,outcrop*.62+cracks*.26,remote*.72);
+#endif
 #ifdef LAKE
   // 湖床在水下不使用草地、山岩三平面或雪线。深水里仍投射角色阴影。
   if(p.y<-.15){
@@ -296,6 +335,16 @@ void main(){
   snowline=32.+(pattern-.5)*37.+(mottled-.5)*16.+(grit-.5)*9.;
   cliff=max(cliff,smoothstep(14.,39.,h+(pattern-.3)*21.));
 #endif
+#if defined(KARST) || defined(PILLARS) || defined(OASIS)
+  snowline=2000.;
+  cliff=smoothstep(.078,.58,1.-normal.y+(mottled-.48)*.27);
+#elif defined(TIBET)
+  snowline=229.+(pattern-.5)*61.+(mottled-.5)*26.;
+  cliff=max(smoothstep(.06,.49,1.-normal.y), smoothstep(168.,222.,h+pattern*17.));
+#elif defined(ALTAI)
+  snowline+=131.;
+  cliff=max(smoothstep(.14,.48,1.-normal.y),smoothstep(186.,235.,h));
+#endif
   float ice=smoothstep(snowline-6.,snowline+12.,h)*
     smoothstep(.27,.655,normal.y+(grit-.5)*.34+(h-150.)*.0012);
   vec3 albedo=vec3(.0),bump=vec3(.0);
@@ -314,6 +363,15 @@ void main(){
     meadow=mix(meadow*vec3(1.32,1.053,.92),vec3(.82,.899,.95),ice);
 #endif
     if(autumn>.5)meadow*=mix(vec3(1.46,1.031,.773),vec3(1.12,.99,.862),mottled);
+#ifdef TIBET
+    float ochre=smoothstep(.27,.8,pattern*.71+mottled*.29);
+    meadow=mix(meadow,vec3(.62,.56,.35)*(.54+.49*cracks+.19*pattern),remote*.83);
+    meadow=mix(meadow*vec3(1.24,1.04,.824),vec3(.659,.449,.263)*(.73+.43*grit),.18+.52*ochre);
+#elif defined(ALTAI)
+    meadow*=vec3(1.27,1.047,.654);
+#elif defined(KARST) || defined(PILLARS)
+    meadow*=vec3(.69,.944,.83);
+#endif
     float trail=smoothstep(.11,.81,mask.r+(grit-.53)*.41);
     vec3 dirt=texture(pathTex,field*.222).rgb;
     vec3 beach=dirt*vec3(1.055,1.048,1.011);
@@ -344,6 +402,21 @@ void main(){
       sandstone*=clamp(detail.g*1.73+.56,.76,1.43);
       gray=mix(gray*vec3(1.41,1.02,.83),sandstone,.38+.54*smoothstep(24.,157.,dist));
     }
+#ifdef KARST
+    float ribs=noise(vec2((p.x+p.z*.61)*.035,p.y*.003));
+    float plantCover=smoothstep(.18,.62, normal.y*.51+mottled*.46+pattern*.51-.28*ribs);
+    gray=mix(gray*vec3(1.4,1.47,1.38)*(.7+.54*ribs),vec3(.159,.283,.137)*(.66+mottled*.48),plantCover);
+#elif defined(PILLARS)
+    float seam=noise(vec2(p.y*.011+pattern*.085+outcrop*.18,p.z*.007+p.x*.0036));
+    float ribs=noise(vec2((p.x+p.z*.65)*.013+outcrop*.18,p.y*.0025+pattern*.22));
+    ribs=.45*ribs+.49*noise(displaced*vec2(1.76,.78)+vec2(outcrop,0.));
+    vec3 clay=mix(vec3(.376,.221,.151),vec3(.799,.649,.461),.34*mottled+.66*pattern);
+    gray=mix(gray,clay,.51+.35*smoothstep(50.,216.,dist))*(.11+.74*ribs+.35*seam+.31*cracks);
+    gray=mix(gray, vec3(.143,.244,.129), smoothstep(.21,.72,normal.y+(ribs-.5)*.62+(seam-.5)*.34+(cracks-.7)*.78));
+#elif defined(TIBET)
+    vec3 alpine=mix(vec3(.278,.261,.289),vec3(.594,.428,.259),smoothstep(.12,.79,pattern));
+    gray=mix(gray*vec3(1.24,1.07,.92),alpine*(.68+.64*mottled),.76*smoothstep(68.,296.,dist));
+#endif
     float snowTex=mix(texture(snow,p.xz*.14).r,.62+(pattern-.5)*.296+(mottled-.5)*.13,smoothstep(22.,215.,dist));
     vec3 white=vec3(.92,.973,1.032)*(.62+snowTex*.58);
 #ifdef FROST
@@ -363,6 +436,19 @@ void main(){
     bed*=mix(vec3(.54,.87,.67),vec3(1.14,1.063,.948),mottled*.76+grit*.24);
     albedo=mix(albedo,bed,(1.-cliff*.76)*(1.-smoothstep(-.15,.65,p.y)));
   }
+#endif
+#ifdef OASIS
+  // 风成细纹沿沙丘的等高线偏转，远处逐渐隐去，避免细条纹闪烁。
+  float ripple=sin(21.*(p.x*.347+p.z*.941)+noise(p.xz*.046)*13.+p.y*.68);
+  float smallRipple=ripple*(1.-smoothstep(3.,19.,dist));
+  float dune=.61+.25*pattern+.12*mottled+.064*grit+.035*smallRipple;
+  float trail=smoothstep(.15,.76,mask.r)*(1.-smoothstep(45.,163.,dist));
+  float dry=smoothstep(.2,3.8,p.y+(pattern-.5)*.95);
+  vec3 sand=mix(vec3(.695,.416,.202),vec3(1.026,.714,.373),dune)*(.99-trail*.115);
+  sand*=mix(vec3(.75,.627,.61),vec3(1.03,1.04,1.02),smoothstep(-.39,.32,-normal.x+.21*normal.z));
+  float oasis=(1.-smoothstep(3.2,4.35,p.y))*smoothstep(.34,.74,pattern+.18*mottled);
+  albedo=mix(sand, albedo, max(.29*(1.-dry),oasis*.7));
+  normal=normalize(n+vec3(.017*smallRipple,0.,.024*smallRipple));
 #endif
   float shade=visibility(p,normalize(n));
   float foot=exp(-dot(p.xz-contact.xz,p.xz-contact.xz)*6.5-abs(p.y-contact.y)*2.8)*contact.w;
@@ -419,6 +505,9 @@ void main(){
   vec2 wave=a*.081+b*.052+c*.078;
   float r=length(p.xz-wake.xy);
   wave+=wake.w*normalize(p.xz-wake.xy+.001)*sin(r*13.-time*7.)*.057*exp(-r*.67);
+#if defined(KARST) || defined(OASIS)
+  wave*=.39;
+#endif
   vec3 n=normalize(vec3(wave.x,1.,wave.y));
   float fresnel=.122+.851*pow(1.-sat(dot(n,d)),3.);
   vec2 uv=(screen.xy/max(.0001,screen.w))*.5+.5;
@@ -431,7 +520,22 @@ void main(){
   float glint=pow(sat(dot(reflect(-d,n),sun)),540.);
   vec3 lake=mix(vec3(.262,.563,.481),vec3(.038,.292,.32),clarity);
   lake*=.68+.38*visibility(p,vec3(0.,1.,0.))+.096*noise(p.xz*.061);
+#ifdef TIBET
+  lake=mix(vec3(.14,.871,.817),vec3(.014,.498,.675),1.-exp(-depth*.36));
+  lake=mix(lake,vec3(.0,.29,.617),smoothstep(253.,846.,dist));
+  fresnel*=.47;
+#elif defined(ALTAI)
+  lake=mix(vec3(.261,.742,.604),vec3(.018,.403,.468),clarity);
+  fresnel*=.61;
+#elif defined(OASIS)
+  lake=mix(vec3(.317,.74,.61),vec3(.01,.349,.35),clarity);
+  fresnel*=.34;
+#elif defined(KARST)
+  lake=mix(vec3(.247,.636,.496),vec3(.053,.317,.233),clarity);
+  fresnel=fresnel*.71+.107;
+#else
   lake=mix(lake,vec3(.072,.239,.30),smoothstep(28.,177.,dist));
+#endif
 #ifdef TWILIGHT
   lake*=dayTone(vec3(1.),vec3(.773,.594,.562),vec3(.176,.29,.396),vec3(.964,.764,.829));
 #endif
@@ -541,6 +645,16 @@ void main(){
   if(mirror>.5&&p.y<-.1) discard;
   vec3 color=sampleLeaf()*info.y;
   float f=local.y/info.z;
+#ifdef ALTAI
+  if(info.x<1.5){
+    float yellow=smoothstep(.46,.71,noise((p.xz-local.xz)*.0045)+.37*(info.y-.91));
+    color=mix(color, vec3(.975,.612,.134)*(.232+color.g*1.46),yellow);
+  }
+#elif defined(TIBET)
+  if(info.x>1.5&&info.x<2.5)color*=vec3(1.29,1.,.693);
+#elif defined(KARST)
+  if(info.x<1.5)color*=vec3(.686,.94,.814);
+#endif
 #ifdef FROST
   if(info.x<1.5){
     float frost=smoothstep(12.,62.,p.y)*smoothstep(.49,.82,f+.14*color.g);

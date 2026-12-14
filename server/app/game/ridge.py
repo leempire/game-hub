@@ -1,12 +1,12 @@
 """徒步、地点与快门。以整数帧推进，不读取时钟或存储。"""
 import math
-from .ridge_world import HERDS, LIMIT, PLACES, RULES as R, SPECIES, World, clamp
+from .ridge_world import LIMIT, RULES as R, World, clamp
 
 
 def travel(world: World, state, site):
     if site not in state['found']:
         raise ValueError('要先到达这里才能返回')
-    p = PLACES[site]
+    p = world.data['places'][site]
     x, z = p['x'], p['z']
     state.update(x=x, z=z, y=world.ground(x, z), vy=0, yaw=p['yaw'])
 
@@ -43,7 +43,7 @@ def advance(world: World, state, orders):
                     v = z
                 state['meters'] += math.hypot(x-u, z-v)
                 x, z = u, v
-                for j, p in enumerate(PLACES):
+                for j, p in enumerate(world.data['places']):
                     if j not in state['found'] and (p['x']-x)**2 + (p['z']-z)**2 < R['explore']**2:
                         state['found'].append(j)
             next_y = world.footing(x, z)
@@ -64,7 +64,7 @@ def target(world: World, state, yaw, pitch, zoom, aspect):
     half = math.tan(R['fov'] * .5) / zoom
     s, c, a, b = math.sin(yaw), math.cos(yaw), math.sin(pitch), math.cos(pitch)
     best = (None, 0)
-    for herd in HERDS:
+    for herd in world.data['herds']:
         u, h, v = world.animal(herd, state['tick'])
         dx, dy, dz = u-x, h-y, v-z
         front = dx*s - dz*c
@@ -75,7 +75,7 @@ def target(world: World, state, yaw, pitch, zoom, aspect):
         right = (dx*c + dz*s) / (depth * half * aspect)
         up = (dy*b - front*a) / (depth * half)
         off = math.hypot(right, up)
-        fill = SPECIES[herd[0]]['span'] * herd[7] / (2 * depth * half)
+        fill = world.data['species'][herd[0]]['span'] * herd[7] / (2 * depth * half)
         if off > .84 or not .045 <= fill <= 1.4:
             continue
         steps = math.ceil(distance / .34)
@@ -94,8 +94,9 @@ def target(world: World, state, yaw, pitch, zoom, aspect):
 def expose(world: World, state, lens):
     kind, score = target(world, state, **lens)
     state['shots'] += 1
-    site = min(range(len(PLACES)), key=lambda i: (PLACES[i]['x']-state['x'])**2
-               + (PLACES[i]['z']-state['z'])**2)
+    places = world.data['places']
+    site = min(range(len(places)), key=lambda i: (places[i]['x']-state['x'])**2
+               + (places[i]['z']-state['z'])**2)
     shot = dict(lens, no=state['shots'], kind=kind, score=score, site=site, tick=state['tick'],
                 x=state['x'], y=state['y'] + R['eyes'], z=state['z'])
     state['album'] = [shot, *state['album'][:R['album'] - 1]]

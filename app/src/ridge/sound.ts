@@ -13,8 +13,10 @@ const sounds = {
   discovery: require('../../assets/ridge/discovery.wav'),
   shutter: require('../../assets/ridge/shutter.wav'),
 };
-export function soundscape(): Audio & { dispose(): void } {
+export function soundscape(area = 'songhu'): Audio & { dispose(): void } {
   const audio = mixer(sounds);
+  const dunes = area === 'dunhuang';
+  const open = dunes || area === 'yamdrok';
   let last = -10,
     foot = 0;
   return {
@@ -34,11 +36,11 @@ export function soundscape(): Audio & { dispose(): void } {
       if (last > p.tick || p.tick - last >= 4) {
         last = p.tick;
         const shore = Math.max(0, 1 - Math.abs(p.y) * 0.083);
-        const cascade = Math.max(0, 1 - Math.hypot(p.x + 222, p.z + 39) / 49);
+        const cascade = area === 'songhu' ? Math.max(0, 1 - Math.hypot(p.x + 222, p.z + 39) / 49) : 0;
         const alpine = Math.min(1, Math.max(0, (p.y - 38) / 102));
         audio.layer('pines', 0.153 + alpine * 0.179 + speed * 0.011, 0.89 + alpine * 0.22);
-        audio.layer('canopy', 0.094 * (1 - alpine));
-        audio.layer('shore', 0.391 * shore + 0.45 * cascade, 0.97 + cascade * 0.21);
+        if (!open) audio.layer('canopy', 0.094 * (1 - alpine));
+        audio.layer('shore', (dunes ? 0.085 : 0.391) * shore + 0.45 * cascade, 0.97 + cascade * 0.21);
       }
       const now = Math.floor((p.meters * 3.26) / Math.PI + 0.5);
       if (now === foot) return;
@@ -48,7 +50,7 @@ export function soundscape(): Audio & { dispose(): void } {
       audio.start(
         clip,
         false,
-        0.218 + Math.min(0.22, speed * 0.037),
+        0.218 + Math.min(0.22, speed * (dunes ? 0.016 : 0.037)),
         0.857 + (now % 2) * 0.102 + 0.09 * Math.sin(p.meters * 7.6),
       );
     },

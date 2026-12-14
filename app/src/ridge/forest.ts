@@ -69,9 +69,16 @@ class Leaves {
     }
   }
   tree(v: Valley, x: number, z: number, h: number, r: () => number) {
-    const y = v.height(x, z),
-      w = h * (0.159 + r() * 0.083);
-    const idx = r() > 0.48 ? 0.5 : 0;
+    const y = v.height(x, z);
+    const broad = v.data.area === 'guilin' || v.data.area === 'dunhuang';
+    const w = h * ((broad ? 0.236 : 0.159) + r() * 0.083);
+    const idx = broad
+      ? v.data.area === 'dunhuang' || Math.sin(x * 141.25) > 0.1
+        ? 0.5
+        : 0
+      : r() > 0.48
+        ? 0.5
+        : 0;
     this.quad(
       [x, y - h * 0.026, z],
       [
@@ -124,12 +131,21 @@ class Leaves {
       const c = Math.cos(a),
         s = Math.sin(a);
       const len =
-        (0.14 + 0.096 * r()) * h * (this.autumn ? 0.55 + 0.49 * Math.sin(q * 3.65) : Math.pow(1 - q, 0.665)) +
+        (0.14 + 0.096 * r()) *
+          h *
+          (this.autumn ? 0.55 + 0.49 * Math.sin(q * 3.65) : Math.pow(1 - q, 0.665)) +
         0.18;
       const rise = len * (r() * 0.51 - (this.autumn ? 0.01 : 0.42) + q * 0.36) + 0.072;
       const width = len * (0.34 + r() * 0.25);
       const lean = (r() - 0.5) * 1.21;
-      const side = (x * 141.25) % 1 > 0.5 || (x * 141.25) % 1 < -0.5 ? 0.5 : 0;
+      const side =
+        v.data.area === 'dunhuang' || v.data.area === 'guilin'
+          ? v.data.area === 'dunhuang' || Math.sin(x * 141.25) > 0.1
+            ? 0.5
+            : 0
+          : (x * 141.25) % 1 > 0.5 || (x * 141.25) % 1 < -0.5
+            ? 0.5
+            : 0;
       const ai = this.autumn
         ? [side + 0.022, 0.583, side + 0.478, 0.024]
         : r() > 0.54
@@ -161,14 +177,14 @@ class Leaves {
         trail = v.trail(x, z);
       if (
         y < 0.55 ||
-        y > 102 ||
+        y > (v.data.area === 'yamdrok' || v.data.area === 'kanas' ? 178 : 102) ||
         (this.meadowAt && !this.meadowAt(x, z)) ||
         trail > r() * 0.84 ||
         v.blocked(x, y + 0.08, z, 0.09)
       )
         continue;
       const h = (0.19 + r() * 0.415) * (1 - trail * 0.49);
-      const flower = r() < (lupines ? 0.52 : 0.09 + density * 0.058);
+      const flower = v.data.area !== 'dunhuang' && r() < (lupines ? 0.52 : 0.09 + density * 0.058);
       const variant = flower ? (lupines ? 2 : 1 + Math.floor(r() * 3)) : 0;
       const height = h * (flower ? 1.21 : 1);
       const width = height * (0.48 + 0.31 * r());

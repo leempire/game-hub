@@ -158,7 +158,7 @@ export const HOME_GAMES: HomeGameEntry[] = [
     ...playerBadge(1, 1, '3D 驾驶'), category: 'single', ionicon: 'boat-outline', Icon: CapeIcon },
   { key: 'wild', title: '野境追踪', short: '野境追踪', desc: '化身六种动物，俯冲追逐或潜海围猎',
     ...playerBadge(1, 1, '3D 追猎'), category: 'single', ionicon: 'paw-outline', Icon: WildIcon },
-  { key: 'ridge', title: '雾岭行记', short: '雾岭行记', desc: '穿过山林和湖泊，拍下野生动物',
+  { key: 'ridge', title: '雾岭行记', short: '雾岭行记', desc: '走访六处山水，拍下河湾、雪峰和野生动物',
     ...playerBadge(1, 1, '3D 徒步'), category: 'single', ionicon: 'trail-sign-outline', Icon: RidgeIcon },
   { key: 'revolution', title: '数衍', short: '数衍', desc: '从比特走向奇点，离线也能积累资源',
     ...playerBadge(1, 1, '放置进化'), category: 'single', ionicon: 'hardware-chip-outline', Icon: RevolutionIcon },
