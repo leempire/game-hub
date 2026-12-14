@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 import SceneSurface from '../SceneSurface';
 import { FrameBudget } from './budget';
+import { attachPrinter } from './photo';
 import { loadTexture, type SurfaceProps } from '../sceneGL';
 import { Device } from '../cape/gl';
 import { createScene, ids, type Textures, type LandscapeArt } from './scene';
@@ -34,10 +35,12 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
     const device = new Device(gl);
     let stopped = false,
       request = 0;
+    let detach: (() => void) | undefined;
     function dispose() {
       if (stopped) return;
       stopped = true;
       cancelAnimationFrame(request);
+      detach?.();
       game.setReady(false);
       device.release();
     }
@@ -81,6 +84,8 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
         game.grouped,
       );
       if (stopped) return;
+      if (!game.art)
+        detach = attachPrinter(game, device, draw, quality, game.v.rules.rate, game.v.rules.eyes);
       const budget = new FrameBudget();
       let last = 0,
         painted = 0,

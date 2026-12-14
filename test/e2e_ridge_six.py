@@ -13,6 +13,7 @@ import requests
 from playwright.sync_api import expect, sync_playwright
 from websockets.sync.client import connect
 
+from ridge_photo import save_photo
 from e2e_gold_miner_smoke import BASE, OUTPUT, Player
 
 
@@ -163,6 +164,7 @@ def main():
             tap('album')
             expect(el('picture-0')).to_contain_text('6 人入镜')
             tap('picture-0')
+            save_photo(page, photo, 'six')
             el('review').tap()
             page.wait_for_timeout(670)
             snap('photo')

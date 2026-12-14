@@ -186,7 +186,7 @@ export class Device {
     if (source) gl.generateMipmap(k);
     return tex;
   }
-  target(width: number, height: number, sharp = false): Target {
+  target(width: number, height: number, sharp = false, depthBits: 16 | 24 = 16): Target {
     const gl = this.gl;
     const texture = this.texture(null, width, height, false, sharp);
     const fb = handle(gl.createFramebuffer()),
@@ -198,7 +198,7 @@ export class Device {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, width, height);
+    gl.renderbufferStorage(gl.RENDERBUFFER, depthBits === 24 ? gl.DEPTH_COMPONENT24 : gl.DEPTH_COMPONENT16, width, height);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
       throw Error('当前图形设备无法开启阴影和倒影');

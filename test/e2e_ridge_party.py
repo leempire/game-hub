@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from ridge_photo import save_photo
 from e2e_gold_miner_smoke import OUTPUT, Player
 
 
@@ -133,6 +134,7 @@ def main():
             expect(el(a, 'review')).to_contain_text(guest.name)
             a.wait_for_timeout(480)
             snap(a, 'photo')
+            original = save_photo(a, shot, 'party')
             tap(a, 'review-back')
             tap(a, 'close')
             tap(a, 'lower')
@@ -149,11 +151,18 @@ def main():
             expect(el(b, 'review')).to_contain_text(host.name)
             b.wait_for_timeout(400)
             snap(b, 'rejoin')
+            save_photo(b, shot, 'travel-low', 1280)
             tap(b, 'review-back')
             tap(b, 'close')
+            b.set_viewport_size(dict(width=360, height=720))
+            b.wait_for_timeout(640)
+            if el(b, 'resume').is_visible():
+                tap(b, 'resume')
             tap(b, 'camera')
             tap(b, 'shutter')
-            update(host, lambda s: s.get('book', {}).get('shots') == 2)
+            view = update(host, lambda s: s.get('book', {}).get('shots') == 2)
+            portrait = view['book']['album'][0]
+            assert 0.48 < portrait['aspect'] < 0.52
             tap(a, 'pause')
             tap(a, 'finish')
             tap(a, 'finish-confirm')
@@ -167,10 +176,17 @@ def main():
             expect(el(a, 'history')).to_contain_text('1 张多人合影')
             tap(a, 'reel-open')
             expect(el(a, 'reel-author')).to_contain_text(guest.name, timeout=48000)
+            save_photo(a, portrait, 'portrait')
+            a.set_viewport_size(dict(width=320, height=640))
+            a.wait_for_timeout(480)
+            expect(el(a, 'reel-close')).to_be_in_viewport(ratio=.99)
+            expect(el(a, 'save-photo')).to_be_in_viewport(ratio=.99)
             tap(a, 'reel-next')
             expect(el(a, 'reel-author')).to_contain_text(host.name)
             a.wait_for_timeout(600)
             snap(a, 'reel')
+            archive = save_photo(a, shot, 'album')
+            assert sum(abs(x - y) for x, y in zip(original, archive)) / len(original) < 4
             tap(a, 'reel-clean')
             snap(a, 'clean')
             tap(a, 'reel-clean')

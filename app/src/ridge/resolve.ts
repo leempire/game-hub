@@ -12,7 +12,7 @@ export function depthDiscard(gl: GL) {
 
 // 仅缩放场景。分辨率档位共用一张图，切档时改 viewport，避免重建纹理和 FBO。
 // WebGL2 不能直接 blit 到开启 MSAA 的默认缓冲，故用独立的线性采样通道。
-export function resolution(device: Device, quad: BufferSet) {
+export function resolution(device: Device, quad: BufferSet, depthBits: 16 | 24 = 16) {
   const gl = device.gl;
   const copy = device.program(
     head +
@@ -56,7 +56,7 @@ void main(){
     try {
       if (!pool) pool = device.temporary();
       else pool.release();
-      target = pool.target(fullWidth, fullHeight);
+      target = pool.target(fullWidth, fullHeight, false, depthBits);
       return target;
     } catch {
       // 额外纹理内存紧张的机器仍可退回原来的直绘路径。
