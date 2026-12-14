@@ -61,6 +61,13 @@ internal class PackStore(val dir: File) {
     return File(dir, name)
   }
 
+  @Synchronized
+  fun checkedWebp(name: String): File {
+    val image = file(name)
+    require(name.endsWith(".webp") && valid(image, name))
+    return image
+  }
+
   // 只有校验成功的 .land 能解压。限制解压后大小，分块读并检查压缩流尾部。
   @Synchronized
   fun terrain(name: String): String {

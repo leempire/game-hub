@@ -1,7 +1,8 @@
 import { type BufferSet, type Device } from '../cape/gl';
 import { norm, seeded, type V3 } from '../cape/space';
-import { clamp, type Valley } from './world';
+import { clamp, unpack, type Valley, type Vista } from './world';
 
+import type { strata } from './strata';
 import type { Visible } from './clip';
 export type { Visible } from './clip';
 
@@ -65,56 +66,120 @@ interface Tile {
   distance: number;
   lod: { count: number; offset: number }[];
 }
-export function mountains(device: Device, valley: Valley) {
+// 地表和可行走物理共用原网格。外围是扫描线顺序的有符号高度差。
+export function skyline(vista: Vista | undefined, side: number) {
+  if (!vista) return;
+  if (
+    vista.version !== 1 ||
+    vista.extra !== 144 ||
+    side !== 385 ||
+    !Number.isFinite(vista.growth) ||
+    vista.growth <= 0 ||
+    vista.growth > 0.2 ||
+    !Array.isArray(vista.sun) ||
+    vista.sun.length !== 3 ||
+    !vista.sun.every(Number.isFinite) ||
+    vista.sun[1] <= 0 ||
+    Math.abs(Math.hypot(...vista.sun) - 1) > 0.001
+  )
+    throw Error('山脊数据版本不匹配，请更新游戏资源');
+  const n = side + 2 * vista.extra;
+  const bytes = unpack(vista.elevations, (n * n - side * side) * 2);
+  const raw = new DataView(bytes.buffer);
+  const light = unpack(vista.light, n * n * 2);
+  return { extra: vista.extra, growth: vista.growth, light, raw };
+}
+
+export function mountains(
+  device: Device,
+  valley: Valley,
+  vista = skyline(valley.data.vista, valley.side),
+  shape?: ReturnType<typeof strata>,
+) {
   const s = valley.side,
     edge = valley.half * valley.step;
-  const outer = 48,
+  const outer = vista?.extra ?? 48,
+    stride = vista ? 9 : 6,
     n = s + outer * 2,
     tiles: Tile[] = [];
-  const grid = new Float32Array(n * n * 6);
-  const local = (i: number) => {
+  const heights = new Float32Array(n * n);
+  const axis = new Float32Array(n);
+  const local = (i: number) => axis[i];
+  const remap = vista ? new Uint32Array(n * n) : null;
+  let count = 0,
+    previous = 0,
+    cursor = 0;
+  for (let i = 0; i < n; i++) {
     const u = i - outer - valley.half;
     const d = Math.max(0, Math.abs(u) - valley.half);
-    return u * valley.step + Math.sign(u) * (d * 3 + d * d * 0.39);
-  };
+    axis[i] = u * valley.step + Math.sign(u) * (vista ? d * d * vista.growth : d * 3 + d * d * 0.39);
+  }
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const x = local(i),
-        z = local(j);
-      const fade = clamp((Math.max(Math.abs(x), Math.abs(z)) - edge) / 236, 0, 1);
-      const h = valley.height(x, z);
-      const off = (j * n + i) * 6;
-      grid[off] = x;
-      grid[off + 2] = z;
-      grid[off + 1] = fade === 0 ? h : h + (relief(x, z, valley.data.area) - h) * fade;
+      const k = j * n + i;
+      const beyond = i < outer || i >= n - outer || j < outer || j >= n - outer;
+      if (!beyond) heights[k] = valley.heights[(j - outer) * s + i - outer];
+      else if (vista) {
+        previous += vista.raw.getInt16(cursor, true);
+        heights[k] = previous / 16;
+        cursor += 2;
+      } else {
+        const x = local(i),
+          z = local(j);
+        const fade = clamp((Math.max(Math.abs(x), Math.abs(z)) - edge) / 236, 0, 1);
+        const h = valley.height(x, z);
+        heights[k] = h + (relief(x, z, valley.data.area) - h) * fade;
+      }
+      if (beyond && remap) {
+        // 外圈最密的索引跨两格。分块边缘保留全体顶点与接缝用的扇心。
+        const a = i % 48,
+          b = j % 48;
+        const edgePivot = i & j & 1 && (a === 1 || a === 47 || b === 1 || b === 47);
+        if (a && b && (i | j) & 1 && !edgePivot) continue;
+      }
+      if (remap) remap[k] = count + 1;
+      count++;
     }
+  const grid = new Float32Array(count * stride);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const p = (j * n + i) * 6;
-      const w = i ? p - 6 : p,
-        e = i === n - 1 ? p : p + 6,
-        t = j ? p - n * 6 : p,
-        b = j === n - 1 ? p : p + n * 6;
-      const normal = norm([
-        (grid[w + 1] - grid[e + 1]) / (grid[e] - grid[w]),
-        1,
-        (grid[t + 1] - grid[b + 1]) / (grid[b + 2] - grid[t + 2]),
-      ]);
-      grid.set(normal, p + 3);
+      const k = j * n + i;
+      const vertex = remap ? remap[k] - 1 : k;
+      if (vertex < 0) continue;
+      const off = vertex * stride;
+      grid[off] = local(i);
+      grid[off + 1] = heights[k];
+      grid[off + 2] = local(j);
+      // 用完整网格估算法线，缩减外围顶点不会改变山脊明暗。
+      const w = i > 0 ? i - 1 : i,
+        e = i < n - 1 ? i + 1 : i;
+      const t = j > 0 ? j - 1 : j,
+        b = j < n - 1 ? j + 1 : j;
+      const dx = (heights[j * n + w] - heights[j * n + e]) / (axis[e] - axis[w]);
+      const dz = (heights[t * n + i] - heights[b * n + i]) / (axis[b] - axis[t]);
+      const unit = 1 / Math.sqrt(dx * dx + 1 + dz * dz);
+      grid[off + 3] = dx * unit;
+      grid[off + 4] = unit;
+      grid[off + 5] = dz * unit;
+      if (vista) {
+        grid[off + 6] = vista.light[k * 2] / 31;
+        grid[off + 7] = vista.light[k * 2 + 1] / 31;
+        if (shape && i >= outer && i < n - outer && j >= outer && j < n - outer)
+          grid[off + 8] = shape.vertex((j - outer) * s + i - outer);
+      }
     }
   const gl = device.gl;
-  const mesh = device.buffer(grid, [3, 3]);
-  // 遥远山坡沿用同一份顶点和法线。各级索引都保留分块边界的每个点，连接时没有裂缝。
-  const indices = new Uint32Array((n - 1) ** 2 * 9);
+  const mesh = device.buffer(grid, vista ? [3, 3, 2, 1] : [3, 3]);
+  const total = (n - 1) ** 2;
+  const indices = new Uint32Array(vista ? 3 * total + 6 * (s - 1) ** 2 : 9 * total);
   let k = 0;
   const levels = [1, 2, 4, 8];
   const push = (a: number, b: number, c: number) => {
-    indices[k++] = a;
-    indices[k++] = b;
-    indices[k++] = c;
+    indices[k++] = remap ? remap[a] - 1 : a;
+    indices[k++] = remap ? remap[b] - 1 : b;
+    indices[k++] = remap ? remap[c] - 1 : c;
   };
-  const fan = (a: number, dir: number, span: number, edge: boolean, pivot: number) => {
-    const step = edge ? 1 : span;
+  const fan = (a: number, dir: number, span: number, step: number, pivot: number) => {
     for (let t = 0; t < span; t += step) push(a + t * dir, a + (t + step) * dir, pivot);
   };
   for (let j = 0; j < n - 1; j += 48)
@@ -125,11 +190,26 @@ export function mountains(device: Device, valley: Valley) {
         hi = -1e6;
       for (let b = j; b <= j + 48; b++)
         for (let a = i; a <= i + 48; a++) {
-          const h = grid[(b * n + a) * 6 + 1];
+          const h = heights[b * n + a];
           lo = Math.min(lo, h);
           hi = Math.max(hi, h);
+          if (shape?.profile && a >= outer && b >= outer && a < n - outer && b < n - outer) {
+            const dune = shape.profile[(b - outer) * s + a - outer];
+            lo = Math.min(lo, dune);
+            hi = Math.max(hi, dune);
+          }
         }
+      const outside = i < outer || j < outer || i >= n - outer - 1 || j >= n - outer - 1;
+      // 两个外圈块从不使用一格精度。边缘共用两格间距，只在接触核心区时一格一格拼接。
+      const skip = !!vista && outside;
+      const innerX = i >= outer && i + 48 <= n - outer - 1;
+      const innerZ = j >= outer && j + 48 <= n - outer - 1;
+      const left = skip && !(innerZ && i === n - outer - 1) ? 2 : 1;
+      const rightEdge = skip && !(innerZ && i + 48 === outer) ? 2 : 1;
+      const top = skip && !(innerX && j === n - outer - 1) ? 2 : 1;
+      const foot = skip && !(innerX && j + 48 === outer) ? 2 : 1;
       const lod = levels.map((d) => {
+        if (vista && outside && d === 1) return { offset: 0, count: 0 };
         const start = k;
         for (let b = j; b < j + 48; b += d)
           for (let a = i; a < i + 48; a += d) {
@@ -137,34 +217,40 @@ export function mountains(device: Device, valley: Valley) {
               right = p + d,
               bottom = p + d * n,
               end = bottom + d;
-            if (d === 1 || (a !== i && b !== j && a + d !== i + 48 && b + d !== j + 48)) {
+            const w = a === i ? left : d,
+              e = a + d === i + 48 ? rightEdge : d;
+            const t = b === j ? top : d,
+              f = b + d === j + 48 ? foot : d;
+            if (d === 1 || (w === d && e === d && t === d && f === d)) {
               push(p, bottom, right);
               push(right, bottom, end);
             } else {
               const pivot = p + ((n + 1) * d) / 2;
-              fan(p, n, d, a === i, pivot);
-              fan(bottom, 1, d, b + d === j + 48, pivot);
-              fan(end, -n, d, a + d === i + 48, pivot);
-              fan(right, -1, d, b === j, pivot);
+              fan(p, n, d, w, pivot);
+              fan(bottom, 1, d, f, pivot);
+              fan(end, -n, d, e, pivot);
+              fan(right, -1, d, t, pivot);
             }
           }
         return { offset: start * 4, count: k - start };
       });
       const y = (lo + hi) / 2;
+      const extra = vista && hi > 7 ? 22 : 0;
       tiles.push({
         x,
         y,
         z,
-        r: Math.hypot(x - local(i), z - local(j), y - lo) + 5,
+        r: Math.hypot(x - local(i), z - local(j), y - lo) + 5 + extra,
         lod,
-        dx: x - local(i),
-        dz: z - local(j),
-        lo,
+        dx: x - local(i) + extra,
+        dz: z - local(j) + extra,
+        lo: lo - extra,
         hi,
         distance: 0,
-        outside: i === 0 || j === 0 || i === n - 49 || j === n - 49,
+        outside,
       });
     }
+  if (k > indices.length) throw Error('山谷索引过长');
   device.indices(mesh, indices.subarray(0, k));
   const ordered: Tile[] = [];
   return {
@@ -195,9 +281,17 @@ export function mountains(device: Device, valley: Valley) {
         const d2 = t.distance / (detail * detail);
         // 最外圈已经逐渐加宽网格间距，保留天际线轮廓。
         const level = t.outside
-          ? detail >= 1
-            ? 1
-            : 2
+          ? !vista
+            ? detail >= 1
+              ? 1
+              : 2
+            : detail >= 2.3 ||
+                (detail >= 1.27 && t.distance < 1280 ** 2) ||
+                (detail >= 1 && t.distance < 663 ** 2)
+              ? 1
+              : t.distance > 1690 ** 2
+                ? 3
+                : 2
           : d2 < 95 ** 2
             ? 0
             : d2 < 265 ** 2
@@ -240,8 +334,8 @@ export function waterways(device: Device, v: Valley) {
   };
 }
 
-// R 步道，G 树冠与石块遮蔽，B 水深，A 林下覆盖。所有距离层共用，避免远景悬浮。
-export function landMap(v: Valley) {
+// R 步道，G 树冠与石块遮蔽，B 水深，A 山体日照（其他游戏保留林下覆盖）。
+export function landMap(v: Valley, vista?: ReturnType<typeof skyline>) {
   const n = v.side,
     buf = new Uint8Array(n * n * 4);
   for (let i = 0; i < n * n; i++) {
@@ -261,6 +355,16 @@ export function landMap(v: Valley) {
         if (!kind) buf[k + 3] = Math.min(255, buf[k + 3] + weight * 176);
       }
     }
+  }
+  if (vista) {
+    // 实体、植被和所在山坡共用同一份日照。
+    const extra = vista.extra,
+      stride = n + extra * 2;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const k = ((j + extra) * stride + i + extra) * 2;
+        buf[(j * n + i) * 4 + 3] = Math.round((255 * vista.light[k + 1]) / 31);
+      }
   }
   return buf;
 }

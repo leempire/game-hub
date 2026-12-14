@@ -46,6 +46,14 @@ fun main() {
       dir.resolve(id).writeBytes(packed)
       return id
     }
+    val webp = "$hash.webp"
+    val image = dir.resolve(webp)
+    image.writeBytes(bytes)
+    check(store.checkedWebp(webp) == image)
+    check(runCatching { store.checkedWebp("../$webp") }.isFailure)
+    check(runCatching { store.checkedWebp(name) }.isFailure)
+    image.writeBytes(bytes.reversedArray())
+    check(runCatching { store.checkedWebp(webp) }.isFailure)
     val hill = terrain("山河".toByteArray())
     check(store.terrain(hill) == "山河")
     check(runCatching { store.terrain("../$hill") }.isFailure)

@@ -24,6 +24,9 @@ class GamePacksModule : Module() {
     AsyncFunction("savePhoto") { uri: String, filename: String ->
       savePhoto(requireNotNull(appContext.reactContext), uri, filename)
     }
+    AsyncFunction("glTexture") { name: String, width: Int, height: Int ->
+      decodeGlTexture(store, name, width, height)
+    }
     AsyncFunction("terrain") { name: String -> store.terrain(name) }
     AsyncFunction("missing") { files: List<String> -> store.missing(files) }
     AsyncFunction("installed") { store.installed() }

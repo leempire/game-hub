@@ -43,10 +43,21 @@ export interface Destination {
   shots: number;
 }
 
+export interface Vista {
+  version: 1;
+  extra: number;
+  growth: number;
+  sun: V3;
+  elevations: string;
+  light: string;
+}
+
 export interface Region {
+  vista?: Vista;
   area?: string;
   name?: string;
   pitch?: number;
+  framing?: number[];
   relief?: string;
   areas?: Destination[];
   raft?: [number, number, number] | null;
@@ -121,17 +132,19 @@ export const bearing = (x: number, z: number, site: Pick<Site, 'x' | 'z'>) =>
 export const meters = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
 
-function decode(s: string, n: number) {
-  // 原生 JS 引擎无需 atob 或 Buffer。前面是小端高程，最后一段是步道。
+export function unpack(s: string, length: number) {
+  // 在分配内存之前先校验长度。原生 JS 引擎无需 atob 或 Buffer。
+  const pad = (3 - (length % 3)) % 3;
+  if (typeof s !== 'string' || s.length !== 4 * Math.ceil(length / 3) || !s.endsWith('='.repeat(pad)))
+    throw Error('山谷地图尺寸不符');
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const table = new Int16Array(128).fill(-1);
   for (let i = 0; i < 64; i++) table[alphabet.charCodeAt(i)] = i;
-  const buf = new Uint8Array(n * 3);
+  const buf = new Uint8Array(length);
   let count = 0,
     bits = 0,
     word = 0;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '=') break;
+  for (let i = 0; i < s.length - pad; i++) {
     const k = table[s.charCodeAt(i)];
     if (!(k >= 0)) throw Error('山谷地图数据不完整');
     word = (word << 6) | k;
@@ -141,7 +154,12 @@ function decode(s: string, n: number) {
       buf[count++] = (word >> bits) & 255;
     }
   }
-  if (count !== n * 3) throw Error('山谷地图尺寸不符');
+  if (count !== length) throw Error('山谷地图尺寸不符');
+  return buf;
+}
+
+function decode(s: string, n: number) {
+  const buf = unpack(s, n * 3);
   const heights = new Float32Array(n);
   const view = new DataView(buf.buffer);
   for (let i = 0; i < n; i++) heights[i] = view.getInt16(i * 2, true) / 16;

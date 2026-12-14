@@ -1,7 +1,7 @@
 import type { Mat, V3 } from './space';
 
 export type GL = WebGL2RenderingContext;
-export type MapSource = HTMLImageElement | { localUri: string };
+export type MapSource = HTMLImageElement | { localUri: string } | {rgba: Uint8Array; width:number; height:number};
 export interface Maps {
   limestone: MapSource;
   clouds: MapSource;
@@ -179,6 +179,8 @@ export class Device {
     gl.texParameteri(k, gl.TEXTURE_MAG_FILTER, sharp ? gl.NEAREST : gl.LINEAR);
     if (source === null || source instanceof Uint8Array) {
       gl.texImage2D(k, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    } else if ('rgba' in source) {
+      gl.texImage2D(k,0,gl.RGBA,source.width,source.height,0,gl.RGBA,gl.UNSIGNED_BYTE,source.rgba);
     } else {
       // Expo GL 的六参数重载接受本地文件对象，Web 则传入已解码的图片。
       gl.texImage2D(k, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source as HTMLImageElement);

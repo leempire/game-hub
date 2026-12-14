@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { gunzipSync } from 'node:zlib';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
@@ -574,4 +575,143 @@ print(json.dumps([sample(k) for k in AREAS]))
     }
   }
   assert.ok(count > 300);
+});
+
+test('静止恢复画质，转身、滑步、跳跃和切镜头立刻退出静止状态', () => {
+  const { ViewRest } = load('budget');
+  const rest = new ViewRest();
+  const frame = { trip: { ...initial }, lens: { yaw: 0, pitch: 0.18 }, speed: 0, photo: false };
+  assert.equal(rest.standing(0, frame), false);
+  assert.equal(rest.standing(348, frame), false);
+  assert.equal(rest.standing(367, frame), true);
+  let now = 386;
+  for (const edit of [
+    () => (frame.lens.yaw += 0.015),
+    () => (frame.lens.pitch -= 0.013),
+    () => (frame.trip.x -= 0.2),
+    () => (frame.trip.z += 0.2),
+    () => (frame.trip.y -= 0.08),
+  ]) {
+    edit();
+    assert.equal(rest.standing(now, frame), false);
+    assert.equal(rest.standing(now + 398, frame), true);
+    now += 421;
+  }
+  assert.equal(rest.standing(now, { ...frame, speed: 4 }), false);
+  assert.equal(rest.standing(now + 466, { ...frame, trip: { ...initial, vy: 1 } }), false);
+  assert.equal(rest.standing(now + 938, { ...frame, photo: true }), false);
+  assert.equal(rest.standing(now + 1445, { ...frame, shot: {} }), false);
+});
+
+const scenery = JSON.parse(
+  gunzipSync(readFileSync(new URL('../server/app/game/ridge_vistas/songhu.land', import.meta.url))),
+);
+
+test('远景解码拒绝错版、截断、非法编码和异常的太阳方向', () => {
+  const { skyline } = load('terrain');
+  assert.equal(skyline(undefined, 385), undefined);
+  for (const change of [
+    { version: 2 },
+    { growth: 0 },
+    { sun: [0, 0, 0] },
+    { sun: [1, -1, 0] },
+    { extra: 42 },
+    { light: scenery.light.slice(4) },
+    { elevations: '!' + scenery.elevations.slice(1) },
+  ])
+    assert.throws(() => skyline({ ...scenery, ...change }, 385), /山谷|山脊/);
+});
+
+test('山体接缝在各级细节下两两吻合，行走高程不变，树根与岩层使用同一位移', () => {
+  const v = new Valley({ ...world, area: 'songhu', vista: scenery });
+  const { skyline, mountains } = load('terrain');
+  const shape = load('strata').strata(v);
+  const sky = skyline(scenery, v.side);
+  const { mirrorWeight } = load('ripples');
+  assert.equal(mirrorWeight(53), 1);
+  assert.equal(mirrorWeight(122), 0);
+  assert.equal(mirrorWeight(87.5), 0.5);
+  const calls = [];
+  let data, index;
+  const device = {
+    gl: {
+      bindVertexArray() {},
+      drawElements(_, count, type, offset) {
+        calls.push([offset / 4, count]);
+      },
+    },
+    buffer(vertices, layout) {
+      assert.deepEqual([...layout], [3, 3, 2, 1]);
+      data = vertices;
+      return {};
+    },
+    indices(_mesh, values) {
+      index = values;
+    },
+  };
+  const hills = mountains(device, v, sky, shape);
+  const stride = 9,
+    size = data.length / stride;
+  assert.ok(size < 255000 && size > v.side ** 2);
+  let inside = 0;
+  for (let i = 0; i < data.length; i += stride) {
+    const x = data[i],
+      z = data[i + 2];
+    if (!(data[i + 6] >= 0 && data[i + 6] <= 1 && data[i + 7] >= 0 && data[i + 7] <= 1))
+      assert.fail('天光或日照越界');
+    if (Math.max(Math.abs(x), Math.abs(z)) <= 576) {
+      const k = (z / 3 + 192) * 385 + x / 3 + 192;
+      if (data[i + 1] !== v.heights[k]) assert.fail('内圈高度发生变化');
+      if (k % 421 === 0) assert.equal(data[i + 8], shape.anchor(x, z));
+      inside++;
+    }
+  }
+  assert.equal(inside, v.side ** 2);
+  for (const id of index) if (id >= size) assert.fail('网格索引越界 ' + id);
+  const lines = new Set();
+  for (let i = -336; i <= 336; i += 48) {
+    const beyond = Math.max(0, Math.abs(i) - 192);
+    lines.add(Math.fround(i * 3 + Math.sign(i) * beyond * beyond * scenery.growth));
+  }
+  const boundary = Math.abs(data[0]);
+  for (const [eye, scale] of [
+    [[7, 24, 190], 1.08],
+    [[-390, 76, 484], 4.1],
+    [[455, 28, 3], 0.47],
+  ]) {
+    const edges = new Map();
+    function edge(a, b) {
+      const x = data[a * stride],
+        z = data[a * stride + 2];
+      if (
+        !(x === data[b * stride] && lines.has(x) && Math.abs(x) !== boundary) &&
+        !(z === data[b * stride + 2] && lines.has(z) && Math.abs(z) !== boundary)
+      )
+        return;
+      const key = Math.min(a, b) * size + Math.max(a, b);
+      edges.set(key, (edges.get(key) || 0) + 1);
+    }
+    calls.length = 0;
+    hills.draw(() => true, eye, scale);
+    assert.equal(calls.length, 196);
+    for (const [start, count] of calls) {
+      assert.ok(count > 0 && start + count <= index.length);
+      for (let i = start; i < start + count; i += 3) {
+        const a = index[i],
+          b = index[i + 1],
+          c = index[i + 2];
+        const x = data[a * stride],
+          z = data[a * stride + 2];
+        const area =
+          (data[b * stride + 2] - z) * (data[c * stride] - x) -
+          (data[c * stride + 2] - z) * (data[b * stride] - x);
+        if (!(area > 0)) assert.fail('山体三角形反向或退化');
+        edge(a, b);
+        edge(b, c);
+        edge(c, a);
+      }
+    }
+    assert.ok(edges.size > 8000);
+    for (const count of edges.values()) if (count !== 2) assert.fail('细节层级之间有裂口或叠面');
+  }
 });

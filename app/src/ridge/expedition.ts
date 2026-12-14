@@ -133,6 +133,7 @@ export class Expedition {
   private restore: Panel = null;
   private target: number | null = null;
   private photo = false;
+  private deerCamera = false;
   private shot?: Shot;
   private lens: Lens;
   private heading: number;
@@ -416,13 +417,15 @@ export class Expedition {
     this.publish();
   }
   private startPitch() {
-    const p = this.v.data.places[0];
-    return p && meters(p, this.trip) < 22 ? (this.v.data.pitch ?? 0.014) : 0.014;
+    const { places, framing, pitch } = this.v.data;
+    const i = near(this.v, this.trip);
+    if (!places[i] || meters(places[i], this.trip) >= (i === 0 ? 22 : 8)) return 0.014;
+    return framing?.[i] ?? (i === 0 ? pitch : undefined) ?? 0.014;
   }
   recenter() {
     if (this.party?.locked) return;
     this.lens.yaw = this.heading;
-    this.lens.pitch = this.photo ? -0.18 : this.startPitch();
+    this.lens.pitch = this.photo && this.deerCamera ? -0.18 : this.startPitch();
     this.publish();
   }
   run() {
@@ -437,9 +440,14 @@ export class Expedition {
     this.muteInput();
     if (this.party) this.party.group = false;
     this.photo = !this.photo;
-    const scenic = this.v.data.area && this.v.data.area !== 'songhu';
-    this.lens.pitch = clamp(this.lens.pitch + (scenic ? 0 : this.photo ? -0.186 : 0.186), -1.28, 1.28);
-    this.lens.zoom = this.photo && !scenic ? this.v.rules.lens[1] : 1;
+    // 松湖起点保留对准马鹿的首次快门。其他观景点沿用当前俯仰，先取广角。
+    if (this.photo)
+      this.deerCamera =
+        (!this.v.data.area || this.v.data.area === 'songhu') &&
+        meters(this.trip, this.v.data.places[0]) < 22;
+    if (this.deerCamera)
+      this.lens.pitch = clamp(this.lens.pitch + (this.photo ? -0.186 : 0.186), -1.28, 1.28);
+    this.lens.zoom = this.photo && this.deerCamera ? this.v.rules.lens[1] : 1;
     this.noticeUntil = 0;
     this.publish();
   }

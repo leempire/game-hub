@@ -1,10 +1,10 @@
 import React, { useCallback } from 'react';
 import SceneSurface from '../SceneSurface';
-import { FrameBudget } from './budget';
+import { FrameBudget, ViewRest } from './budget';
 import { attachPrinter } from './photo';
 import { loadTexture, type SurfaceProps } from '../sceneGL';
 import { Device } from '../cape/gl';
-import { createScene, ids, type Textures, type LandscapeArt } from './scene';
+import { createScene, localArt, type Textures, type LandscapeArt } from './scene';
 import type { Quality, Frame } from './view';
 export interface SceneGame {
   readonly v: import('./world').Valley;
@@ -53,12 +53,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
       if (!gl.createVertexArray) throw Error('此设备需要支持 OpenGL ES 3.0');
       game.loading(4);
       let loaded = 0;
-      const area = game.v.data.area;
-      const foliage =
-        area === 'guilin' || area === 'dunhuang'
-          ? { trees: require('../../assets/ridge_trips/grove.webp') }
-          : {};
-      const entries = Object.entries({ ...ids, ...foliage, ...game.art?.textures });
+      const entries = Object.entries({ ...localArt(game.v), ...game.art?.textures });
       const images = Object.fromEntries(
         await Promise.all(
           entries.map(async ([name, id]) => {
@@ -87,6 +82,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
       if (!game.art)
         detach = attachPrinter(game, device, draw, quality, game.v.rules.rate, game.v.rules.eyes);
       const budget = new FrameBudget();
+      const rest = game.v.data.vista && !game.art ? new ViewRest() : undefined;
       let last = 0,
         painted = 0,
         frozen = '';
@@ -111,7 +107,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
           frozen = key;
           painted = now;
           const step = active && ready && !panel && game.adaptive ? budget.submit(now) : 0;
-          draw(frame, step);
+          draw(frame, rest?.standing(now, frame) ? 0 : step);
           present();
           game.painted?.(now);
           if (!ready) game.setReady(true);

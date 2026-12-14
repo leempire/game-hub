@@ -3,14 +3,14 @@ import hashlib
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
 from app.game import ridge
 from app.game.ridge_scenery import AREAS
 from app.game.ridge_world import PLACES, RULES
-from app.ridge_map import landscape, world
+from app.ridge_map import landscape, vista, world
 from app.security import get_current_user_id
 
 router = APIRouter(prefix='/api/ridge', tags=['ridge'])
@@ -24,6 +24,17 @@ def public_landscape(area: str, relief: str | None = None, uid: int = Depends(ge
     # 不读个人路线，不返回相册或其他账号相关字段。
     _check_area(area)
     return landscape(area, relief)
+
+
+@router.get('/vistas/{area}')
+def scenery(area: str, request: Request, uid: int = Depends(get_current_user_id)):
+    _check_area(area)
+    data, etag = vista(area)
+    headers = {'Cache-Control': 'private, no-cache', 'ETag': etag}
+    if request.headers.get('if-none-match') == etag:
+        return Response(status_code=304, headers=headers)
+    headers['Content-Encoding'] = 'gzip'
+    return Response(data, media_type='application/json', headers=headers)
 
 
 def _check_area(area):

@@ -19,9 +19,12 @@ const { compile, digest } = generator;
 test('按内容发布，旧资源仍可用。图片有尺寸，音频和共享地形从正确入口可达', () => {
   const directory = mkdtempSync(join(tmpdir(), 'gamehub-test-packs-'));
   try {
-    const { files, packs, relief } = compile({ publish: true, directory });
+    const { files, packs, relief, vistas } = compile({ publish: true, directory });
     assert.deepEqual(Object.keys(relief), ['dunhuang','guilin','kanas','songhu','wuling','yamdrok']);
-    for (const f of Object.values(relief)) {
+    assert.deepEqual(Object.keys(vistas), Object.keys(relief));
+    const maps = Object.values(relief).concat(Object.values(vistas));
+    assert.equal(new Set(maps).size, 12);
+    for (const f of maps) {
       assert.ok(packs.ridge[f] && !packs.harvest[f] && !packs.wild[f]);
       assert.match(f, /\.land$/);
     }
@@ -35,6 +38,7 @@ test('按内容发布，旧资源仍可用。图片有尺寸，音频和共享�
       assert.equal(digest(data), name.slice(0, 64));
       for (const game of games) assert.equal(packs[game][name], data.length);
       if (!/\.(wav|mp3|land)$/.test(key)) assert(size.width > 0 && size.height > 0);
+      if (key.startsWith('ridge_trips/')) assert.deepEqual(games, ['ridge']);
       if (key.startsWith('paperwing/') || key === 'cape/clouds.jpg') {
         assert.equal(packs.paperwing[name], data.length);
       }
@@ -257,4 +261,47 @@ test('覆盖更新使用已安装程序的版本，开发宿主与浏览器使�
   assert.deepEqual(read(), { versionName: '1.2.0', versionCode: 41 });
   platform.OS = 'web';
   assert.deepEqual(read(), { versionName: 'web', versionCode: 0 });
+});
+
+test('Android 只把已下载的 WebP 解码到 GPU，校验像素数并保留 JPEG 文件路径', async () => {
+  const root = 'file:///no_backup/game-packs';
+  const native = [];
+  const rgba = new Uint8Array([20, 80, 185, 255, 32, 113, 45, 210]);
+  const width = 2,
+    height = 1;
+  const packStorage = {
+    root,
+    async glTexture(...args) {
+      native.push(args);
+      return rgba;
+    },
+  };
+  const asset = { uri: root + '/abc.webp', width, height };
+  const api = {};
+  const script = ts.transpileModule(
+    readFileSync(new URL('../app/src/sceneGL.ts', import.meta.url), 'utf8'),
+    {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    },
+  ).outputText;
+  runInNewContext(script, {
+    exports: api,
+    Uint8Array,
+    require: (id) =>
+      ({
+        'expo-asset': { Asset: { fromModule: () => asset } },
+        'react-native': { Platform: { OS: 'android' } },
+        './packSource': { packStorage },
+      })[id],
+  });
+  const pixels = await api.loadTexture(1);
+  assert.deepEqual(native, [['abc.webp', width, height]]);
+  assert.deepEqual({ ...pixels }, { width, height, rgba });
+  packStorage.glTexture = async () => rgba.subarray(4);
+  await assert.rejects(api.loadTexture(1), /尺寸/);
+  asset.uri = root + '/abc.jpg';
+  assert.equal((await api.loadTexture(1)).localUri, asset.uri);
+  asset.uri = 'file:///another/folder.webp';
+  assert.equal((await api.loadTexture(1)).localUri, asset.uri);
+  assert.equal(native.length, 1);
 });

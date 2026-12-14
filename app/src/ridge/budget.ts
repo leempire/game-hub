@@ -56,3 +56,45 @@ export class FrameBudget {
     return this.level;
   }
 }
+
+// 镜头停稳后使用当前画质的原生像素。保存标量快照，游戏的镜头和人物对象会原地更新。
+export class ViewRest {
+  private since = 0;
+  private yaw = NaN;
+  private pitch = NaN;
+  private x = NaN;
+  private z = NaN;
+  private y = NaN;
+
+  standing(
+    now: number,
+    {
+      trip,
+      lens,
+      speed,
+      photo,
+      shot,
+    }: Pick<import('./view').Frame, 'trip' | 'lens' | 'speed' | 'photo' | 'shot'>,
+  ) {
+    if (
+      photo ||
+      shot ||
+      speed > 0.008 ||
+      trip.vy ||
+      trip.x !== this.x ||
+      trip.z !== this.z ||
+      trip.y !== this.y ||
+      lens.yaw !== this.yaw ||
+      lens.pitch !== this.pitch
+    ) {
+      this.since = now;
+      this.x = trip.x;
+      this.y = trip.y;
+      this.z = trip.z;
+      this.yaw = lens.yaw;
+      this.pitch = lens.pitch;
+      return false;
+    }
+    return now - this.since >= 360;
+  }
+}

@@ -1,3 +1,4 @@
+import { clearGround } from './banks';
 import type { Device, BufferSet } from '../cape/gl';
 import { seeded, type V3 } from '../cape/space';
 import { replaceBuffer } from './terrain';
@@ -169,24 +170,36 @@ class Leaves {
     const r = seeded((Math.imul(a, 779777) + Math.imul(b, 552271)) ^ 755113);
     const lupines = Math.hypot(a + 260, b - 246) < 60;
     const density = 0.24 + 0.65 * r() + 0.25 * Math.sin(a * 0.63 - b * 0.45);
+    const vista = !!v.data.vista;
+    const region = v.data.area;
     const n = (high ? 80 : 54) * density;
+    const limit = region === 'wuling' ? 293 : region === 'yamdrok' || region === 'kanas' ? 178 : 102;
     for (let k = 0; k < n; k++) {
       const x = a + r() * 4,
         z = b + r() * 4;
       const y = v.height(x, z),
         trail = v.trail(x, z);
       if (
-        y < 0.55 ||
-        y > (v.data.area === 'yamdrok' || v.data.area === 'kanas' ? 178 : 102) ||
+        y < (region === 'guilin' ? 0.082 : 0.55) ||
+        (vista && clearGround(v, x, z)) ||
+        y > limit ||
+        (vista &&
+          Math.max(Math.abs(v.height(x + 0.8, z) - y), Math.abs(v.height(x, z + 0.8) - y)) > 0.76) ||
         (this.meadowAt && !this.meadowAt(x, z)) ||
         trail > r() * 0.84 ||
         v.blocked(x, y + 0.08, z, 0.09)
       )
         continue;
       const h = (0.19 + r() * 0.415) * (1 - trail * 0.49);
-      const flower = v.data.area !== 'dunhuang' && r() < (lupines ? 0.52 : 0.09 + density * 0.058);
+      const flower =
+        v.data.area !== 'dunhuang' &&
+        r() < (lupines ? 0.52 : vista ? 0.023 + 0.051 * density : 0.09 + density * 0.058);
       const variant = flower ? (lupines ? 2 : 1 + Math.floor(r() * 3)) : 0;
-      const height = h * (flower ? 1.21 : 1);
+      const height =
+        h *
+        (flower ? 1.21 : 1) *
+        (vista ? (flower ? 0.702 : 0.954) : 1) *
+        (region === 'guilin' && y < 1 ? 0.957 + 0.821 * density : 1);
       const width = height * (0.48 + 0.31 * r());
       const u = (variant % 2) * 0.5,
         w = Math.floor(variant * 0.5) * 0.5;
@@ -255,11 +268,11 @@ export function forest(
     const [kind, x, z, h] = item;
     if (kind === 0) {
       spruces.push(item);
-      canopy.tree(v, x, z, h, r);
+      if (!v.data.vista) canopy.tree(v, x, z, h, r);
     }
   }
-  const distant = device.buffer(new Float32Array(canopy.items), sizes);
-  device.indices(distant, foliageIndices(distant.count / 4));
+  const distant = canopy.items.length ? device.buffer(new Float32Array(canopy.items), sizes) : null;
+  if (distant) device.indices(distant, foliageIndices(distant.count / 4));
   const local = device.buffer(new Float32Array(0), sizes, true);
   const flowers = device.buffer(new Float32Array(0), sizes, true);
   const uploadTrees = stream(device, local),
@@ -316,7 +329,7 @@ export function forest(
     range,
     update,
     draw(reflection: boolean, shadow: boolean) {
-      device.draw(distant);
+      if (distant) device.draw(distant);
       if (!reflection) {
         if (local.count) device.draw(local);
         if (flowers.count && (!shadow || high)) device.draw(flowers);
