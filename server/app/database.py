@@ -415,7 +415,7 @@ def get_user_stats(user_id: int) -> dict:
     战绩里 `result` 的语义由 `_build_results_record` 决定：
     `win` / `lose` / `draw` / `end`。**胜率只按 `win + lose` 算**——
     2048 的 `end`（没合出 2048）和有胜负但打平都不该稀释胜率；
-    连胜遇到任何非 `win` 都中断（平局/认输同样断）。
+    连胜在平局、认输等非胜场中断。雾岭行记是纯协作相册，不计连胜也不打断连胜。
     """
     conn = get_conn()
     try:
@@ -451,7 +451,8 @@ def get_user_stats(user_id: int) -> dict:
             current_streak += 1
             best_streak = max(best_streak, current_streak)
         else:
-            current_streak = 0
+            if game != "ridge":
+                current_streak = 0
             if result == "lose":
                 losses += 1
             else:
@@ -613,6 +614,8 @@ def _build_results_record(room: dict) -> list[dict]:
                 result = "win" if team == summary["winner"] else "lose"
             results.append({"username": p["username"], "result": result})
         return results
+    if room["game"] == "ridge":
+        return [{"username": p["username"], "result": "end"} for p in room["players"]]
     if room["game"] == "harvest":
         return [{"username": p["username"], "score": gs["players"][p["id"]]["stock"],
                  "result": "win" if gs["reason"] == "restored" and not gs["players"][p["id"]]["departed"]
@@ -745,6 +748,9 @@ def _build_snapshot(room: dict) -> dict:
     if game == "doudizhu":
         from app.game.doudizhu import snapshot
         return {**snapshot(gs), "game": game}
+    if game == "ridge":
+        from app.game.ridge_party import summary
+        return summary(gs)
     if game == "harvest":
         from app.game.harvest import summary
         return summary(gs)

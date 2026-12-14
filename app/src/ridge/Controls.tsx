@@ -10,11 +10,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Circle, Line } from 'react-native-svg';
+import { project } from '../cape/space';
+import { camera } from './view';
+import { byName } from './party';
+import { Gestures } from './Crew';
 import { BattlePad } from '../StarfallTouch';
 import { WorldPads } from '../WorldPads';
 import { ridgeColors as c } from '../theme';
 import { angle, bearing, clamp, meters } from './world';
-import { s, type Layout, type Glyph } from './ui';
+import { Key, s, type Layout, type Glyph } from './ui';
 
 const degrees = (v: number) => (v * 180) / Math.PI;
 const heading = (v: number) => String(Math.round((degrees(v) + 360) % 360) % 360).padStart(3, '0') + '°';
@@ -77,10 +81,16 @@ function Tap({
 }
 
 function Compass({ game, state, width }: Layout) {
-  const target = state.target != null ? game.v.data.places[state.target] : null;
+  const point = state.team?.marker;
+  const target =
+    point && point.uid !== state.team?.you
+      ? { ...point, name: '集合点' }
+      : state.target != null
+        ? game.v.data.places[state.target]
+        : null;
   const yaw = state.lens.yaw;
   const theta = target ? angle(bearing(state.trip.x, state.trip.z, target) - yaw) : 0;
-  const degreesWide = width < 545 ? 112 : 158,
+  const degreesWide = width < 360 && state.team ? 84 : width < 545 ? 112 : 158,
     ratio = degreesWide / 126;
   const cardinal = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
   return (
@@ -135,14 +145,96 @@ function Compass({ game, state, width }: Layout) {
   );
 }
 
+// 名牌只叠在徒步界面。取景和照片不带名字，相隔较远时改用地图追踪。
+function NameTags({ game, state, width, height }: Layout) {
+  const team = state.team!;
+  const { trip, speed, lens } = state;
+  const { main } = camera(
+    game.v,
+    { trip, lens, photo: false, speed, heading: trip.yaw, clock: 0 },
+    width / height,
+  );
+  const labels: { x: number; y: number }[] = [];
+  const wide = width >= 560;
+  const w = wide ? 90 : 68;
+  return (
+    <View pointerEvents="none" style={s.fill}>
+      {team.players.map((p) => {
+        if (p.id === team.you || !p.online || meters(p, trip) > 46) return null;
+        const pos = project(main.vp, [p.x, p.y + 2.14, p.z]);
+        if (pos.w < 0.25) return null;
+        const x = (1 + pos.x) * width * 0.5,
+          y = (1 - pos.y) * height * 0.5;
+        if (x < w * 0.5 || x > width - w * 0.5 || y < 88 || y > height - 55 || (x < 145 && y < 143))
+          return null;
+        if (labels.some((q) => Math.abs(q.x - x) < w && Math.abs(q.y - y) < 24)) return null;
+        labels.push({ x, y });
+        return (
+          <View key={p.id} style={[a.name, { left: x - w / 2, top: y - 22, width: w }]}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.jackets[p.seat] }} />
+            <Text
+              style={[a.label, { fontSize: 11, flexShrink: 1 }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.1}
+            >
+              {byName(team, p.id)}
+            </Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Countdown({ game, state, width, height }: Layout) {
+  const team = state.team!;
+  const cue = team.cue!;
+  const mine = cue.uid === team.you;
+  const seconds = Math.max(1, Math.ceil((cue.at - team.frame) / game.v.rules.rate));
+  return (
+    <View
+      style={[
+        a.cue,
+        { top: height < 335 ? 62 : state.group && width < height ? 180 : width < 526 ? 105 : 78 },
+      ]}
+      pointerEvents="box-none"
+    >
+      <View style={a.pill} pointerEvents="none" testID="ridge-countdown">
+        <Ionicons name="camera" size={18} color={c.gold} />
+        <Text style={[a.label, s.digits, { flexShrink: 1 }]} numberOfLines={1}>
+          {mine ? '合影' : byName(team, cue.uid) + ' 邀你合影'} · {seconds} 秒
+        </Text>
+      </View>
+      {mine && (
+        <Key
+          testID="ridge-cancel"
+          style={{ minHeight: 44, borderRadius: 23, paddingHorizontal: 12 }}
+          small
+          label="取消"
+          press={() => game.act({ op: 'cancel' })}
+        />
+      )}
+    </View>
+  );
+}
+
 function Finder(props: Layout) {
   const { state, game, width: w, height: h } = props;
   const { focus: f } = state;
   const compact = h < 356,
     land = w > h;
+  const topRow = w >= 482 && land;
   const x = (1 + (f?.x ?? 0)) * w * 0.5,
     y = (1 - (f?.y ?? 0)) * h * 0.5;
-  const label = f ? game.v.data.species[f.kind].name + '  ·  ' + Math.round(f.distance) + ' m' : '风景';
+  const label = state.group
+    ? state.cramped
+      ? '身后空间不足'
+      : state.timer
+        ? '合影 · ' + state.team!.timer / game.v.rules.rate + ' 秒'
+        : '合影 · 即拍'
+    : f
+      ? game.v.data.species[f.kind].name + '  ·  ' + Math.round(f.distance) + ' m'
+      : '风景';
   return (
     <>
       <View pointerEvents="none" style={s.fill}>
@@ -156,26 +248,32 @@ function Finder(props: Layout) {
             ))}
           </Svg>
         )}
-        <Svg
-          style={{ position: 'absolute', left: x - 34, top: y - 27 }}
-          width={68}
-          height={54}
-          viewBox="0 0 68 54"
-        >
-          <Path
-            d="M1 15V1H15M53 1H67V15M1 39V53H15M53 53H67V39"
-            stroke={f ? c.gold : c.white}
-            strokeWidth={2.2}
-            fill="none"
-          />
-          <Circle cx={34} cy={27} r={2.6} fill={f ? c.gold : c.line} />
-        </Svg>
-        <View style={[a.focus, { left: w / 2 - 69 }]}>
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: f ? c.gold : c.pale }} />
-          <Text testID="ridge-focus" style={[a.label, s.digits]} numberOfLines={1}>
-            {label}
-          </Text>
-        </View>
+        {!state.group && (
+          <Svg
+            style={{ position: 'absolute', left: x - 34, top: y - 27 }}
+            width={68}
+            height={54}
+            viewBox="0 0 68 54"
+          >
+            <Path
+              d="M1 15V1H15M53 1H67V15M1 39V53H15M53 53H67V39"
+              stroke={f ? c.gold : c.white}
+              strokeWidth={2.2}
+              fill="none"
+            />
+            <Circle cx={34} cy={27} r={2.6} fill={f ? c.gold : c.line} />
+          </Svg>
+        )}
+        {!(topRow && state.group && !state.cramped) && (
+          <View style={[a.focus, { left: w / 2 - 69, top: state.group && topRow ? 67 : 14 }]}>
+            <View
+              style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: f ? c.gold : c.pale }}
+            />
+            <Text testID="ridge-focus" style={[a.label, s.digits]} numberOfLines={1}>
+              {label}
+            </Text>
+          </View>
+        )}
       </View>
       <Tap
         style={{ position: 'absolute', top: 10, left: 11 }}
@@ -191,30 +289,61 @@ function Finder(props: Layout) {
         icon="images-outline"
         press={() => game.open('journal')}
       />
-      <View style={[a.zooms, { bottom: land ? 10 : 151 }]}>
-        {game.v.rules.lens.map((n) => (
-          <BattlePad
-            key={n}
-            testID={'ridge-zoom-' + n}
-            press={() => game.zoom(n)}
-            style={[a.zoom, n === state.lens.zoom && a.on]}
-            accessibilityLabel={n + ' 倍'}
-            accessibilityRole="button"
+      {state.team && (
+        <Tap
+          style={{ position: 'absolute', left: topRow ? 64 : 11, top: topRow ? 10 : 65 }}
+          id="group"
+          label={state.group ? '普通拍摄' : '切换合影'}
+          icon={state.group ? 'person-outline' : 'people'}
+          on={state.group}
+          press={() => game.changeMode()}
+        />
+      )}
+      {state.team && state.group ? (
+        <>
+          <View
+            style={[
+              a.gestures,
+              topRow ? { top: 8 } : !land && h > 450 ? { top: 119 } : { bottom: land ? 10 : 151 },
+            ]}
           >
-            <Text
-              style={[a.label, s.digits, { color: n === state.lens.zoom ? c.ink : c.white }]}
-              numberOfLines={1}
+            <Gestures team={state.team} game={game} narrow />
+          </View>
+          <Tap
+            style={{ position: 'absolute', right: topRow ? 64 : 11, top: topRow ? 10 : 65 }}
+            id="timer"
+            label={state.timer ? '切换立即拍摄' : '切换倒计时'}
+            icon={state.timer ? 'timer-outline' : 'flash-outline'}
+            on={state.timer}
+            press={() => game.changeTimer()}
+          />
+        </>
+      ) : (
+        <View style={[a.zooms, { bottom: land ? 10 : 151 }]}>
+          {game.v.rules.lens.map((n) => (
+            <BattlePad
+              key={n}
+              testID={'ridge-zoom-' + n}
+              press={() => game.zoom(n)}
+              style={[a.zoom, n === state.lens.zoom && a.on]}
+              accessibilityLabel={n + ' 倍'}
+              accessibilityRole="button"
             >
-              {n}×
-            </Text>
-          </BattlePad>
-        ))}
-      </View>
+              <Text
+                style={[a.label, s.digits, { color: n === state.lens.zoom ? c.ink : c.white }]}
+                numberOfLines={1}
+              >
+                {n}×
+              </Text>
+            </BattlePad>
+          ))}
+        </View>
+      )}
       <BattlePad
         testID="ridge-shutter"
         accessibilityLabel="按下快门"
         accessibilityRole="button"
-        disabled={state.busy}
+        disabled={state.busy || state.cramped}
         press={() => game.shutter()}
         style={[
           a.shutter,
@@ -225,7 +354,19 @@ function Finder(props: Layout) {
           },
         ]}
       >
-        <View style={[a.button, { backgroundColor: state.busy ? c.faint : c.white }]} />
+        <View
+          style={[
+            a.button,
+            s.center,
+            { backgroundColor: state.busy || state.cramped ? c.faint : c.white },
+          ]}
+        >
+          {state.group && !state.busy && (
+            <Text style={[s.strong, s.digits, { color: c.ink }]} numberOfLines={1}>
+              {state.timer ? state.team!.timer / game.v.rules.rate + ' s' : '拍'}
+            </Text>
+          )}
+        </View>
       </BattlePad>
       {state.flash && <View pointerEvents="none" style={[s.fill, { backgroundColor: c.line }]} />}
     </>
@@ -241,6 +382,23 @@ function Hike(props: Layout) {
   const swim = p.y <= -game.v.rules.depth + 0.01;
   return (
     <>
+      {state.team && (
+        <>
+          <NameTags {...props} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="旅伴"
+            testID="ridge-crew"
+            style={[a.pill, { position: 'absolute', left: 10, top: 65, minHeight: 44 }]}
+            onPress={() => game.open('crew')}
+          >
+            <Ionicons name="people" color={c.gold} size={18} />
+            <Text style={[a.label, s.digits]} numberOfLines={1}>
+              旅伴 {state.team.players.filter((m) => m.online).length}
+            </Text>
+          </Pressable>
+        </>
+      )}
       <View style={a.badge} pointerEvents="none">
         <Ionicons name="trail-sign-outline" color={c.gold} size={20} />
         <View style={{ width: 98 }}>
@@ -306,7 +464,15 @@ export function Controls(props: Layout) {
   const { state, width, height } = props;
   const tip =
     state.notice ||
-    (state.options.guides && state.trip.shots === 0 && state.trip.tick < 330
+    (state.team &&
+    state.options.guides &&
+    state.photo &&
+    !state.team.cue &&
+    !state.group &&
+    state.trip.shots === 0
+      ? '点左侧双人图标合影'
+      : '') ||
+    (state.options.guides && !state.group && state.trip.shots === 0 && state.trip.tick < 330
       ? state.photo
         ? props.game.v.data.area && props.game.v.data.area !== 'songhu'
           ? '调整构图，按下快门'
@@ -319,13 +485,16 @@ export function Controls(props: Layout) {
   return (
     <WorldPads {...props} prefix="ridge">
       {state.photo ? <Finder {...props} /> : <Hike {...props} />}
-      {!!tip && (
+      {state.team?.cue && <Countdown {...props} />}
+      {!!tip && !state.team?.cue && (
         <View
           pointerEvents="none"
           style={[
             a.hint,
             {
-              bottom: width < 580 ? (width < height ? (state.photo ? 221 : 157) : 61) : bottom,
+              ...(state.group
+                ? { top: 62 }
+                : { bottom: width < 580 ? (width < height ? (state.photo ? 221 : 157) : 61) : bottom }),
               maxWidth: Math.min(396, width - 46),
             },
           ]}
@@ -345,6 +514,44 @@ export function Controls(props: Layout) {
 }
 
 const a = StyleSheet.create({
+  gestures: {
+    position: 'absolute',
+    alignSelf: 'center',
+    borderRadius: 26,
+    padding: 2,
+    backgroundColor: c.glass,
+  },
+  pill: {
+    height: 34,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: c.rim,
+    paddingHorizontal: 12,
+    gap: 7,
+    backgroundColor: c.glass,
+  },
+  cue: {
+    position: 'absolute',
+    flexDirection: 'row',
+    gap: 7,
+    alignItems: 'center',
+    alignSelf: 'center',
+    maxWidth: '72%',
+  },
+  name: {
+    position: 'absolute',
+    paddingHorizontal: 6,
+    gap: 4,
+    height: 22,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    backgroundColor: c.glass,
+  },
   tap: {
     width: 46,
     height: 46,

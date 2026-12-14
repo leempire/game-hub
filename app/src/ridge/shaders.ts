@@ -277,7 +277,12 @@ export const landF =
   `
 in vec3 p,n;
 uniform sampler2D grass, pathTex, snow;
+#ifdef TRIP_PARTY
+uniform vec4 footprints[6];
+uniform float footCount;
+#else
 uniform vec4 contact;
+#endif
 out vec4 frag;
 void main(){
 #ifndef LAND_OPAQUE
@@ -451,7 +456,20 @@ void main(){
   normal=normalize(n+vec3(.017*smallRipple,0.,.024*smallRipple));
 #endif
   float shade=visibility(p,normalize(n));
+#ifdef TRIP_PARTY
+  float foot=0.;
+  if (dot(p-eye,p-eye)<4900.) {
+    float nearest=30.;
+    for(int j=0;j<6;j++){
+      if(float(j)>=footCount)break;
+      vec3 d=p-footprints[j].xyz;
+      nearest=min(nearest,5.75*dot(d.xz,d.xz)+abs(d.y)*2.8);
+    }
+    foot=exp(-nearest);
+  }
+#else
   float foot=exp(-dot(p.xz-contact.xz,p.xz-contact.xz)*6.5-abs(p.y-contact.y)*2.8)*contact.w;
+#endif
   float ao=mask.g*(.908+.13*mottled)*(1.-.53*foot);
   shade*=mix(.34,1.,mask.g)*(1.-foot*.55);
   vec3 color=illuminate(albedo,normal,p,ao,shade,0.);

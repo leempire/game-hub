@@ -12,6 +12,7 @@ import { formatGuandanResult } from '../guandan';
 import type { ConcentrationSnapshot } from '../concentration';
 import FruitBellStandings from '../FruitBellStandings';
 import GoldMinerStandings from '../GoldMinerStandings';
+import { RidgeHistory } from '../ridge/History';
 import { fruitBellModeLabels } from '../fruitBell';
 // 历史战绩页面：列表 + 点击展开棋盘快照详情。
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
@@ -24,7 +25,7 @@ import RecordShareActions from '../RecordShareActions';
 import { useAuth } from '../auth';
 import { fetchMyHistory, GameRecord, HistoryResult, AbyssSnapshot, ConnectFourSnapshot, LuzhanqiSnapshot, XiangqiSnapshot } from '../api';
 import { replayStepCount, snapshotAtStep } from '../replay';
-import { GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon } from '../icons';
+import { RidgeIcon, GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon, Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon, LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon } from '../icons';
 import { UnoCardView } from '../UnoCardView';
 import LuzhanqiBoardView from './LuzhanqiBoardView';
 import { LzqView, pieceName as luzhanqiPieceName, sideName as luzhanqiSideName } from '../luzhanqi';
@@ -113,6 +114,7 @@ export default function HistoryScreen() {
   };
 
   const renderGameIcon = (game: string) => {
+    if (game === 'ridge') return <RidgeIcon size={36} />;
     if (game === 'turtle_soup') return <TurtleSoupIcon size={36} />;
     if (game === 'undercover') return <UndercoverIcon size={36} />;
     if (game === 'doudizhu') return <DoudizhuIcon size={36} />;
@@ -173,7 +175,7 @@ export default function HistoryScreen() {
                   <Text style={styles.gameLabel}>{gameTitle(rec.game)}{rec.snapshot?.game === 'fruit_bell'
                     ? ` · ${fruitBellModeLabels[rec.snapshot.mode]}` : ''}</Text>
                   <View style={[styles.badge, { backgroundColor: RESULT_COLORS[resultKey] }]}>
-                    <Text style={styles.badgeText}>{RESULT_LABELS[resultKey]}</Text>
+                    <Text style={styles.badgeText}>{rec.game === 'ridge' ? '同行' : RESULT_LABELS[resultKey]}</Text>
                   </View>
                 </View>
                 <Text style={styles.timeText}>{formatDate(rec.ended_at)}</Text>
@@ -183,14 +185,14 @@ export default function HistoryScreen() {
                     .map(player => player.nickname || player.username).join('、')).join(' vs ') : rec.players.map((p) => {
                     const difficulty = p.ai_difficulty && { easy: '简单', normal: '普通', hard: '困难' }[p.ai_difficulty];
                     return `${p.nickname || p.username}${difficulty ? ' · ' + difficulty : ''}`;
-                  }).join(['turtle_soup', 'abyss', 'undercover', 'doudizhu', 'concentration', 'fruit_bell'].includes(rec.game) ? ' / ' : ' vs ')}
+                  }).join(['ridge', 'turtle_soup', 'abyss', 'undercover', 'doudizhu', 'concentration', 'fruit_bell'].includes(rec.game) ? ' / ' : ' vs ')}
                 </Text>
               </View>
               <Text style={styles.arrow}>{expanded ? '∨' : '›'}</Text>
             </TouchableOpacity>
             {expanded && (
               <View style={styles.detail}>
-                {rec.game !== 'guandan' && rec.game !== 'gold_miner' && (
+                {rec.game !== 'ridge' && rec.game !== 'guandan' && rec.game !== 'gold_miner' && (
                   <View style={styles.resultRow}>
                     {rec.results.map((r) => (
                       <View key={r.username} style={styles.resultItem}>
@@ -203,7 +205,7 @@ export default function HistoryScreen() {
                   </View>
                 )}
                 <BoardSnapshot rec={rec} viewerId={user?.id} />
-                {rec.game !== 'gold_miner' && rec.game !== 'starfall' && rec.game !== 'color_duel' && rec.game !== 'isle_pack' && <RecordShareActions token={token} recordId={rec.id}
+                {rec.game !== 'ridge' && rec.game !== 'gold_miner' && rec.game !== 'starfall' && rec.game !== 'color_duel' && rec.game !== 'isle_pack' && <RecordShareActions token={token} recordId={rec.id}
                   resultOnly={rec.game === 'undercover' || rec.game === 'concentration' || rec.game === 'fruit_bell' ? rec.game : undefined} />}
               </View>
             )}
@@ -260,6 +262,8 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
   }
 
   if (view.game === 'starfall' && view.roster) return <StarfallStandings data={view} />;
+  if (view.game === 'ridge') return view.roster && view.book
+    ? <RidgeHistory view={view} /> : <Text>结伴行程已结束</Text>;
   if (view.game === 'harvest') {
     return <View testID="harvest-history">
       <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, fontWeight: '700' }}>{view.years?'第 '+(view.years.index+1)+' 年 · ':''}复工 {view.mills} 座磨坊 · {Math.floor(view.seconds / 60)} 分 {view.seconds % 60} 秒</Text>

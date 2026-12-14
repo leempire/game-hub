@@ -3,10 +3,15 @@ import { Material as M, Sculpt, skeleton } from './sculpt';
 import { angle, clamp, type Valley } from './world';
 import type { Frame } from './view';
 
-const red = 0xd54921,
-  ember = 0xef682a,
-  hot = 0xfb792f,
-  shadow = 0x982d1e;
+// 冲锋衣、袖笼、亮边、暗褶、针织帽。与地图上六种座次的颜色对应。
+const coats = [
+  [0xd54921, 0xef682a, 0xfb792f, 0x982d1e, 0xf5b547],
+  [0x1268b4, 0x2697d1, 0x54c9ee, 0x164876, 0x65d6ef],
+  [0xde9219, 0xffba1c, 0xffda66, 0x965b11, 0xffdc75],
+  [0x12815f, 0x33ae72, 0x7cd986, 0x165446, 0x83e6b0],
+  [0xad2658, 0xde4271, 0xfb78a0, 0x731645, 0xffa6b5],
+  [0x7049a8, 0x9162cb, 0xc598ff, 0x513078, 0xd7bcff],
+];
 const web = 0x252d34,
   sole = 0x242429,
   slate = 0x35434d,
@@ -18,12 +23,11 @@ const canvas = 0x355057,
   gloves = 0x423535,
   boot = 0x834c35;
 const skin = 0xbf805c,
-  cap = 0xf5b547,
   hair = 0x34282a,
   steel = 0xa8afb2;
 const sides = [-1, 1];
 
-function head(m: Sculpt) {
+function head(m: Sculpt, cap: number) {
   m.bone = 2;
   // 颈、下颌、颧骨和前额共用连续曲面。头巾、雪镜和翻边针织帽各有独立厚度。
   m.shape(
@@ -192,7 +196,8 @@ function backpack(m: Sculpt) {
   );
 }
 
-export function ranger() {
+export function ranger(seat = 0) {
+  const [red, ember, hot, shadow, cap] = coats[seat] ?? coats[0];
   const m = new Sculpt();
   m.ellipsoid([0, 0, 0], [0.193, 0.151, 0.122], pants, M.Canvas, 16, 0.73);
   m.bone = 1;
@@ -261,7 +266,7 @@ export function ranger() {
   );
   m.box([0, 0.05, -0.15], [0.074, 0.061, 0.015], slate, M.Leather);
   backpack(m);
-  head(m);
+  head(m, cap);
   for (const s of sides) {
     const id = s === -1 ? 3 : 9;
     m.bone = id;
@@ -446,7 +451,24 @@ export function stride(v: Valley, f: Frame) {
         : sin * (0.53 + 0.246 * run) * walk - knee * 0.55;
     const thigh = put(id, pivot, [s * 0.104, 0, 0], 0, hip, s * 0.037);
     const calf = put(id + 1, thigh, [0, -0.41, 0], 0, knee);
-    put(id + 2, calf, [0, -0.408, 0], s * 0.076, swim ? -0.41 : -hip - knee - 0.31 * walk * Math.max(0, -sin));
+    put(
+      id + 2,
+      calf,
+      [0, -0.408, 0],
+      s * 0.076,
+      swim ? -0.41 : -hip - knee - 0.31 * walk * Math.max(0, -sin),
+    );
+    const wave = f.gesture === 'wave' && s === 1,
+      heart = f.gesture === 'heart';
+    if (!swim && !air && (wave || heart || f.gesture === 'cheer')) {
+      // 肩、肘、手腕分别旋转。比心时前臂向头顶合拢，挥手时上臂固定。
+      const roll = wave ? 1.97 : heart ? 2.83 : 2.48 + 0.13 * Math.sin(clock * 5);
+      const bend = wave ? 1.03 + 0.51 * Math.sin(clock * 8) : heart ? 1.37 : 0.11;
+      const arm = put(id + 3, body, [s * 0.226, 0.436, 0.006], 0, heart ? -0.21 : -0.12, s * roll);
+      const sleeve = put(id + 4, arm, [0, -0.296, 0], 0, 0, s * bend);
+      put(id + 5, sleeve, [0, -0.264, 0], 0, 0, s * (heart ? 0.64 : wave ? 0.18 : 0));
+      continue;
+    }
     const arm = put(
       id + 3,
       body,

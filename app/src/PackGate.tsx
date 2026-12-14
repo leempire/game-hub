@@ -10,17 +10,18 @@ import { makeTransfer, packError, packSize, type Progress } from './packTransfer
 
 export const transfer = packStorage && makeTransfer(packStorage, API_BASE, packs);
 
-export function PackGate({ game, children }: { game: string; children: ReactNode }) {
-  return packs[game] ? <Prepare key={game} game={game}>{children}</Prepare> : <>{children}</>;
+type PackProps = { game: string; children: ReactNode; onBack?: () => void };
+export function PackGate({ game, children, onBack }: PackProps) {
+  return packs[game] ? <Prepare key={game} game={game} onBack={onBack}>{children}</Prepare> : <>{children}</>;
 }
 
 // 同时覆盖常规入口与从链接直接回到对局的情形。
 export function packLayout({ route, children }: { route: { name: string }; children: ReactNode }) {
-  const game = route.name === 'IslePack' ? 'isle_pack' : route.name.toLowerCase();
+  const game = route.name === 'IslePack' ? 'isle_pack' : route.name === 'RidgeParty' ? 'ridge' : route.name.toLowerCase();
   return <PackGate game={game}>{children}</PackGate>;
 }
 
-function Prepare({ game, children }: { game: string; children: ReactNode }) {
+function Prepare({ game, children, onBack }: PackProps) {
   const navigation = useNavigation();
   const [attempt, retry] = useState(0);
   const [ready, setReady] = useState(false);
@@ -52,7 +53,7 @@ function Prepare({ game, children }: { game: string; children: ReactNode }) {
         {error ? <Text style={s.error} accessibilityRole="alert">{error}</Text>
           : !!progress && <Text style={s.note}>保存在本机，更新时只补变化的文件。</Text>}
         <View style={s.row}>
-          {navigation.canGoBack() && <Pressable accessibilityRole="button" onPress={() => navigation.goBack()}
+          {(onBack || navigation.canGoBack()) && <Pressable accessibilityRole="button" onPress={onBack ?? (() => navigation.goBack())}
               style={({ pressed }) => [s.action, pressed && s.pressed]}><Text style={s.back}>返回</Text></Pressable>}
           {!!error && !!transfer && <Pressable accessibilityRole="button" onPress={() => {
             fail('');

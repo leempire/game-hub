@@ -44,6 +44,7 @@ from app.game.connect4 import (
     BLACK as C4_BLACK, WHITE as C4_WHITE,
 )
 from app.harvest_map import region_world
+from app.game import ridge_party
 from app.game import harvest, abyss, concentration, doudizhu, doudizhu_ai, fish, guandan, guandan_ai, starfall, undercover
 from app.game import stasis as stasis_engine
 from app.game import (battleship_ai, gomoku_ai, reversi_ai, dots_ai, ludo_ai, xiangqi_ai,
@@ -166,7 +167,7 @@ async def ws_room(websocket: WebSocket, code: str):
         return
     # Check user is a player in the room
     player_ids = {p["id"] for p in room["players"]}
-    if user_id not in player_ids or (room["game"] in ("abyss", "fish", "starfall", "harvest") and room["status"] == "playing"
+    if user_id not in player_ids or (room["game"] in ("abyss", "fish", "starfall", "harvest", "ridge") and room["status"] == "playing"
                                      and not rm.user_in_game(room, user_id)):
         await websocket.close(code=4003, reason="你不在房间中")
         return
@@ -174,13 +175,13 @@ async def ws_room(websocket: WebSocket, code: str):
     is_undercover = room["game"] == "undercover"
     is_fruit_bell = room["game"] == "fruit_bell"
     is_gold_miner = room["game"] == "gold_miner"
-    if room["game"] in (*_PRIVATE_DUELS, "fruit_bell", "gold_miner", "undercover", "starfall", "harvest"):
+    if room["game"] in (*_PRIVATE_DUELS, "fruit_bell", "gold_miner", "undercover", "starfall", "harvest", "ridge"):
         from app.routers.rooms import room_update_required
         if message := room_update_required(room, websocket.query_params.get("game_capability", "")):
             await _send_ws(websocket, {"type": "error", "message": message})
             await websocket.close(code=4003, reason=message)
             return
-    private_round = is_undercover or room["game"] in (*_PRIVATE_DUELS, "starfall", "harvest", "turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
+    private_round = is_undercover or room["game"] in (*_PRIVATE_DUELS, "starfall", "harvest", "ridge", "turtle_soup", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner")
     if private_round and (rm.get_room(code) is not room
                           or not any(p["id"] == user_id for p in room["players"])):
         await websocket.close(code=4003, reason="你不在房间中")
@@ -204,7 +205,7 @@ async def ws_room(websocket: WebSocket, code: str):
             _stasis_enqueue(websocket, _build_sync(room, user_id))
             if was_paused and (rm.room_timing.undercover_online(room) or room["status"] == "waiting"):
                 _send_undercover_update(room, exclude={user_id})
-        elif room["game"] in (*_PRIVATE_DUELS, "starfall", "harvest", "turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
+        elif room["game"] in (*_PRIVATE_DUELS, "starfall", "harvest", "ridge", "turtle_soup", "guandan", "concentration", "fruit_bell", "gold_miner"):
             if not reconnected:
                 await websocket.close(code=4003, reason="你不在房间中")
                 return
@@ -235,7 +236,7 @@ async def ws_room(websocket: WebSocket, code: str):
             conns = _connections.setdefault(code, {})
             if private_round and (rm.get_room(code) is not room or conns.get(user_id) is not websocket):
                 break
-            if room["game"] in ("abyss", "fish", "starfall", "harvest") and conns.get(user_id) is not websocket:
+            if room["game"] in ("abyss", "fish", "starfall", "harvest", "ridge") and conns.get(user_id) is not websocket:
                 break
             if user_id not in conns:
                 conns[user_id] = websocket
@@ -323,6 +324,26 @@ async def _dispatch_message(code: str, user_id: int, data: dict):
             return
         if msg_type not in ("ping", "ready", "unready", "start", "add_bot", "remove_bot", "room_setting",
                             "swap_request", "swap_respond", "surrender", "leave"):
+            return
+    if room["game"] == "ridge":
+        if msg_type in ("ridge_input", "ridge_action"):
+            if not rm.user_in_game(room, user_id):
+                return
+            try:
+                gs = room["game_state"]
+                op = ridge_party.command(gs, rm.ridge_world(gs["area"]), user_id, data)
+                if op == "finish":
+                    rm._settle_arena(room)
+                    send_arena_end(room)
+                elif op:
+                    if op in ("photo", "travel", "meet"):
+                        rm._touch_activity(room)
+                    send_ridge_state(room, full=op == "photo" and not data.get("timer"))
+            except ValueError as exc:
+                await _send_error(code, user_id, str(exc))
+            return
+        if msg_type not in ("ping", "ready", "unready", "start", "room_setting",
+                            "swap_request", "swap_respond", "surrender", "leave", "add_bot", "remove_bot"):
             return
     if room["game"] == "harvest":
         if msg_type == "harvest_ack":
@@ -581,6 +602,15 @@ async def _handle_start(code: str, user_id: int):
         return
     try:
         prepared = None
+        if room["game"] == "ridge" and room["status"] == "waiting" and room["host_id"] == user_id:
+            # 解压和建立空间索引只在第一次开图发生，不能拦住其他房间的消息。
+            area = room.get("ridge_area", "songhu")
+            round_number = room.get("round", 0)
+            await asyncio.to_thread(rm.ridge_world, area)
+            if (rm.get_room(code) is not room or room.get("round", 0) != round_number
+                    or area != room.get("ridge_area", "songhu")):
+                await _send_error(code, user_id, "行程已变化，请重新开始")
+                return
         if (room["game"] == "harvest"
                 and (room.get("harvest_region") in ("terrace","rail") or room.get("harvest_mode") == "rush")
                 and room["status"] == "waiting" and room["host_id"] == user_id):
@@ -682,6 +712,9 @@ async def _handle_start(code: str, user_id: int):
         for uid, connection in list(_connections.get(code, {}).items()):
             if rm.user_in_game(room, uid):
                 _stasis_enqueue(connection, {"type": "game_start", "game": starfall.snapshot(gs, uid)})
+        return
+    if room["game"] == "ridge":
+        send_ridge_state(room, full=True, kind="game_start")
         return
     if room["game"] == "harvest":
         _stasis_send_all(code, {"type": "game_start", "game": harvest.snapshot(gs)})
@@ -1144,7 +1177,7 @@ async def _handle_surrender(code: str, user_id: int):
         if rm.user_in_game(room, user_id) and rm.forfeit_gold_miner(room, user_id, "surrender"):
             send_gold_miner_update(room, forfeiter=user_id)
         return
-    if room["game"] in ("abyss", "fish", "starfall", "harvest"):
+    if room["game"] in ("abyss", "fish", "starfall", "harvest", "ridge"):
         await _handle_leave(code, user_id)
         return
     if room["game"] == "stasis":
@@ -1275,7 +1308,7 @@ async def _handle_leave(code: str, user_id: int):
     if ws is not None and conns.get(user_id) is ws:
         conns.pop(user_id)
         try:
-            if room["game"] in (*_PRIVATE_DUELS, "harvest", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
+            if room["game"] in (*_PRIVATE_DUELS, "harvest", "ridge", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (tail := _pending_send(ws)) is not None:
                 await tail
             await ws.close()
         except Exception:
@@ -1355,7 +1388,7 @@ async def _broadcast_leave(code: str, user_id: int, action: str,
             await _uno_event(code, "leave", seat)
             await _send_uno_state(code, updated_room)
             await _broadcast_uno_game_over(code, updated_room)
-        elif updated_room["game"] in ("fish", "starfall", "harvest"):
+        elif updated_room["game"] in ("fish", "starfall", "harvest", "ridge"):
             send_arena_end(updated_room)
         elif updated_room["game"] == "abyss":
             send_abyss_end(updated_room)
@@ -1370,7 +1403,7 @@ async def _broadcast_leave(code: str, user_id: int, action: str,
                 "type": "game_over", "winner": winner, "reason": reason,
             })
         # Also broadcast updated lobby (host may have transferred)
-        if updated_room["game"] not in ("abyss", "fish", "starfall", "harvest"):
+        if updated_room["game"] not in ("abyss", "fish", "starfall", "harvest", "ridge"):
             await _broadcast(code, {"type": "lobby", "room": rm.room_to_dict(updated_room)})
     elif action == "removed" and updated_room:
         if updated_room["game"] in ("minesweeper", "ludo", "uno", "stasis"):
@@ -1495,6 +1528,8 @@ def _build_sync(room: dict, user_id: int) -> dict:
                 game_info = gold_miner_timing.view(room, user_id)
         elif room["game"] == "starfall":
             game_info = starfall.snapshot(room["game_state"], user_id)
+        elif room["game"] == "ridge":
+            game_info = ridge_party.snapshot(room["game_state"], user_id)
         elif room["game"] == "harvest":
             game_info = harvest.snapshot(room["game_state"])
         elif room["game"] == "fish":
@@ -1526,6 +1561,10 @@ def _build_sync(room: dict, user_id: int) -> dict:
         **({"starfall_result": starfall.snapshot(room["game_state"], user_id)}
            if room["game"] == "starfall" and room["status"] == "waiting"
            and (room.get("game_state") or {}).get("finished") and user_id in room["game_state"]["players"] else {}),
+        **({"ridge_result": ridge_party.snapshot(room["game_state"], user_id)}
+           if room["game"] == "ridge" and room["status"] == "waiting"
+           and (room.get("game_state") or {}).get("finished")
+           and user_id in room["game_state"]["players"] and not room["game_state"]["players"][user_id]["departed"] else {}),
         **({"harvest_result": harvest.snapshot(room["game_state"])}
            if room["game"] == "harvest" and room["status"] == "waiting"
            and (room.get("game_state") or {}).get("finished") and user_id in room["game_state"]["players"] else {}),
@@ -3610,7 +3649,21 @@ def _harvest_send(gs: dict, connection, cache: dict, op=None):
         connection._harvest_at = (gs["seed"], gs["frame"])
 
 
+def send_ridge_state(room: dict, *, full=False, kind="ridge_state", droppable=False):
+    gs = room["game_state"]
+    view = None
+    for uid, connection in list(_connections.get(room["code"], {}).items()):
+        if not rm.user_in_game(room, uid) or (droppable and _pending_send(connection) is not None):
+            continue
+        if view is None:
+            view = ridge_party.snapshot(gs, full=full)
+        _stasis_enqueue(connection, {"type": kind, "game": dict(view, you=uid)}, droppable=droppable)
+
+
 def send_arena_tick(room: dict):
+    if room["game"] == "ridge":
+        send_ridge_state(room, droppable=True)
+        return
     if room["game"] == "harvest":
         cache = {}
         for uid, connection in list(_connections.get(room["code"], {}).items()):
@@ -3642,7 +3695,13 @@ def send_arena_lobby(room: dict):
 
 def send_arena_end(room: dict):
     gs = room["game_state"]
-    _stasis_send_all(room["code"], {"type": "game_over", "reason": gs["reason"], "game": rm.arena_engine(room).snapshot(gs)})
+    if room["game"] == "ridge":
+        for uid, connection in list(_connections.get(room["code"], {}).items()):
+            if uid in gs["players"] and not gs["players"][uid]["departed"]:
+                _stasis_enqueue(connection, {"type": "game_over", "reason": gs["reason"],
+                                             "game": ridge_party.snapshot(gs, uid)})
+    else:
+        _stasis_send_all(room["code"], {"type": "game_over", "reason": gs["reason"], "game": rm.arena_engine(room).snapshot(gs)})
     room.pop("_lobby_after_game_over", None)
     send_arena_lobby(room)
 
@@ -3846,7 +3905,7 @@ async def reschedule_after_restore():
                 # 恢复只需要重起任务。因为用的是**游戏内时钟**而不是墙钟，
                 # 恢复后时间从最后一次关键帧继续，不会跳变（最多丢 5 秒游戏时间）。
                 rm._ensure_stasis_tick(room["code"])
-            elif room["game"] in ("fish", "starfall", "harvest"):
+            elif room["game"] in ("fish", "starfall", "harvest", "ridge"):
                 for p in room["players"]:
                     rm.arena_engine(room).stop(gs, p["id"])
                     if p.get("is_bot"):

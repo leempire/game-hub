@@ -14,7 +14,8 @@ import {
   type Trip,
   type Valley,
 } from './world';
-import type { Frame, Quality } from './view';
+import { tripod, type Frame, type Quality } from './view';
+import { byName, type Intent, type Outing, type Party } from './party';
 
 export interface Options {
   adaptive: boolean;
@@ -31,6 +32,9 @@ export const defaults: Options = {
   sensitivity: 1,
 };
 export type Panel =
+  | 'crew'
+  | 'companions'
+  | 'finish'
   | 'areas'
   | 'pause'
   | 'map'
@@ -48,6 +52,10 @@ export interface Audio {
   play(name: 'shutter' | 'discovery' | 'jump' | 'land' | 'water'): void;
 }
 export interface Snapshot {
+  team?: Outing;
+  group?: boolean;
+  timer?: boolean;
+  cramped?: boolean;
   trip: Trip;
   ready: boolean;
   percent: number;
@@ -151,7 +159,9 @@ export class Expedition {
     private send: (cmd: Command) => Promise<Save>,
     private audio: Audio,
     private remember: (o: Options) => void,
+    readonly party?: Party,
   ) {
+    this.active = !!party;
     this.trip = { ...saved.trip };
     this.heading = saved.trip.yaw;
     this.lens = { yaw: this.heading, pitch: this.startPitch(), zoom: 1, aspect: 16 / 9 };
@@ -164,13 +174,28 @@ export class Expedition {
     };
   };
   get = () => this.state;
+  get grouped() {
+    return !!this.party;
+  }
   get adaptive() {
     return this.options.adaptive;
   }
   private publish() {
     if (this.gone) return;
-    const focus = this.photo ? sight(this.v, this.trip, this.lens) : undefined;
+    const group = this.photo && this.party?.group;
+    const focus = this.photo && !group ? sight(this.v, this.trip, this.lens) : undefined;
     this.state = {
+      team: this.party?.view,
+      group,
+      timer: this.party?.timer,
+      cramped:
+        group &&
+        !tripod(
+          this.v,
+          this.trip,
+          this.lens,
+          this.party?.view.players.filter((p) => p.online),
+        ),
       ready: this.ready,
       percent: this.percent,
       active: this.active,
@@ -198,6 +223,7 @@ export class Expedition {
   }
   private locked() {
     return !!(
+      this.party?.locked ||
       this.action ||
       this.inflight?.lens ||
       this.inflight?.travel != null ||
@@ -210,6 +236,7 @@ export class Expedition {
     this.noticeUntil = this.elapsed + duration;
   }
   private muteInput() {
+    this.party?.input(0, 0, 0, this.elapsed);
     this.pressed.clear();
     this.stick = [0, 0];
     this.drag = undefined;
@@ -288,8 +315,104 @@ export class Expedition {
   }
   travel(site: number) {
     if (this.locked() || !this.trip.found.includes(site)) return;
+    if (this.party) return this.act({ op: 'travel', site });
     this.action = { travel: site };
     this.flush();
+    this.publish();
+  }
+  receive(next: Outing, sync = false) {
+    if (this.gone || !this.party) return;
+    const prev = this.party.view;
+    const result = this.party.receive(this.v, next, this.trip, this.elapsed, sync);
+    if (!result) return;
+    this.trip = result.trip;
+    if (result.warp) {
+      this.muteInput();
+      this.heading = this.trip.yaw;
+      if (!sync) {
+        this.lens = { ...this.lens, yaw: this.heading, pitch: this.startPitch(), zoom: 1 };
+        this.panel = this.prior = null;
+        this.target = null;
+        this.photo = false;
+        this.party.group = false;
+        this.mix();
+        this.message('已抵达 · ' + this.v.data.places[near(this.v, this.trip)].name);
+      }
+    }
+    if (!sync) {
+      if (next.found.length > prev.found.length) {
+        const i = next.found[next.found.length - 1];
+        if (this.target === i) this.target = null;
+        this.message('队伍发现了' + this.v.data.places[i].name);
+        this.play('discovery');
+      }
+      if (next.book.shots > prev.book.shots) {
+        const shot = next.book.album[0];
+        const mine = shot.author === next.you;
+        const who = mine ? '你' : byName(next, shot.author!);
+        const count = shot.seen?.length ?? 0;
+        this.message(
+          who +
+            '拍下了' +
+            (count >= 2
+              ? count + ' 人合影'
+              : shot.group
+                ? '纪念照'
+                : shot.kind == null
+                  ? '风景'
+                  : this.v.data.species[shot.kind].name + ' · ' + shot.score + ' 分'),
+        );
+        if (mine || shot.seen?.includes(next.you)) {
+          this.flashUntil = this.elapsed + 0.15;
+          this.play('shutter');
+        }
+      } else if (prev.cue && !next.cue) this.message('合影倒计时已取消');
+    }
+    if (
+      sync ||
+      result.warp ||
+      next.book !== prev.book ||
+      next.host !== prev.host ||
+      next.cue?.uid !== prev.cue?.uid ||
+      this.elapsed - this.report >= 0.08 ||
+      this.panel === 'crew' ||
+      this.panel === 'map' ||
+      this.state.busy !== this.locked()
+    )
+      this.publish();
+  }
+  connectionLost() {
+    this.party?.offline();
+    this.muteInput();
+    this.publish();
+  }
+  warn(detail: string) {
+    this.party?.reject();
+    this.message(detail);
+    this.publish();
+  }
+  act(intent: Intent) {
+    const team = this.party;
+    if (!team) return;
+    this.muteInput();
+    if (!team.command(intent)) return;
+    if (intent.op === 'marker' || intent.op === 'pose') {
+      if (this.panel) this.close();
+      if (intent.op === 'marker') this.message('已向旅伴标记集合点');
+    }
+    this.publish();
+  }
+  changeMode() {
+    if (!this.photo || this.locked() || !this.party) return;
+    const group = (this.party.group = !this.party.group);
+    this.lens.zoom = 1;
+    this.lens.pitch = group ? clamp(this.startPitch(), -0.35, 0.12) : this.startPitch();
+    this.noticeUntil = 0;
+    this.publish();
+  }
+  changeTimer() {
+    if (!this.party || this.locked()) return;
+    this.party.timer = !this.party.timer;
     this.publish();
   }
   private startPitch() {
@@ -297,6 +420,7 @@ export class Expedition {
     return p && meters(p, this.trip) < 22 ? (this.v.data.pitch ?? 0.014) : 0.014;
   }
   recenter() {
+    if (this.party?.locked) return;
     this.lens.yaw = this.heading;
     this.lens.pitch = this.photo ? -0.18 : this.startPitch();
     this.publish();
@@ -311,6 +435,7 @@ export class Expedition {
   camera() {
     if (this.panel || this.locked()) return;
     this.muteInput();
+    if (this.party) this.party.group = false;
     this.photo = !this.photo;
     const scenic = this.v.data.area && this.v.data.area !== 'songhu';
     this.lens.pitch = clamp(this.lens.pitch + (scenic ? 0 : this.photo ? -0.186 : 0.186), -1.28, 1.28);
@@ -319,12 +444,17 @@ export class Expedition {
     this.publish();
   }
   zoom(n: number) {
-    if (!this.photo || this.locked() || !this.v.rules.lens.includes(n)) return;
+    if (!this.photo || this.locked() || this.party?.group || !this.v.rules.lens.includes(n)) return;
     this.lens.zoom = n;
     this.publish();
   }
   shutter() {
     if (!this.photo || this.locked() || this.panel) return;
+    if (this.party) {
+      const { group, timer } = this.party;
+      this.act({ op: 'photo', lens: { ...this.lens }, group, timer: group && timer });
+      return;
+    }
     this.muteInput();
     this.play('shutter');
     this.flashUntil = this.elapsed + 0.143;
@@ -350,6 +480,7 @@ export class Expedition {
       this.lens.yaw = angle(this.lens.yaw + (pos[0] - this.drag[0]) * k);
       this.lens.pitch = clamp(this.lens.pitch - (pos[1] - this.drag[1]) * k, -1.39, 1.39);
     }
+    if (this.party?.group) this.lens.pitch = clamp(this.lens.pitch, -0.78, 0.28);
     this.drag = [...pos];
   }
   keyDown(key: string, repeat = false) {
@@ -418,6 +549,7 @@ export class Expedition {
         lens.yaw + ((held('arrowright') - held('arrowleft')) * 1.64) / r.rate / lens.zoom,
       );
     }
+    if (this.party?.group) lens.pitch = clamp(lens.pitch, -0.78, 0.28);
     const dx =
       this.stick[0] + held('d') - held('a') + (this.photo ? 0 : held('arrowright') - held('arrowleft'));
     const dy =
@@ -434,9 +566,12 @@ export class Expedition {
       m = p.meters,
       water = p.y <= -r.depth + 0.001;
     step(this.v, p, x, z, flags);
-    record(this.queue, x, z, flags);
-    this.count++;
-    this.dirty ||= !!(x || z || flags & 1 || vy);
+    if (this.party) this.party.input(x, z, flags, this.elapsed);
+    else {
+      record(this.queue, x, z, flags);
+      this.count++;
+      this.dirty ||= !!(x || z || flags & 1 || vy);
+    }
     const pace = (p.meters - m) * r.rate;
     this.heading = angle(this.heading + angle(p.yaw - this.heading) * 0.262);
     this.speed += (pace - this.speed) * 0.283;
@@ -474,7 +609,32 @@ export class Expedition {
           yaw: this.trip.yaw + 0.061 * Math.sin(this.elapsed * 0.084),
           pitch: this.startPitch() + 0.028,
         };
+    const party = this.party;
+    const crew =
+      party && !shot
+        ? party
+            .sample(this.elapsed)
+            .filter((person) => person.online || person.id === party.view.you)
+            .map((person) =>
+              person.id === party.view.you
+                ? {
+                    ...person,
+                    x: this.trip.x,
+                    y: this.trip.y,
+                    z: this.trip.z,
+                    yaw: this.trip.yaw,
+                    meters: this.trip.meters,
+                    vy: this.trip.vy,
+                    speed: this.speed,
+                  }
+                : person,
+            )
+        : undefined;
     return {
+      crew,
+      self: party?.view.you,
+      group: !!(party?.group && this.photo),
+      fixedCamera: party && party.view.cue?.uid === party.view.you ? party.view.cue : undefined,
       trip: this.trip,
       lens,
       photo: this.photo,
@@ -491,7 +651,7 @@ export class Expedition {
   }
 
   private flush() {
-    if (this.failed || this.gone) return;
+    if (this.party || this.failed || this.gone) return;
     if (this.inflight) {
       this.flushNext = true;
       return;

@@ -21,6 +21,8 @@ from app.game import color_duel, color_duel_ai, isle_pack, spider, uttt, uttt_ai
 from app.game import stasis as stasis_engine
 from app import ai_service, turtle_soup_catalog
 from app.harvest_map import region_world
+from app.ridge_map import world as ridge_world
+from app.game import ridge_party
 from app.game import harvest, turtle_soup, abyss, concentration, doudizhu, fish, gold_miner, guandan, starfall, stasis_ai, undercover
 
 # Room idle TTL in seconds. Sweeper deletes rooms exceeding this.
@@ -417,7 +419,7 @@ def restore_rooms() -> int:
             _notify_game_end(room)
         if room["game"] == "guandan" and (room.get("game_state") or {}).get("phase") == "finished":
             _notify_game_end(room)
-        if room["game"] == "concentration" and (room.get("game_state") or {}).get("finished"):
+        if room["game"] in ("concentration", "ridge") and (room.get("game_state") or {}).get("finished"):
             _notify_game_end(room)
         if room["game"] == "fruit_bell" and room.get("game_state"):
             state = room["game_state"]
@@ -576,7 +578,7 @@ def create_room(
     code = _generate_code()
     room_name = name or f"{user['username']}的房间"
     # 深空休眠 6 人（12 间舱室 / 12 个座位），其余多人游戏 4 人上限
-    max_players = {"harvest": harvest.MAX_PLAYERS, "starfall": None, "turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
+    max_players = {"ridge": ridge_party.MAX_PLAYERS, "harvest": harvest.MAX_PLAYERS, "starfall": None, "turtle_soup": turtle_soup.MAX_PLAYERS, "undercover": undercover.MAX_PLAYERS, "stasis": 6, "doudizhu": 3,
                    "concentration": concentration.MAX_PLAYERS, "fruit_bell": 6, "gold_miner": gold_miner.MAX_PLAYERS}.get(
         game, 4 if game in ("minesweeper", "ludo", "2048", "tetris", "uno", "spider", "abyss", "guandan", "fish") else 2)
     room = {
@@ -646,10 +648,10 @@ def join_room(code: str, user: dict, password: str | None) -> dict:
     # 会把「凭房号回到自己所在的房」误判成「你已在房间中」。
     for p in room["players"]:
         if p["id"] == user["id"]:
-            if room["game"] in ("abyss", "fish", "starfall", "harvest") and room["status"] == "playing" and not user_in_game(room, user["id"]):
+            if room["game"] in ("abyss", "fish", "starfall", "harvest", "ridge") and room["status"] == "playing" and not user_in_game(room, user["id"]):
                 activity = "本次试潜" if room["game"] == "abyss" else "本局"
                 raise ValueError(f"你已退出{activity}，请等待下一局")
-            if room["game"] in ("undercover", "gold_miner", "harvest") and room["status"] == "playing":
+            if room["game"] in ("undercover", "gold_miner", "harvest", "ridge") and room["status"] == "playing":
                 return room  # Only a WebSocket reconnect can release the paused deadline.
             room["empty_since"] = None
             # 房主已不在房里时把房主转给回来的这位
@@ -918,7 +920,7 @@ def leave_room(code: str, user_id: int) -> tuple[str, dict | None]:
     if room["status"] == "playing":
         if room["game"] == "spider":
             return _leave_spider(room, user_id)
-        if room["game"] in ("fish", "starfall", "harvest"):
+        if room["game"] in ("fish", "starfall", "harvest", "ridge"):
             return _leave_arena(room, user_id)
         if room["game"] == "abyss":
             return _leave_abyss(room, user_id)
@@ -1137,6 +1139,13 @@ def _start_game_engine(code: str, user_id: int, *, prepared_spider: dict | None 
                              initiative=random.randrange(2))
         room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None,
                     _starfall_roster=deepcopy(room["players"]))
+        _ensure_arena_tick(room)
+        return gs
+    if room["game"] == "ridge":
+        terrain = ridge_world(room.get("ridge_area", "songhu"))
+        gs = ridge_party.create(room["players"], format(random.getrandbits(96), "024x"),
+                                terrain, room["host_id"])
+        room.update(status="playing", game_state=gs, game_started_at=_now_iso(), empty_since=None)
         _ensure_arena_tick(room)
         return gs
     if room["game"] == "harvest":
@@ -2227,7 +2236,7 @@ def _start_fish(room: dict) -> dict:
 
 
 def arena_engine(room):
-    return {"starfall": starfall, "fish": fish, "harvest": harvest}[room["game"]]
+    return {"starfall": starfall, "fish": fish, "harvest": harvest, "ridge": ridge_party}[room["game"]]
 
 
 def _ensure_arena_tick(room: dict):
@@ -2249,6 +2258,7 @@ async def _arena_tick(room: dict):
     interval = 1 if engine is starfall else 2 if engine is harvest else 3
     loop = asyncio.get_running_loop()
     deadline = loop.time()
+    last_motion = 0
 
     def active():
         return _rooms.get(code) is room and room["status"] == "playing" and room["game_state"] is gs
@@ -2256,6 +2266,9 @@ async def _arena_tick(room: dict):
     try:
         if engine is harvest:
             land = await asyncio.to_thread(region_world, gs.get("region", "prairie"))
+            deadline = loop.time()
+        elif engine is ridge_party:
+            land = await asyncio.to_thread(ridge_world, gs["area"])
             deadline = loop.time()
         while active():
             deadline += engine.STEP
@@ -2267,7 +2280,12 @@ async def _arena_tick(room: dict):
             if not online:
                 continue
             _touch_memory_only(room)
-            if engine is harvest:
+            if engine is ridge_party:
+                if ridge_party.advance(gs, online, land):
+                    persistence.save_room(room)
+                    ws.send_ridge_state(room, full=True)
+                    continue
+            elif engine is harvest:
                 harvest.advance(gs, online, land)
             else:
                 engine.advance(gs, online)
@@ -2276,7 +2294,15 @@ async def _arena_tick(room: dict):
                 ws.send_arena_end(room)
                 return
             if gs["frame"] % interval == 0:
-                ws.send_arena_tick(room)
+                # 看风景时仍推进动物时间。仅降空闲广播频率，停步后先发两帧精确落脚点。
+                if engine is ridge_party:
+                    if gs["cue"] or any(p["speed"] or p["vy"] or p["dx"] or p["dz"]
+                                       for p in gs["players"].values() if p["online"] and not p["departed"]):
+                        last_motion = gs["frame"]
+                    if gs["frame"] - last_motion <= 2 * interval or gs["frame"] % (4 * interval) == 0:
+                        ws.send_arena_tick(room)
+                else:
+                    ws.send_arena_tick(room)
             if gs["frame"] % (30 * interval) == 0:
                 persistence.save_room(room)
     finally:
@@ -2288,7 +2314,7 @@ async def _arena_tick(room: dict):
 def _settle_arena(room: dict):
     _cancel_all_dc_tasks(room["code"])
     _back_to_lobby(room)
-    if room["game"] in ("fish", "harvest"):
+    if room["game"] in ("fish", "harvest", "ridge"):
         _touch_activity(room)
         _notify_game_end(room)
     room["players"] = [p for p in room["players"] if not room["game_state"]["players"][p["id"]]["departed"]]
@@ -2317,7 +2343,7 @@ def _leave_arena(room: dict, uid: int):
             _destroy_room(room["code"])
             return ("closed", None)
         return ("game_over", room)
-    if room["game"] == "harvest":
+    if room["game"] in ("harvest", "ridge"):
         _touch_activity(room)
     _maybe_destroy_or_mark(room)
     return ("removed", room)
@@ -3110,7 +3136,7 @@ def user_in_game(room: dict, user_id: int) -> bool:
         return False
     gs = room.get("game_state") or {}
     game = room["game"]
-    if game in ("abyss", "fish", "starfall", "harvest"):
+    if game in ("abyss", "fish", "starfall", "harvest", "ridge"):
         return not gs["players"].get(user_id, {}).get("departed", True)
     if game == "turtle_soup":
         return user_id in gs.get("active", ())
@@ -4367,7 +4393,7 @@ def handle_player_disconnect(code: str, user_id: int, loop: asyncio.AbstractEven
         _start_dc_timer(code, user_id, loop)
         _maybe_destroy_or_mark(room)
         return
-    if room["game"] in ("fish", "starfall", "harvest") and room["status"] == "playing":
+    if room["game"] in ("fish", "starfall", "harvest", "ridge") and room["status"] == "playing":
         arena_engine(room).stop(room["game_state"], user_id)
         _maybe_destroy_or_mark(room)
     if room["game"] == "abyss" and room["status"] == "playing":
@@ -4406,7 +4432,7 @@ def handle_player_reconnect(code: str, user_id: int):
     key = (code, user_id)
     seat_reserved = room["game"] in ("fruit_bell", "gold_miner") and key in _dc_tasks
     resume = False
-    if (room["game"] in ("undercover", "isle_pack", "color_duel", "fruit_bell", "gold_miner", "harvest") and room["status"] == "playing"
+    if (room["game"] in ("undercover", "isle_pack", "color_duel", "fruit_bell", "gold_miner", "harvest", "ridge") and room["status"] == "playing"
             or seat_reserved):
         player = next((p for p in room["players"] if p["id"] == user_id), None)
         if player is None:
@@ -4480,7 +4506,7 @@ def _start_dc_timer(code: str, user_id: int, loop: asyncio.AbstractEventLoop):
     async def _timeout():
         try:
             await asyncio.sleep(_disconnect_timeout)
-            if room and room["game"] in ("isle_pack", "color_duel", "starfall", "harvest", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
+            if room and room["game"] in ("isle_pack", "color_duel", "starfall", "harvest", "ridge", "turtle_soup", "undercover", "doudizhu", "guandan", "concentration", "fruit_bell", "gold_miner") and (
                 _rooms.get(code) is not room or room.get("game_state") is not state
                 or _dc_tasks.get(key) is not asyncio.current_task()
             ):
@@ -4588,7 +4614,7 @@ def _on_dc_timeout(code: str, user_id: int):
             except RuntimeError:
                 pass
         return
-    if room["game"] in ("fish", "starfall", "harvest"):
+    if room["game"] in ("fish", "starfall", "harvest", "ridge"):
         from app import ws
         action, updated = _leave_arena(room, user_id)
         if action == "game_over":
@@ -4911,7 +4937,7 @@ def sweep_idle_rooms():
             _ensure_stasis_tick(room["code"])
         if room["game"] == "abyss" and room["status"] == "playing":
             _ensure_abyss_tick(room)
-        if room["game"] in ("starfall", "fish", "harvest") and room["status"] == "playing":
+        if room["game"] in ("starfall", "fish", "harvest", "ridge") and room["status"] == "playing":
             _ensure_arena_tick(room)
     codes_to_check = list(_rooms.keys())
     for code in codes_to_check:

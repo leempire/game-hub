@@ -18,7 +18,7 @@ import { Controls } from '../ridge/Controls';
 import { Panels } from '../ridge/Panels';
 import { Key, Loading, s } from '../ridge/ui';
 
-function parse(raw: string | null): Options {
+export function parseRidgeOptions(raw: string | null): Options {
   try {
     const o = JSON.parse(raw ?? '{}') ?? {};
     return {
@@ -37,10 +37,11 @@ type HikeProps = {
   game: Expedition;
   exit: () => void;
   reload: () => void;
-  toArea: (area: string) => void;
+  toArea?: (area: string) => void;
+  toRoom?: (code: string) => void;
 };
 
-function Hike({ game, exit, reload, toArea }: HikeProps) {
+export function Hike({ game, exit, reload, toArea, toRoom }: HikeProps) {
   const state = useSyncExternalStore(game.subscribe, game.get);
   return (
     <WorldView
@@ -55,7 +56,7 @@ function Hike({ game, exit, reload, toArea }: HikeProps) {
             {problem}
           </Text>
           <View style={s.row}>
-            <Key label="返回游戏库" press={exit} />
+            <Key label={game.party ? '离开队伍' : '返回游戏库'} press={exit} />
             <Key
               label="尝试流畅画质"
               main
@@ -69,7 +70,7 @@ function Hike({ game, exit, reload, toArea }: HikeProps) {
       )}
     >
       {(layout) => {
-        const props = { ...layout, game, state, exit, reload, toArea };
+        const props = { ...layout, game, state, exit, reload, toArea, toRoom };
         return (
           <>
             {!state.ready ? (
@@ -92,7 +93,7 @@ const adapter: SessionAdapter<Save & { world: Region }, Command, Save, Expeditio
   path: '/api/ridge',
   create({ world, ...save }, raw, send, remember) {
     const audio = soundscape(world.area);
-    const game = new Expedition(new Valley(world), save, parse(raw), send, audio, remember);
+    const game = new Expedition(new Valley(world), save, parseRidgeOptions(raw), send, audio, remember);
     return {
       game,
       dispose() {
@@ -119,6 +120,13 @@ function Journey({ area, toArea }: { area: string; toArea: (name: string) => voi
     leaving.current = true;
     nav.popTo('MainTabs');
   }, [nav]);
+  const toRoom = useCallback(
+    (code: string) => {
+      leaving.current = true;
+      nav.replace('Room', { code });
+    },
+    [nav],
+  );
   useEffect(() => {
     const ask = () => {
       if (leaving.current) return;
@@ -156,7 +164,7 @@ function Journey({ area, toArea }: { area: string; toArea: (name: string) => voi
     <View style={a.screen}>
       <StatusBar hidden />
       {game ? (
-        <Hike game={game} exit={exit} reload={reload} toArea={toArea} />
+        <Hike game={game} exit={exit} reload={reload} toArea={toArea} toRoom={toRoom} />
       ) : failure ? (
         <View style={[s.fill, s.center, a.message]}>
           <Text style={s.heading}>暂时无法出发</Text>

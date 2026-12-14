@@ -137,6 +137,44 @@ export function Atlas({ game, state, width, height }: Layout) {
             </Pressable>
           );
         })}
+        {state.team?.players.map(
+          (q) =>
+            q.online &&
+            q.id !== state.team?.you && (
+              <View
+                key={q.id}
+                testID={'ridge-pin-' + q.seat}
+                pointerEvents="none"
+                style={{
+                  position: 'absolute',
+                  width: 12,
+                  height: 12,
+                  borderRadius: 6,
+                  borderWidth: 1.5,
+                  borderColor: c.ink,
+                  backgroundColor: c.jackets[q.seat],
+                  left: coord(q.x) - 6,
+                  top: coord(q.z) - 6,
+                }}
+              />
+            ),
+        )}
+        {state.team?.marker && (
+          <View
+            pointerEvents="none"
+            testID="ridge-rally-pin"
+            style={{
+              position: 'absolute',
+              left: coord(state.team.marker.x) - 14,
+              top: coord(state.team.marker.z) - 14,
+              width: 28,
+              height: 28,
+              borderRadius: 14,
+              borderWidth: 3,
+              borderColor: c.copper,
+            }}
+          />
+        )}
         <View
           pointerEvents="none"
           style={{
@@ -152,7 +190,10 @@ export function Atlas({ game, state, width, height }: Layout) {
         </View>
       </View>
       <View style={{ flex: 1, minHeight: 0, minWidth: 0, alignSelf: 'stretch', gap: 8 }}>
-        <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ gap: 8, paddingBottom: 7 }}>
+        <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
+          contentContainerStyle={{ gap: 8, paddingBottom: 7 }}
+        >
           <View style={s.spread}>
             <Text style={s.strong} numberOfLines={1}>
               {site.name}

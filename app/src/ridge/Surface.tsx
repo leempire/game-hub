@@ -9,6 +9,7 @@ export interface SceneGame {
   readonly v: import('./world').Valley;
   readonly art?: LandscapeArt;
   readonly adaptive: boolean;
+  readonly grouped?: boolean;
   loading(value: number): void;
   setReady(ready: boolean): void;
   tick(dt: number, aspect: number): Frame | null;
@@ -77,6 +78,7 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
           if (stopped) throw Error('已离开');
         },
         game.art,
+        game.grouped,
       );
       if (stopped) return;
       const budget = new FrameBudget();

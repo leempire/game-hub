@@ -13,6 +13,7 @@ export interface Layout {
   exit: () => void;
   reload: () => void;
   toArea?: (area: string) => void;
+  toRoom?: (code: string) => void;
   full: boolean;
   fullscreen: () => void;
 }

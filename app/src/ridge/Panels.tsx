@@ -5,6 +5,8 @@ import { GAME_HELP } from '../help';
 import { ridgeColors as c } from '../theme';
 import { Key, s, type Layout } from './ui';
 import { Atlas } from './Map';
+import { Crew, Companions } from './Crew';
+import { byName } from './party';
 import { Destinations } from './Destinations';
 
 function Settings({ state, game }: Layout) {
@@ -68,7 +70,7 @@ function Settings({ state, game }: Layout) {
 function Journal({ state, game, width }: Layout) {
   const v = game.v.data,
     p = state.trip;
-  const [photos, show] = useState(state.photo && !!p.album.length);
+  const [photos, show] = useState((!!state.team || state.photo) && !!p.album.length);
   const columns = width >= 680;
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
@@ -93,7 +95,10 @@ function Journal({ state, game, width }: Layout) {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16, gap: 10 }}>
         {photos ? (
           <>
-            <Text style={s.note}>保留最近 {v.rules.album} 张照片，图鉴另存各物种的最高分照片。</Text>
+            <Text style={s.note}>
+              {state.team ? '全队共享相册。' : ''}保留最近 {v.rules.album}{' '}
+              张照片，图鉴另存各物种的最高分照片。
+            </Text>
             {!p.album.length && (
               <View style={s.card}>
                 <Text style={s.strong}>还没有照片</Text>
@@ -109,16 +114,26 @@ function Journal({ state, game, width }: Layout) {
                 testID={'ridge-picture-' + i}
               >
                 <Ionicons
-                  name={shot.kind == null ? 'image-outline' : 'paw-outline'}
+                  name={
+                    shot.group ? 'people-outline' : shot.kind == null ? 'image-outline' : 'paw-outline'
+                  }
                   color={c.gold}
                   size={27}
                 />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={s.strong} numberOfLines={1}>
-                    {shot.kind == null ? (v.name ?? '湖区') + '风景' : v.species[shot.kind].name}
+                    {shot.group
+                      ? '合影留念'
+                      : shot.kind == null
+                        ? (v.name ?? '湖区') + '风景'
+                        : v.species[shot.kind].name}
+                    {shot.seen?.length ? ' · ' + shot.seen.length + ' 人入镜' : ''}
                   </Text>
                   <Text style={[s.note, s.digits]} numberOfLines={1}>
-                    {v.places[shot.site].name} · {shot.zoom}×
+                    {v.places[shot.site].name} ·{' '}
+                    {state.team && shot.author
+                      ? byName(state.team, shot.author) + ' 摄'
+                      : shot.zoom + '×'}
                   </Text>
                 </View>
                 <Text style={[s.section, s.digits]} numberOfLines={1}>
@@ -209,12 +224,22 @@ function Review({ state, game }: Layout) {
             style={{ position: 'absolute', left: 12, top: 12 }}
             press={() => game.close()}
           />
-          <View pointerEvents="none" style={[a.caption, { left: 14, bottom: 14 }]}>
+          <View pointerEvents="none" style={[a.caption, { left: 14, bottom: 14, maxWidth: '90%' }]}>
             <Text numberOfLines={1} style={s.strong}>
-              {shot.kind == null
-                ? (world.name ?? '湖区') + '风景'
-                : world.species[shot.kind].name + '   ' + shot.score + ' 分'}
+              {shot.group
+                ? '合影留念'
+                : shot.kind == null
+                  ? (world.name ?? '湖区') + '风景'
+                  : world.species[shot.kind].name + '   ' + shot.score + ' 分'}
             </Text>
+            {state.team && shot.author && (
+              <Text numberOfLines={1} style={s.note}>
+                {byName(state.team, shot.author)} 摄
+                {shot.seen?.length
+                  ? ' · ' + shot.seen.map((id) => byName(state.team!, id)).join('、')
+                  : ''}
+              </Text>
+            )}
             <Text numberOfLines={1} style={[s.note, s.digits]}>
               {world.places[shot.site].name} / {shot.zoom}× / #{shot.no}
             </Text>
@@ -229,6 +254,34 @@ function Menu(props: Layout) {
   const { state, game, full, fullscreen, exit, reload } = props;
   const panel = state.panel,
     p = state.trip;
+  const team = state.team;
+  if (panel === 'companions') return <Companions {...props} />;
+  if (panel === 'crew' && team) return <Crew {...props} />;
+  if (team && (panel === 'finish' || panel === 'leave')) {
+    const host = team.host === team.you;
+    const finish = panel === 'finish';
+    return (
+      <>
+        <Text style={s.text}>
+          {finish
+            ? '结束后，全队可以在战绩中重看同行相册，返回房间还能再选一个目的地。'
+            : '离开后将无法再加入本次徒步。' +
+              (host ? '如要为全队保存同行相册，请选择结束行程。' : '其他旅伴可以继续探索。')}
+        </Text>
+        <Key label="继续探索" press={() => game.close()} />
+        {host && (
+          <Key
+            label={finish ? '确认结束行程' : '结束全队行程'}
+            main
+            testID={finish ? 'ridge-finish-confirm' : 'ridge-finish'}
+            disabled={state.busy}
+            press={() => (finish ? game.act({ op: 'finish' }) : game.open('finish'))}
+          />
+        )}
+        {!finish && <Key label="离开队伍" testID="ridge-exit" press={exit} />}
+      </>
+    );
+  }
   if (panel === 'sync')
     return (
       <>
@@ -268,10 +321,18 @@ function Menu(props: Layout) {
           里程 {(p.meters / 1000).toFixed(2)} km 足迹 {p.found.length}/{game.v.data.places.length}
         </Text>
         <Text style={s.section} numberOfLines={1}>
-          {state.saving ? '保存中' : '已保存'}
+          {team ? '结伴中' : state.saving ? '保存中' : '已保存'}
         </Text>
       </View>
       <Key label="继续探索" main icon="play" press={() => game.close()} testID="ridge-resume" />
+      {team && team.host === team.you && (
+        <Key
+          label="结束全队行程"
+          icon="flag-outline"
+          testID="ridge-finish"
+          press={() => game.open('finish')}
+        />
+      )}
       <View style={s.row}>
         <Key
           label="设置"
@@ -315,7 +376,7 @@ function Menu(props: Layout) {
         />
       )}
       <Key
-        label="结束徒步"
+        label={team ? '离开队伍' : '结束徒步'}
         icon="log-out-outline"
         testID="ridge-leave"
         press={() => game.open('leave')}
@@ -331,13 +392,16 @@ export function Panels(props: Layout) {
   if (panel === 'review') return <Review {...props} />;
   const big = panel === 'areas' || panel === 'map' || panel === 'journal';
   const heading = {
+    crew: '旅伴',
+    companions: '结伴徒步',
+    finish: '结束全队行程？',
     areas: '选择目的地',
     map: game.v.data.name ?? '山谷地图',
     journal: '野外手记',
-    pause: '暂停徒步',
+    pause: state.team ? '徒步菜单' : '暂停徒步',
     settings: '设置',
     guide: '野外指南',
-    leave: '返回游戏库？',
+    leave: state.team ? '离开队伍？' : '返回游戏库？',
     sync: '暂未保存',
   }[panel];
   return (
@@ -369,7 +433,11 @@ export function Panels(props: Layout) {
         ) : panel === 'journal' ? (
           <Journal {...props} />
         ) : (
-          <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 16, gap: 11 }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={{ padding: 16, gap: 11 }}
+          >
             <Menu {...props} />
           </ScrollView>
         )}

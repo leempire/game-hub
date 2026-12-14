@@ -328,7 +328,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   const canAddBot = isHost && !isFull && isLobbyStatus && supportsBots;
   // 人数要求：扫雷 1 人即可开（单机）；2048 / 俄罗斯方块 / 蜘蛛纸牌 1-4 人各自独立盘
   // （1 人即可开）；飞行棋 / UNO / 深空休眠 / 精神衰弱至少 2 人，谁是卧底至少 4 人。
-  const minPlayers = isTurtleSoup || isGoldMiner || room.game === 'harvest' ? 1 : isUndercover ? 4 : (isLudo || isUno || isStasis || isConcentration || isFruitBell) ? 2 : room.max_players ?? 1;
+  const minPlayers = isTurtleSoup || isGoldMiner || room.game === 'harvest' || room.game === 'ridge' ? 1 : isUndercover ? 4 : (isLudo || isUno || isStasis || isConcentration || isFruitBell) ? 2 : room.max_players ?? 1;
   const needMorePlayers = isMine || is2048 || isTetris || room.game === 'spider' || room.game === 'abyss' || room.game === 'fish'
     ? false
     : room.players.length < minPlayers;
@@ -383,7 +383,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
           </View>
         </TouchableOpacity>
 
-        <GameIntro game={room.game} userId={user?.id} practice={room.practice} onPractice={['abyss', 'fish', 'harvest'].includes(room.game) ? undefined : async () => {
+        <GameIntro game={room.game} userId={user?.id} practice={room.practice} onPractice={['abyss', 'fish', 'harvest', 'ridge'].includes(room.game) ? undefined : async () => {
           if (!token) throw new Error('请先登录');
           const result = await createPractice(token, room.game);
           if (focusedRef.current) navigation.replace('Room', { code: result.code });

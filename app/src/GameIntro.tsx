@@ -7,6 +7,11 @@ import { AppModal } from './ui';
 import { colors, fontSize, radius, spacing } from './theme';
 
 const GUIDES: Record<string, { title: string; body: string }[]> = {
+  ridge: [
+    { title: '一起走进山水', body: '左手拖摇杆，右手转镜头。电脑用 WASD 移动。每个人发现的地点，全队都能从地图前往。' },
+    { title: '到旅伴身旁', body: '在「旅伴」里发起集合，也可以直接走到队友身旁。选个开阔的位置，试试挥手和欢呼。' },
+    { title: '把大家拍进风景里', body: '点相机，再切到合影。转动镜头，按下快门等三秒。大家的照片都在手记里，房主收队后可以在战绩里重看。' },
+  ],
   harvest: [
     { title: '向前开就有收成', body: '从谷仓向前开进麦田。左手拖摇杆，右手拖动画面转向。在电脑上用 WASD 移动。点「巡航」会沿镜头方向前进。' },
     { title: '花谷币把收获车改得更强', body: '收割赚到的谷币在「工坊」里使用。先加宽收割台，再升级脱粒。发动顺风可以短时提速并让收成翻倍。' },
@@ -90,7 +95,7 @@ export default function GameIntro({ game, userId, practice, onPractice }: {
       <Text style={styles.body}>{steps[step].body}</Text>
       <TouchableOpacity style={styles.primary} testID="guide-next" onPress={() => {
         if (step + 1 < steps.length) setStep(value => value + 1); else close();
-      }}><Text style={styles.onPrimary}>{step + 1 < steps.length ? '下一步' : ['abyss', 'fish', 'harvest'].includes(game) ? '返回房间' : '开始游戏'}</Text></TouchableOpacity>
+      }}><Text style={styles.onPrimary}>{step + 1 < steps.length ? '下一步' : ['abyss', 'fish', 'harvest', 'ridge'].includes(game) ? '返回房间' : '开始游戏'}</Text></TouchableOpacity>
       <TouchableOpacity style={styles.secondary} testID="guide-skip" disabled={busy} onPress={close}><Text style={styles.secondaryText}>跳过</Text></TouchableOpacity>
       {canPractice && <TouchableOpacity style={styles.secondary} disabled={busy} onPress={() => void start()}>
         <Text style={styles.secondaryText}>{busy ? '正在进入…' : '打一局人机练习（不计战绩）'}</Text>

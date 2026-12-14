@@ -62,14 +62,55 @@ export interface LandscapeArt {
 
 function hikers(device: Device, v: Valley): ReturnType<LandscapeArt['cast']> {
   const hiker = ranger().upload(device);
+  const jackets = new Map([[0, hiker]]);
   const species = v.data.species.map((animal, kind) => animalModel(animal.model ?? kind).upload(device));
   const doe = animalModel(0, true).upload(device);
   return (frame, eye, hide) => {
     const actors: Actor[] = [];
     const p = frame.trip;
-    if (!hide)
-      actors.push({ x: p.x, y: p.y + 1, z: p.z, radius: 2, shape: hiker, pose: stride(v, frame) });
     const tick = frame.shot?.tick ?? p.tick;
+    const crew = frame.shot ? frame.shot.actors : frame.crew;
+    if (crew) {
+      for (const actor of crew) {
+        const self = !frame.shot && actor.id === frame.self;
+        const { x, y, z, seat } = actor;
+        if ((self && hide) || Math.hypot(x - eye[0], z - eye[2]) > v.rules.reach + 42) continue;
+        let shape = jackets.get(seat);
+        if (!shape) {
+          shape = ranger(seat).upload(device);
+          jackets.set(seat, shape);
+        }
+        const face = frame.group && !frame.shot && !hide;
+        const heading = face ? Math.atan2(eye[0] - x, z - eye[2]) : self ? frame.heading : actor.yaw;
+        const pose = stride(v, {
+          ...frame,
+          trip: { ...actor, tick },
+          speed: face ? 0 : actor.speed,
+          heading,
+          gesture: actor.pose,
+          lens:
+            self && !face
+              ? frame.lens
+              : {
+                  ...frame.lens,
+                  yaw: heading,
+                  pitch:
+                    face || frame.shot?.group
+                      ? Math.min(
+                          2.3,
+                          Math.max(
+                            -1.25,
+                            3.25 * Math.atan2(eye[1] - y - 1.6, Math.hypot(x - eye[0], z - eye[2])),
+                          ),
+                        )
+                      : 0,
+                },
+        });
+        actors.push({ x, y: y + 1, z, radius: 2, shape, pose });
+      }
+    } else if (!hide) {
+      actors.push({ x: p.x, y: p.y + 1, z: p.z, radius: 2, shape: hiker, pose: stride(v, frame) });
+    }
     for (const herd of v.data.herds) {
       const {
         pos: [x, y, z],
@@ -97,6 +138,7 @@ export async function createScene(
   quality: Quality,
   progress: (n: number) => Promise<void>,
   art?: LandscapeArt,
+  grouped = false,
 ) {
   const gl = device.gl,
     high = quality === 'high';
@@ -150,6 +192,7 @@ export async function createScene(
   const units = Object.fromEntries(entries.map(([k], i) => [k, i]));
   const program = (a: string, b: string) => {
     const flags =
+      (grouped ? '#define TRIP_PARTY\n' : '') +
       (zone ? '#define ' + zone + '\n' : '') +
       (art?.frost ? '#define FROST\n' : '') +
       (art?.lake ? '#define LAKE\n' : '') +
@@ -243,8 +286,10 @@ export async function createScene(
           (x - main.eye[0]) ** 2 + (z - main.eye[2]) ** 2 < (63 + r) ** 2 &&
           view(x, y, z, r, dx, dy, dz)
       : view;
-    const clear = () => {
-      gl.clearColor(1, 1, 1, 1);
+    const clear = (border = false) => {
+      // 只给照片画幅之外留深底色。阴影纹理仍以最远深度清屏。
+      if (border) gl.clearColor(0.031, 0.065, 0.066, 1);
+      else gl.clearColor(1, 1, 1, 1);
       gl.clearDepth(1);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -330,7 +375,7 @@ export async function createScene(
         if (area < 1)
           gl.viewport(0, 0, Math.round(mirror.width * area), Math.round(mirror.height * area));
       } else scale.begin(output);
-      clear();
+      clear(!reflect && !!shot && !art);
       if (!reflect && shot)
         gl.viewport(
           Math.floor((width - aspectWidth) / 2),
@@ -340,7 +385,21 @@ export async function createScene(
         );
       const ground = reflect || submerged ? clipped : solid;
       activate(ground);
-      ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
+      if (grouped) {
+        // 照片只使用快门记录，避免把当前所在位置的阴影投到相册里。
+        const feet = shot ? shot.actors : frame.crew;
+        let count = 0;
+        for (const q of feet ?? []) {
+          if (
+            (!shot && hide && q.id === frame.self) ||
+            Math.hypot(q.x - main.eye[0], q.z - main.eye[2]) > 68
+          )
+            continue;
+          ground.four('footprints[' + count + ']', q.x, q.y, q.z, 1);
+          if (++count >= 6) break;
+        }
+        ground.set('footCount', count);
+      } else ground.four('contact', p.x, p.y, p.z, hide ? 0 : 1);
       if (art?.lake) {
         hills.draw(
           visible,

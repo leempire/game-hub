@@ -136,7 +136,9 @@ def main():
                   });
                 })"""), width
         page.set_viewport_size(dict(width=390, height=844))
-        for solo in ("数衍", "岬湾航线", "雾岭行记", "野境追踪"):
+        by("create-search").fill("雾岭行记")
+        expect(by("create-game-ridge")).to_be_visible()
+        for solo in ("数衍", "岬湾航线", "野境追踪"):
             by("create-search").fill(solo)
             expect(page.get_by_text("没有匹配的可选游戏", exact=True)).to_be_visible()
         by("create-search").fill("黄金矿工")

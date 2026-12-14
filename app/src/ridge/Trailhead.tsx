@@ -5,7 +5,7 @@ import { ridgeColors as c } from '../theme';
 import { Badge, Gradient, Key, s, type Layout } from './ui';
 import { clamp } from './world';
 
-export function Trailhead({ state, game, width, height, exit, fullscreen, full }: Layout) {
+export function Trailhead({ state, game, width, height, exit, fullscreen, full, toRoom }: Layout) {
   const tall = height > width,
     short = height < 376;
   const size = clamp(Math.min(width * (tall ? 0.146 : 0.086), height * 0.137), 31, 83);
@@ -15,6 +15,16 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
     world = game.v.data;
   const returning = state.revision > 0,
     area = world.places[state.nearest];
+  const invite = toRoom && (
+    <Key
+      icon="people"
+      label="结伴徒步"
+      small={tight}
+      style={{ paddingHorizontal: tight ? 9 : 15 }}
+      testID="ridge-party"
+      press={() => game.open('companions')}
+    />
+  );
   return (
     <View testID="ridge-trailhead" style={s.fill}>
       <Gradient vertical={tall} />
@@ -49,7 +59,7 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
         style={{
           position: 'absolute',
           left: offset,
-          right: tall ? 13 : width * 0.2,
+          right: tall ? 13 : 12,
           bottom: short ? 22 : height * (tall ? 0.084 : 0.14),
           gap: short ? 7 : 13,
         }}
@@ -108,6 +118,7 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
             </Text>
             <Ionicons name="arrow-forward" size={22} color={c.ink} />
           </Pressable>
+          {width >= 470 && invite}
           {!!world.areas?.length && (
             <Key
               icon="earth-outline"
@@ -120,6 +131,7 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
           )}
           <Key iconOnly icon="options-outline" label="设置" press={() => game.open('settings')} />
         </View>
+        {width < 470 && <View style={s.row}>{invite}</View>}
       </View>
     </View>
   );

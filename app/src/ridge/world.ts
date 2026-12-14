@@ -68,7 +68,24 @@ export interface Lens {
   zoom: number;
   aspect: number;
 }
+export type Gesture = 'wave' | 'cheer' | 'heart';
+export interface Hiker {
+  id: number;
+  seat: number;
+  x: number;
+  y: number;
+  z: number;
+  vy: number;
+  yaw: number;
+  speed: number;
+  meters: number;
+  pose: Gesture | '';
+}
 export interface Shot extends Lens {
+  author?: number;
+  actors?: Hiker[];
+  seen?: number[];
+  group?: boolean;
   no: number;
   kind: number | null;
   score: number;

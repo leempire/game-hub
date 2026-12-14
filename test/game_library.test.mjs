@@ -69,7 +69,11 @@ test('the complete catalogue can be found by title, spelling, short name, key an
 
 test('party and category intersect with text and personal lists without new seat rules', () => {
   assert.deepEqual(search('双人 推塔'), ['starfall']);
-  assert.deepEqual(search('4人', 'coop').sort(), ['abyss', 'harvest', 'stasis', 'turtle_soup']);
+  assert.deepEqual(search('4人', 'coop').sort(), ['abyss', 'harvest', 'ridge', 'stasis', 'turtle_soup']);
+  assert.deepEqual(search('合影', 'coop', 6), ['ridge']);
+  assert.deepEqual(search('喀纳斯', 'single', 1), ['ridge']);
+  assert.deepEqual(search('结伴', 'all', 7), []);
+  assert.deepEqual(search('徒步 两人', 'single'), []);
   assert.deepEqual(search('', 'all', 10), ['starfall']);
   assert.deepEqual(search('', 'single', 2), []);
   assert.deepEqual(search('', 'all', 3, ['starfall', 'guandan', 'doudizhu']), ['starfall', 'doudizhu']);

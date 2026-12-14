@@ -48,6 +48,7 @@ const ROUTE_BY_PATH: Record<string, string> = {
   abyss: 'Abyss',
   starfall: 'Starfall',
   harvest: 'Harvest',
+  'ridge-party': 'RidgeParty',
   fish: 'Fish',
   spider: 'Spider',
 };

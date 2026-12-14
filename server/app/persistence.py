@@ -51,6 +51,9 @@ def save_room(room: dict):
         gs = room["game_state"]
         players = {uid: dict(p, dx=0, dy=0, moving_until=0) for uid, p in gs["players"].items()}
         room = dict(room, game_state=dict(gs, players=players))
+    if room.get("game") == "ridge" and room.get("game_state"):
+        from app.game.ridge_party import checkpoint
+        room = dict(room, game_state=checkpoint(room["game_state"]))
     if room.get("game") == "harvest" and room.get("game_state"):
         gs = room["game_state"]
         players = {uid: dict(p, dx=0, dz=0, expires=0, speed=0, online=False)
