@@ -31,7 +31,7 @@ function run(factories) {
     return mod;
   }
   window.landscape = async ({ game, world, state, quality, count, step = 0, compare = false, phase = 0 }) => {
-    const { createScene, ids } = require('ridge/scene');
+    const { createScene, localArt } = require('ridge/scene');
     const { Device } = require('cape/gl');
     const eagle = game === 'eagle' || game === 'falcon';
     const otter = game === 'otter' || game === 'dive';
@@ -67,7 +67,7 @@ function run(factories) {
     });
     const maps = Object.fromEntries(
       await Promise.all(
-        Object.entries({ ...ids, ...art?.textures }).map(async ([id, url]) => {
+        Object.entries({ ...localArt(v), ...art?.textures }).map(async ([id, url]) => {
           const image = new Image();
           image.src = url;
           await image.decode();
@@ -106,11 +106,11 @@ function run(factories) {
     }
     function render(i, level) {
       const start = farm ? state.players[1] : state;
-      const p = { ...start, z: start.z - i * 0.18, yaw: i * 0.012, speed: 4.5 };
+      const p = { ...start, z: start.z - i * 0.18, yaw: (world.vista ? start.yaw : 0) + i * 0.012, speed: 4.5 };
       p.y = v.ground(p.x, p.z);
       const lens = {
         yaw: p.yaw,
-        pitch: -0.14,
+        pitch: world.vista ? world.pitch : -0.14,
         zoom: 1,
         aspect: gl.drawingBufferWidth / gl.drawingBufferHeight,
       };

@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.game import ridge
-from app.game.ridge_scenery import AREAS
+from app.game.ridge_scenery import AREAS, TILTS
 from app.game.ridge_world import World
 
 
@@ -28,11 +28,21 @@ def world(area='songhu'):
     valley.data.update(
         area=area,
         pitch=config['pitch'],
+        framing=[config['pitch'], *TILTS[area]],
         raft=config.get('raft'),
         relief=hashlib.sha256(blob).hexdigest() + '.land',
         name=config['name'],
     )
     return valley
+
+
+@lru_cache(maxsize=len(AREAS))
+def vista(area: str):
+    """供网页读取的压缩远景数据，不涉及账号和行程。"""
+    if area not in AREAS:
+        raise ValueError('没有这个目的地')
+    data = (Path(ridge.__file__).parent / 'ridge_vistas' / (area + '.land')).read_bytes()
+    return data, '"' + hashlib.sha256(data).hexdigest() + '"'
 
 
 def landscape(area: str, relief: str | None):

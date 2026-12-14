@@ -65,6 +65,11 @@ def main():
         page.get_by_test_id('game-card-ridge').tap()
         wait_start()
         tap('areas')
+        page.wait_for_function("""() => {
+          const images=[...document.querySelectorAll('[data-testid^="ridge-preview-"] img')];
+          return images.length===6 && new Set(images.map(e=>e.src)).size===6
+            && images.every(e=>e.complete && e.naturalWidth>=480);
+        }""")
         snap('choices')
         previous = None
         for key, title in MAPS.items():
@@ -109,7 +114,7 @@ def main():
         assert reads[-1].json()['revision']==0 and not reads[-1].json()['trip']['album']
         tap('pause')
         tap('areas')
-        for w,h in ((568,242), (640,320), (710,356), (844,390), (320,568), (390,844), (1194,768)):
+        for w,h in ((568,242), (640,320), (710,356), (844,390), (940,444), (320,568), (390,844), (1194,768)):
             page.set_viewport_size(dict(width=w, height=h))
             page.wait_for_timeout(310)
             bad = page.evaluate("""() => [...document.querySelectorAll('[data-testid^="ridge-area-"]')]
@@ -117,6 +122,18 @@ def main():
               .filter(e=>e.scrollWidth>e.clientWidth+1||e.scrollHeight>e.clientHeight+1)
               .map(e=>e.innerText)""")
             assert not bad, (w,h,bad)
+            stable = page.evaluate("""() => [...document.querySelectorAll('[data-testid^="ridge-progress-"]')]
+              .every(e => {
+                const old=e.innerText, card=e.closest('[data-testid^="ridge-area-"]');
+                const h=e.offsetHeight, total=card.offsetHeight;
+                e.innerText='足迹 8/8　摄影 123456 次';
+                const ok=e.offsetHeight===h && card.offsetHeight===total && e.scrollHeight<=h+1;
+                e.innerText=old;
+                return ok;
+              })""")
+            assert stable, (w,h,'足迹变化引起卡片跳动')
+            if w >= 682:
+                expect(el('area-dunhuang')).to_be_in_viewport(ratio=.99)
             expect(el('close')).to_be_in_viewport()
             snap(str(w))
         page.set_viewport_size(dict(width=844, height=390))

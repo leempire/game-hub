@@ -1,6 +1,7 @@
 """复测三维场景固定路线。不读账号、启动服务或访问外部网络。"""
 
 import argparse
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -19,10 +20,14 @@ from app.game.wild_sky_world import Plateau
 from app.game.wild_falcon_world import Isles
 from app.game.harvest_world import Prairie
 from app.game.wild_world import Range
-from app.game.ridge_world import World
+from app.ridge_map import AREAS, vista, world as ridge_world
 
 
-def data(name):
+def data(name, area='songhu'):
+    if name == 'ridge':
+        region = ridge_world(area)
+        panorama = json.loads(gzip.decompress(vista(area)[0]))
+        return dict(game=name, world={**region.data, 'vista': panorama}, state=ridge.start(region))
     base = (
         "wild_frost"
         if name == "leopard"
@@ -62,8 +67,8 @@ def data(name):
             region=world.data.get("region", "prairie"),
         )
         return dict(game=name, world={**world.data, **harvest.catalog()}, state=harvest.snapshot(gs))
-    region, game = (Range(raw), wild) if name == "wild" else (World(raw), ridge)
-    return dict(game=name, world=region.data, state=game.start(region))
+    region = Range(raw)
+    return dict(game=name, world=region.data, state=wild.start(region))
 
 
 def serve(route):
@@ -102,6 +107,7 @@ def main():
     )
     parser.add_argument("--compare", action="store_true", help="原始分辨率和指定档位按 ABBA 顺序各测试两轮")
     parser.add_argument("--phase", type=int, choices=range(4), default=0, help="野境的白昼、黄昏、星夜、黎明")
+    parser.add_argument("--area", choices=AREAS.keys(), default="songhu", help="雾岭行记目的地")
     opts = parser.parse_args()
     if not 5 <= opts.frames <= 300:
         parser.error("帧数应为 5 到 300")
@@ -128,7 +134,7 @@ def main():
                 "rail",
             ]
         ):
-            scene = data(name)
+            scene = data(name, opts.area)
             for quality in [opts.quality] if opts.quality else ["low", "high"]:
                 page = browser.new_page(viewport=dict(width=844, height=390))
                 page.route("**/*", serve)

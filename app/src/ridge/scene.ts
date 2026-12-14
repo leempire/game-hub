@@ -1,16 +1,22 @@
 import type { Device, MapSource, Program, BufferSet, Target } from '../cape/gl';
 import { identity, norm, dot, sub, type Mat, type V3 } from '../cape/space';
 import { camera, lightCamera, sunlight, type Frame, type Quality } from './view';
-import { landMap, mountains, waterways, breeze } from './terrain';
+import { landMap, mountains, waterways, breeze, skyline } from './terrain';
 import { frustum, type Visible } from './clip';
 import type { Valley } from './world';
+import { cascade, streamV, streamF } from './cascade';
 import { places, boulders } from './places';
 import { animalModel, animalRig } from './animals';
 import { ranger, stride } from './ranger';
 import { forest } from './forest';
+import { groundcover, groundV, groundF } from './groundcover';
 import * as shader from './shaders';
+import { strata } from './strata';
+import { canopies, paintFloor, woodland, woodlandV, woodlandF } from './woodland';
+import { bedrockV, bedrockF } from './geology';
 import { auxiliaryScale } from './budget';
 import { resolution } from './resolve';
+import { riverF, mirrorWeight } from './ripples';
 
 export const ids = {
   crag: require('../../assets/ridge/rock_face_04_diff_1k.jpg'),
@@ -25,7 +31,36 @@ export const ids = {
   flora: require('../../assets/ridge/flora.png'),
   clouds: require('../../assets/cape/clouds.jpg'),
 };
-export type Textures = Record<keyof typeof ids, MapSource> & { coat?: MapSource; grain?: MapSource };
+export type Textures = Record<Exclude<keyof typeof ids, 'snow'>, MapSource> & {
+  snow?: MapSource;
+  coat?: MapSource;
+  grain?: MapSource;
+  bedrock?: MapSource;
+  underwood?: MapSource;
+};
+
+// 只为当前地貌解码一组材质，最重的区域也保持在 16 个纹理单元内。
+export function localArt(v: Valley) {
+  const { area, vista } = v.data;
+  const trees =
+    area === 'guilin' || area === 'dunhuang'
+      ? require('../../assets/ridge_trips/grove.webp')
+      : ids.trees;
+  if (!vista) return { ...ids, trees };
+  const bedrock =
+    area === 'guilin' || area === 'wuling'
+      ? require('../../assets/ridge_trips/scarp.webp')
+      : area === 'dunhuang'
+        ? require('../../assets/ridge_trips/aeolian.webp')
+        : require('../../assets/ridge_trips/erratic.webp');
+  const { snow, ...common } = ids;
+  return {
+    ...common,
+    trees,
+    bedrock,
+    ...(area === 'yamdrok' ? {} : { underwood: require('../../assets/ridge_trips/underwood.webp') }),
+  };
+}
 export interface Actor {
   x: number;
   y: number;
@@ -143,9 +178,11 @@ export async function createScene(
   const gl = device.gl,
     high = quality === 'high';
   const area = v.data.area;
+  const vista = skyline(v.data.vista, v.side);
   const grove = area === 'guilin' || area === 'dunhuang';
   const midday =
     art?.sun ??
+    v.data.vista?.sun ??
     (area === 'dunhuang'
       ? norm([-0.89, 0.43, 0.24])
       : area === 'wuling'
@@ -171,6 +208,12 @@ export async function createScene(
   const size = art?.lake ? (high ? 768 : 384) : high ? 1280 : 640;
   const shadowMap = device.target(size, size, true);
   const mirror = device.target(high ? 640 : 320, high ? 360 : 180);
+  if (vista) await progress(29);
+  const shape = strata(v);
+  const woods = woodland(v, shape);
+  const floor = landMap(v, vista);
+  paintFloor(woods, floor, v, midday);
+  if (vista) await progress(33);
   const maps = {
     ...Object.fromEntries(
       Object.entries(images).map(([key, source]) => [
@@ -179,11 +222,11 @@ export async function createScene(
           source,
           0,
           0,
-          !['trees', 'flora', 'needle', 'needleAlpha', 'grain'].includes(key),
+          !['trees', 'underwood', 'flora', 'needle', 'needleAlpha', 'grain'].includes(key),
         ),
       ]),
     ),
-    map: device.texture(landMap(v), v.side, v.side, false),
+    map: device.texture(floor, v.side, v.side, false),
     noiseTex: device.texture(breeze(), 256, 256),
     shadowMap: shadowMap.texture,
     image: mirror.texture,
@@ -192,12 +235,18 @@ export async function createScene(
   const units = Object.fromEntries(entries.map(([k], i) => [k, i]));
   const program = (a: string, b: string) => {
     const flags =
+      (vista ? '#define VISTA\n' : '') +
       (grouped ? '#define TRIP_PARTY\n' : '') +
       (zone ? '#define ' + zone + '\n' : '') +
       (art?.frost ? '#define FROST\n' : '') +
       (art?.lake ? '#define LAKE\n' : '') +
       (art?.diurnal ? '#define TWILIGHT\n' : '');
-    const p = device.program(a, flags ? b.replace(shader.head, shader.head + flags) : b);
+    const define = (source: string, fragment = false) =>
+      source.replace(
+        shader.head,
+        shader.head + flags + (vista && fragment ? '#define PIXEL_SKY\n' : ''),
+      );
+    const p = device.program(define(a), define(b, true));
     p.samplers(units);
     p.pair('region', v.side * v.step, v.step * v.half);
     p.set('pixel', 1 / size);
@@ -210,23 +259,27 @@ export async function createScene(
   await progress(36);
   const sky = program(shader.skyV, shader.skyF);
   // 主视角地表在水面以上始终不透明，保留移动 GPU 的提前深度测试。
-  const clipped = program(shader.landV, shader.landF);
-  const solid = program(
-    shader.landV,
-    shader.landF.replace(shader.head, shader.head + '#define LAND_OPAQUE\n'),
-  );
-  const terrainShadow = program(shader.landV, shader.shadowF);
+  const surface = vista ? bedrockF : shader.landF;
+  const terrainV = vista ? bedrockV : shader.landV;
+  const clipped = program(terrainV, surface);
+  const solid = program(terrainV, surface.replace(shader.head, shader.head + '#define LAND_OPAQUE\n'));
+  const terrainShadow = program(terrainV, shader.shadowF);
+  const groveProgram = woods ? program(woodlandV, woodlandF) : undefined;
   const leaves = program(shader.plantV, shader.plantF),
     treeShadow = program(shader.plantV, shader.plantShadowF);
   const figure = program(shader.figureV, shader.figureF),
     figureShadow = program(shader.figureV, shader.shadowF);
-  const water = program(shader.waterV, shader.waterF);
+  const water = program(shader.waterV, vista ? riverF : shader.waterF);
   const quad = device.buffer(new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), [2]);
   const scale = resolution(device, quad, art ? 16 : 24);
   await progress(54);
-  const hills = mountains(device, v);
+  const hills = mountains(device, v, vista, shape);
   const lake = waterways(device, v);
   await progress(72);
+  const verge = vista
+    ? { program: program(groundV, groundF), surface: groundcover(device, v, high) }
+    : undefined;
+  const upper = canopies(device, woods);
   const trees = forest(
     device,
     v,
@@ -236,6 +289,10 @@ export async function createScene(
     art?.plateau,
   );
   await progress(81);
+  const falls =
+    !art && (!area || area === 'songhu')
+      ? { mesh: cascade(device), program: program(streamV, streamF) }
+      : undefined;
   const buildings = art ? null : places(device, v);
   await progress(85);
   const rocks = boulders(device, v);
@@ -306,13 +363,20 @@ export async function createScene(
       program.matrix('vp', vp);
       program.matrix('lightVP', light.vp);
       program.vec('eye', eye);
+      if (vista) program.vec('observer', main.eye);
       program.vec('sun', sun);
       if (frame.light) program.vec('tint', frame.light.tint);
       program.set('time', time);
       program.set('shadowArea', shadowArea);
       program.set('mirror', reflected ? 1 : 0);
     }
-    const plants = (shadow: boolean) => {
+    const plants = (shadow: boolean, visible: Visible) => {
+      if (!shadow && upper && groveProgram) {
+        activate(groveProgram);
+        groveProgram.vec('visitor', main.eye);
+        groveProgram.set('range', trees.range);
+        upper(visible);
+      }
       const program = shadow ? treeShadow : leaves;
       activate(program);
       program.vec('visitor', main.eye);
@@ -358,12 +422,13 @@ export async function createScene(
         submerged ? 'mirror' : undefined,
         art?.lake ? light.radius + 2 : Infinity,
       );
-      if (!submerged) plants(true);
+      if (!submerged) plants(true, shadowVisible);
     }
     figures(true, shadowVisible);
     scale.discard();
     device.useTex(units.shadowMap, maps.shadowMap);
     const waterInFrame = !submerged && lake.visible(mainVisible);
+    const mirrorMix = vista ? mirrorWeight(main.eye[1]) : 1;
     const aspectWidth = Math.min(width, Math.round(height * aspect)),
       aspectHeight = Math.min(height, Math.round(width / aspect));
     function draw(cam: typeof main, visible: Visible, reflect: boolean) {
@@ -412,12 +477,16 @@ export async function createScene(
         );
       } else {
         // 瘦长石峰和扭曲河岸在远处也保留轮廓，倒影略降一档。
-        const detail = zone === 'PILLARS' ? 3.04 : zone ? 1.42 : 1;
+        const reduced = !!vista && (reflect || !high || level >= 2);
+        const detail = zone === 'PILLARS' ? (reduced ? 2.22 : 3.04) : zone ? (reduced ? 1.08 : 1.42) : 1;
+        if (vista && !reflect) gl.enable(gl.CULL_FACE);
         hills.draw(
           visible,
           main.eye,
-          detail * (reflect ? 0.47 : high ? Math.min(3, shot?.zoom ?? frame.lens.zoom) * 1.36 : 1),
+          detail *
+            (reflect ? 0.47 : high && !reduced ? Math.min(3, shot?.zoom ?? frame.lens.zoom) * 1.36 : 1),
         );
+        if (vista && !reflect) gl.disable(gl.CULL_FACE);
       }
       // 先有地表深度，让天空和水下光束只在露出的天空区域求值。
       activate(sky);
@@ -429,21 +498,36 @@ export async function createScene(
       gl.depthMask(true);
       figures(false, visible);
       if (!reflect && field) field(vp, eye, frame, visible, sun, light.vp, shadowArea);
-      if (!submerged) plants(false);
+      if (!submerged) plants(false, visible);
+      if (!reflect && verge) {
+        activate(verge.program);
+        verge.program.set('range', verge.surface.range);
+        verge.surface.draw(main.eye, visible);
+      }
       if (!reflect && waterInFrame) {
         activate(water);
         water.set('mirrorArea', area);
+        if (vista) water.set('mirrorMix', mirrorMix);
         water.matrix('reflectedVP', previous?.vp ?? reflection.vp);
         water.four('wake', p.x, p.z, 0, hide || p.y > 0.12 ? 0 : 1);
-        if (art?.lake) {
+        if (art?.lake || vista) {
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         }
         lake.draw();
-        if (art?.lake) gl.disable(gl.BLEND);
+        if (art?.lake || vista) gl.disable(gl.BLEND);
+      }
+      if (falls && visible(-231, 16, -39, 22)) {
+        activate(falls.program);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        device.draw(falls.mesh);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
       }
     }
-    if (waterInFrame) {
+    if (waterInFrame && mirrorMix > 0) {
       // 以记录倒影时的投影矩阵采样，微小位移不会让岸线和水中倒影错开。
       // 镜头大幅转向、切换焦距、回看照片或临水时更频繁地更新。
       const delta = previous ? sub(main.eye, previous.eye) : null;

@@ -1,4 +1,5 @@
 """雾岭行记全目的地的地面、相机、资源协议与分区回执。"""
+import base64
 import gzip
 import hashlib
 import json
@@ -124,3 +125,36 @@ def test_separate_progress_by_destination_and_user(client):
         clean = client.get(url,params=params,headers=other[2]).json()
         assert not clean['trip']['shots'] and not any(a['found'] for a in clean['world']['areas'])
     assert client.get(url,headers=auth).json()['trip'] == saved['songhu']['trip']
+
+
+def test_vistas_are_authenticated_cacheable_and_independent_of_saves(client):
+    url = '/api/ridge/vistas/'
+    assert client.get(url+'songhu').status_code in (401, 403)
+    _, _, auth = user(client, 'viewpoint')
+    assert client.get(url+'unknown', headers=auth).status_code == 422
+    tags = set()
+    for area in AREAS:
+        raw = (Path(ridge.__file__).parent / 'ridge_vistas' / (area+'.land')).read_bytes()
+        tag = '"' + hashlib.sha256(raw).hexdigest() + '"'
+        response = client.get(url+area, headers={**auth, 'If-None-Match': '"old"'})
+        assert response.status_code == 200
+        assert response.headers['etag'] == tag and tag not in tags
+        tags.add(tag)
+        assert response.headers['content-encoding'] == 'gzip'
+        assert 'private' in response.headers['cache-control']
+        assert response.content == gzip.decompress(raw)
+        assert len(response.content) <= 2**21
+        atlas = response.json()
+        assert set(atlas) == {'version', 'extra', 'growth', 'sun', 'light', 'elevations'}
+        assert atlas['version'] == 1 and atlas['extra'] == 144 and 0 < atlas['growth'] < .2
+        assert math.isclose(math.hypot(*atlas['sun']), 1) and atlas['sun'][1] > 0
+        side = 385 + 2*atlas['extra']
+        light = base64.b64decode(atlas['light'], validate=True)
+        assert len(light) == 2*side**2 and 0 <= min(light) < max(light) <= 31
+        assert len(base64.b64decode(atlas['elevations'], validate=True)) == 2*(side**2-385**2)
+        hit = client.get(url+area, headers={**auth, 'If-None-Match': tag})
+        assert hit.status_code == 304 and hit.content == b'' and hit.headers['etag'] == tag
+        w = world(area).data
+        assert len(w['framing']) == len(w['places']) and w['framing'][0] == w['pitch']
+        assert all(-1.28 <= p <= 1.28 for p in w['framing'])
+        assert 'vista' not in w and w['relief'] != tag[1:-1]+'.land'

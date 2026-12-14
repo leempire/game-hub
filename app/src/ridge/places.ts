@@ -1,3 +1,4 @@
+import { creek } from './banks';
 import type { BufferSet, Device } from '../cape/gl';
 import { seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, tint } from './sculpt';
@@ -165,34 +166,49 @@ function pier(m: Sculpt, v: Valley) {
 
 function falls(m: Sculpt, v: Valley) {
   const rng = seeded(133);
-  for (let i = 0; i < 47; i++) {
-    const z = -44.91 + i * 0.25;
-    const width = 0.22 + rng() * 0.271;
-    const path: V3[] = [];
-    for (let j = 0; j <= 11; j++) {
-      const t = j / 11;
-      path.push([
-        -234.6 + 12.92 * t + Math.sin(t * 9 + z) * 0.294,
-        32.13 - 30.82 * t * t,
-        z + 0.28 * Math.sin(8 * t + i * 0.3),
-      ]);
-    }
-    for (let j = 0; j < path.length - 1; j++) {
-      const [a, b, c] = path[j],
-        [x, y, w] = path[j + 1];
-      m.panel([a, b, c], [a, b, c + width], [x, y, w + width], [x, y, w], 0xdaeeed, M.Cascade);
-    }
-    const x = -221.91 + rng() * 2;
-    m.ellipsoid([x, v.height(x, z), z], [1.1 * rng(), 0.16 + rng() * 0.57, 0.76], 0xefefef, M.Foam, 8);
+  for (let i = 0; i < 34; i++) {
+    const x = -228.62 + rng() * 3.1,
+      z = -44.617 + rng() * 11.26;
+    m.ellipsoid(
+      [x, v.height(x, z) + 0.053, z],
+      [1.21 * rng() + 0.41, 0.063 + rng() * 0.17, 0.27 + rng() * 0.626],
+      0xefefef,
+      M.Foam,
+      8,
+    );
   }
-  for (let i = 0; i < 33; i++) {
-    const x = -224 + i * 1.66;
-    const dy = (a: number, z: number): V3 => [a, v.height(a, z) + 0.112, z];
+  for (let i = 0; i < 124; i++) {
+    const x = -240.21 + 20 * rng(),
+      z = -48 + rng() * 19;
+    const y = v.height(x, z);
+    const part = z > -44.6 && z < -41.5;
+    const size = (part ? 0.64 : 1) * (0.34 + rng() ** 1.7 * 2.779);
+    if (x > -225 && Math.abs(z + 39) < 3) continue;
+    m.ellipsoid(
+      [x, y - 0.076, z],
+      [size, size * (0.58 + rng() * 0.45), size * 0.78],
+      tint(0xa8bbac, 0.521 + 0.537 * rng()),
+      M.Boulder,
+      9,
+      0.69,
+    );
+  }
+  const bank = (x: number, f: number): V3 => {
+    const z = creek(x, f);
+    return [x, v.height(x, z) + 0.097, z];
+  };
+  for (let i = 0; i < 58; i++)
     for (let j = -4; j < 4; j++) {
-      const z = -39 + j;
-      m.panel(dy(x, z), dy(x, z + 1), dy(x + 1.67, z + 1), dy(x + 1.67, z), 0x589693, M.Cascade);
+      const x = -228 + i * 0.97;
+      m.panel(
+        bank(x, j / 4),
+        bank(x, (j + 1) / 4),
+        bank(x + 0.97, (j + 1) / 4),
+        bank(x + 0.97, j / 4),
+        0x589693,
+        M.Cascade,
+      );
     }
-  }
 }
 
 function marker(m: Sculpt, alpine: boolean) {
@@ -220,6 +236,56 @@ function marker(m: Sculpt, alpine: boolean) {
   }
 }
 
+// 观景台两侧的小碎石沿着实测地表埋入，留出路口和正中的相机视野。
+function ledge(m: Sculpt, v: Valley) {
+  const origin = v.data.places[0],
+    area = v.data.area;
+  const originHeight = v.height(origin.x, origin.z);
+  const rand = seeded(area === 'wuling' ? 8662 : area === 'yamdrok' ? 14256 : 727);
+  const c = Math.cos(origin.yaw),
+    s = Math.sin(origin.yaw);
+  for (const side of [-1, 1]) {
+    const broad = area === 'kanas' ? side < 0 : side > 0;
+    const across = side * ((broad ? 3.66 : 2.94) + rand() * 0.4);
+    for (let i = 0; i < 22; i++) {
+      const offset = across + (rand() - 0.5) * (i > 4 ? 4.3 : 1.84);
+      if (Math.abs(offset) < 1.62) continue;
+      const near = rand() * (i > 4 ? 3.31 : 1.2) - 0.93;
+      const x = origin.x + offset * c + near * s,
+        z = origin.z + offset * s - near * c;
+      const y = v.height(x, z);
+      if (y < originHeight - 1.28) continue;
+      const r =
+        (i === 0 ? 0.82 : i < 4 ? 0.25 + rand() * 0.28 : 0.058 + rand() ** 2 * 0.155) *
+        (broad ? 1.23 : 0.768);
+      const flat = area === 'wuling' ? 0.393 : 0.523;
+      m.at(
+        [x, y - r * 0.198, z],
+        rand() * 2.7,
+        () => {
+          const color = area === 'yamdrok' ? 0xfce1bb : area === 'wuling' ? 0xcaccbc : 0xf0e9d9;
+          m.shape(
+            [
+              [-0.59 * r, 0.63 * r, 0.65 * r],
+              [0.057 * r, 1.12 * r, 0.77 * r],
+              [flat * r, 0.807 * r, 0.478 * r],
+              [flat * 1.18 * r, 0.425 * r, 0.342 * r, 0.113 * r],
+              [flat * 1.21 * r, 0.006 * r, 0.006 * r, 0.183 * r],
+            ],
+            tint(color, 0.736 + rand() * 0.36),
+            M.Boulder,
+            9,
+            0.622,
+            0.156,
+          );
+        },
+        rand() * 0.31 - 0.17,
+        rand() * 0.23 - 0.136,
+      );
+    }
+  }
+}
+
 export function places(device: Device, v: Valley) {
   const list: { mesh: BufferSet; x: number; y: number; z: number; r: number }[] = [];
   const add = (m: Sculpt, x: number, z: number, r: number) => {
@@ -242,6 +308,11 @@ export function places(device: Device, v: Valley) {
     falls(waterfall, v);
     add(waterfall, -203, -39, 51);
   }
+  if (v.data.vista && ['kanas', 'yamdrok', 'wuling'].includes(v.data.area ?? '')) {
+    const m = new Sculpt();
+    ledge(m, v);
+    add(m, v.data.places[0].x, v.data.places[0].z, 9);
+  }
   if (v.data.raft) {
     const [x, z, yaw] = v.data.raft;
     const vessel = new Sculpt();
@@ -250,8 +321,10 @@ export function places(device: Device, v: Valley) {
   }
   for (const [i, p] of v.data.places.entries()) {
     const m = new Sculpt();
-    const x = p.x + (i === 0 ? -3.01 : 2.92),
-      z = p.z + (i === 0 ? -2.7 : 2.91);
+    // 路标位于观景方向的侧后方，避免遮住第一视角取景。
+    const side = i === 0 ? -4.1 : 4.26;
+    const x = p.x + side * Math.cos(p.yaw) - 2.65 * Math.sin(p.yaw),
+      z = p.z + 2.65 * Math.cos(p.yaw) + side * Math.sin(p.yaw);
     if (v.height(x, z) < -0.06) continue;
     m.at([x, v.height(x, z), z], p.yaw + 0.18, () =>
       v.data.area === 'yamdrok' ? cairn(m) : marker(m, i === 3),

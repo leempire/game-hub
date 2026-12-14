@@ -1,4 +1,5 @@
 // WebGL2 和 OpenGL ES 3 共享的实时材质。照明先将漫反射近似转到线性空间。
+import { weather } from './weather';
 export const head = `#version 300 es
 precision highp float;
 precision highp int;
@@ -20,6 +21,7 @@ uniform sampler2D map, noiseTex, clouds;
 float sat(float x){return clamp(x,0.,1.);}
 vec2 mapUV(vec2 x){return x/region.x+.5;}
 float noise(vec2 p){return texture(noiseTex,p).b;}
+${weather}
 vec3 horizon(vec3 d){
   float glow=pow(max(0.,dot(d,sun)),6.);
   vec3 clearSky=mix(vec3(.712,.817,.889),vec3(1.,.866,.696),glow*.82);
@@ -104,6 +106,9 @@ vec3 atmosphere(vec3 col,vec3 p){
     return col;
   }
 #endif
+#ifdef VISTA
+  return depthHaze(col,p,d,dist);
+#else
   float fog=.00104*mix(1.19,.69,smoothstep(5.,264.,max(0.,p.y)*.63+max(0.,eye.y)*.37));
   if(plateau>.5)fog=mix(.00143,.00182,smoothstep(44.,232.,eye.y));
   vec3 air=vec3(.52,.691,.818);
@@ -129,8 +134,12 @@ vec3 atmosphere(vec3 col,vec3 p){
   float t=1.-exp(-pow(dist*fog,1.17));
   vec3 haze=mix(horizon(d),air,smoothstep(.04,.6,d.y)*.56);
   return mix(col,haze,t);
+#endif
 }
 vec3 sky(vec3 d){
+#ifdef VISTA
+  return openSky(d);
+#else
 #ifdef LAKE
   if(eye.y<0. && mirror<.5)return ceiling(d);
 #endif
@@ -184,6 +193,7 @@ vec3 sky(vec3 d){
 #endif
   c+=disk*shine;
   return c;
+#endif
 }
 `;
 
@@ -209,11 +219,25 @@ float visibility(vec3 p,vec3 n){
 vec3 illuminate(vec3 albedo,vec3 n,vec3 p,float ao,float shade,float back){
   float skyLight=n.y*.5+.5;
   float diffuse=max(0.,dot(n,sun));
+#ifdef VISTA
+  vec3 indirect=mix(vec3(.224,.143,.105),vec3(.259,.373,.603),skyLight)*ao;
+  vec3 direct=vec3(1.726,1.379,.981)*shade*(diffuse+back);
+#ifdef OASIS
+  direct*=vec3(1.131,.97,.832);
+  indirect*=vec3(.974,.781,.692);
+#elif defined(KARST) || defined(PILLARS)
+  direct*=vec3(1.087,1.06,.971);
+  indirect*=vec3(1.11,1.217,1.089);
+  // 林下仍可见散射天光，脚下接触阴影只在近景保留暗部。
+  indirect+=vec3(.083,.102,.09)*(1.-shade)*smoothstep(.0,.45,ao);
+#endif
+#else
   vec3 indirect=mix(vec3(.152,.14,.119),vec3(.382,.478,.656),skyLight)*ao;
   vec3 direct=vec3(1.47,1.256,.941)*shade*(diffuse+back);
 #ifdef TWILIGHT
   direct*=dayTone(vec3(1.),vec3(1.16,.527,.246),vec3(.217,.334,.668),vec3(1.14,.734,.567));
   indirect*=dayTone(vec3(1.),vec3(.699,.537,.667),vec3(.14,.214,.312),vec3(.773,.688,.937));
+#endif
 #endif
   vec3 color=albedo*albedo*(indirect+direct);
   vec3 value=sqrt(color/(.888+.238*color));
@@ -255,7 +279,7 @@ void main(){
 }
 `;
 
-const rock = `
+export const rock = `
 uniform sampler2D crag, cragNormal;
 vec3 stone(vec3 p,vec3 n,out vec3 bump){
   vec3 w=pow(abs(n),vec3(4.));w/=max(.001,w.x+w.y+w.z);
@@ -630,14 +654,22 @@ vec3 sampleLeaf(){
     if(broadleaf>.5){
       vec4 t=texture(trees,uv);
       if(t.a*density<.548)discard;
+#if defined(KARST) || defined(OASIS)
+      if(abs(uv.x-.5)<.024)discard;
+#endif
       return t.rgb;
     }
     if(texture(needleAlpha,uv).r*density<.228)discard;
     return texture(needle,uv).rgb;
   }
   if(info.x<2.5){
+#ifdef VISTA
+    vec4 t=texture(flora,uv,-2.13);
+    if(t.a<.491)discard;
+#else
     vec4 t=texture(flora,uv);
     if(t.a<.311)discard;
+#endif
     return t.rgb;
   }
   if(density<.235)discard;
@@ -665,8 +697,8 @@ void main(){
   float f=local.y/info.z;
 #ifdef ALTAI
   if(info.x<1.5){
-    float yellow=smoothstep(.46,.71,noise((p.xz-local.xz)*.0045)+.37*(info.y-.91));
-    color=mix(color, vec3(.975,.612,.134)*(.232+color.g*1.46),yellow);
+    float yellow=smoothstep(.396,.701,noise((p.xz-local.xz)*.0045)+.421*(info.y-.91));
+    color=mix(color, vec3(.981,.576,.121)*(.181+color.g*1.34),yellow);
   }
 #elif defined(TIBET)
   if(info.x>1.5&&info.x<2.5)color*=vec3(1.29,1.,.693);
@@ -696,7 +728,20 @@ void main(){
   }else if(info.x<2.5){
     n=normalize(vec3(local.x*.84,info.z,local.z*.84));
     color*=mix(vec3(.51,.708,.737),vec3(.825,.933,.856),sat(f*1.4));
+#ifdef VISTA
+    float leaf=1.-step(.5,info.w);
+    color=mix(color,mix(color,vec3(dot(color,vec3(.31,.54,.15))),.397),.86);
+    color*=mix(vec3(.977,.862,.842),vec3(.756,.722,.637),leaf);
+#ifdef TIBET
+    color*=vec3(1.27,1.01,.83);
+#elif defined(ALTAI)
+    color*=vec3(1.427,1.011,.74);
+#elif defined(KARST) || defined(PILLARS)
+    color*=vec3(.77,.88,.921);
+#endif
+#else
     if(autumn>.5)color*=vec3(1.52,1.04,.81);
+#endif
     ao=.41+.58*smoothstep(.0,.68,f);back=.119;
   }else{
     n=normalize(vec3(local.x,.008,local.z));
@@ -704,6 +749,9 @@ void main(){
     ao=.8;back=.0;
   }
   float shade=visibility(p,n);
+#ifdef VISTA
+  shade*=mix(.165,1.,texture(map,mapUV(p.xz)).a);
+#endif
   frag=vec4(illuminate(color,n,p,ao,shade,back),1.);
 }
 `;
@@ -845,6 +893,9 @@ void main(){
     ao=clamp(.94+normal.y*.129,.64,1.);
   }
   float shade=visibility(p,normal);
+#ifdef VISTA
+  shade*=mix(.21,1.,texture(map,mapUV(p.xz)).a);
+#endif
   vec3 lit=illuminate(color,normal,p,ao,shade,0.);
   float specular=pow(sat(dot(normal,normalize(toward+sun))),spec)*shade;
   lit+=gloss*(specular*vec3(1.,.903,.801)+rim*vec3(.151,.236,.299));
@@ -862,7 +913,16 @@ void main(){
   if(k==11||k==12){
     float m=noise(vec2(p.z*.37,p.y*.056+time*.381));
     float h=noise(vec2(p.z*.81,p.y*.24+time*1.36));
+#ifdef VISTA
+    float water=noise(vec2((p.x-time*3.23)*.122,p.z*.473));
+    float splash=exp(-.27*abs(p.x+227.));
+    float foam=k==12?.72+.26*h:sat(.72*splash+water*.38+m*.13);
+    vec3 pool=mix(vec3(.061,.212,.219),vec3(.286,.489,.519),sky(normalize(reflect(-toward,normal))).b*water);
+    lit=mix(pool,vec3(.886,.949,1.034),foam);
+    lit*=.81+.198*shade;
+#else
     lit=mix(vec3(.276,.656,.711),vec3(.957,.992,1.),k==12?.96:sat(m*.78+h*.56));
+#endif
     lit=atmosphere(lit,p);
   }
 #ifdef TWILIGHT

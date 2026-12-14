@@ -54,10 +54,14 @@ function compile({ generate = false, publish = false, directory = destination } 
   // 每份压缩地形直接取自服务端的离线构建产物，安卓和服务端共享同一份二进制。
   const relief = {};
   const hills = path.resolve(__dirname, '../server/app/game/ridge_maps');
-  const lands = fs.readdirSync(hills).filter(f => /^[a-z]+\.land$/.test(f)).sort().map(f => path.join(hills,f));
+  const vistas = {};
+  const ranges = path.resolve(__dirname, '../server/app/game/ridge_vistas');
+  const lands = [hills, ranges].flatMap(folder => fs.readdirSync(folder)
+    .filter(f => /^[a-z]+\.land$/.test(f)).sort().map(f => path.join(folder, f)));
   for (const file of [...collect(), ...lands]) {
     const terrain = path.extname(file) === '.land';
-    const key = terrain ? 'ridge_trips/'+path.basename(file) : path.relative(media, file).split(path.sep).join('/');
+    const vista = path.dirname(file) === ranges;
+    const key = terrain ? (vista ? 'ridge_trips/vistas/' : 'ridge_trips/')+path.basename(file) : path.relative(media, file).split(path.sep).join('/');
     const games = Object.keys(groups).filter(game => groups[game].some(group => contains(group, key)));
     if (!games.length) continue;
     const bytes = fs.readFileSync(file);
@@ -65,7 +69,7 @@ function compile({ generate = false, publish = false, directory = destination } 
     const name = digest(bytes) + ext;
     for (const game of games) packs[game][name] = bytes.length;
     const size = terrain ? null : getAssetSize(ext.slice(1), bytes, file);
-    if (terrain) relief[path.basename(key, ext)] = name;
+    if (terrain) (vista ? vistas : relief)[path.basename(key, ext)] = name;
     const target = path.join(output, name + '.js');
     files.set(file, { key, name, size, target, games });
     if (generate && !terrain) {
@@ -79,8 +83,9 @@ function compile({ generate = false, publish = false, directory = destination } 
     if (!Object.keys(items).length) throw Error('资源包为空 ' + game);
   }
   if (generate) atomicWrite(path.join(output, 'manifest.json'), JSON.stringify(packs) + '\n');
+  if (generate) atomicWrite(path.join(output, 'vistas.json'), JSON.stringify(vistas) + '\n');
   if (generate) atomicWrite(path.join(output, 'relief.json'), JSON.stringify(relief) + '\n');
-  return { packs, files, relief };
+  return { packs, files, relief, vistas };
 }
 
 if (require.main === module) {
