@@ -13,12 +13,16 @@ class Score:
         self.details = details
         self.events = []
         self.lead_hit = False
+        self.penalty = 1
 
     def record(self, label, change, card=0, key='', repeated=False):
         self.lead_hit |= repeated
         if self.details:
             self.events.append(dict(label=label, change=change, card=card, key=key,
-                                    chips=self.chips, mult=self.mult))
+                                    chips=self.chips, mult=self.mult, subtotal=self.subtotal()))
+
+    def subtotal(self):
+        return self.chips * self.mult // (100 * self.penalty)
 
     def bonus(self, value, label, card=0, key='', repeated=False):
         if value == NONE:
@@ -156,9 +160,8 @@ def evaluate(g, selected, lead='', details=True):
     if boss == 'curfew' and not g['played']:
         score.chips //= 2
         score.record('宵禁', '底分减半')
-    result = score.chips * score.mult // 100
     if boss == 'repeat' and g['played'] and g['played'][-1] == hand:
-        result //= 2
+        score.penalty = 2
         score.record('旧戏', '得分减半')
     charge = min(RULES['charge'], g['charge'] - bool(lead) + (lights >= 2))
     if len(chosen) == 1 and not g['soloed'] and 'bat' in masks:
@@ -167,5 +170,5 @@ def evaluate(g, selected, lead='', details=True):
     if lights >= 2:
         score.record('脚灯共鸣', f'回声 {charge}/{RULES["charge"]}')
     return dict(hand=hand, level=level, base=base, rate=mult, cards=[c['id'] for c in cards],
-                chips=score.chips, mult=score.mult, points=result, income=score.income, growth=growth,
+                chips=score.chips, mult=score.mult, points=score.subtotal(), income=score.income, growth=growth,
                 lead=lead, leadHit=score.lead_hit, charge=charge, lights=lights, events=score.events)

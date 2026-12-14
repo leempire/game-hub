@@ -117,7 +117,16 @@ def test_boss_effects():
     g.update(boss='curfew')
     assert tour.preview(g, [1])['chips'] == (7 + 10 + 4 + 26) // 2
     g.update(boss='repeat', played=['high'])
-    assert tour.preview(g, [1])['points'] == (7 + 10 + 4 + 26) // 2
+    single = tour.preview(g, [1])
+    assert single['points'] == (7 + 10 + 4 + 26) // 2
+    assert single['events'][-2]['subtotal'] == 47
+    assert single['events'][-1]['subtotal'] == single['points']
+    assert _safe(single)['gap'] == str(10**50 - single['points'])
+    # 后续回声行也必须保留“旧戏”的半分，不能回跳到未扣分时。
+    g = table('JJ', boss='repeat', lamp=0, played=['pair'], suits='00')
+    receipt = tour.preview(g, [1, 2])
+    assert receipt['events'][-1]['label'] == '脚灯共鸣'
+    assert receipt['events'][-1]['subtotal'] == receipt['points']
     g = table('23456', 'coal', boss='letter')
     with pytest.raises(ValueError):
         tour.preview(g, [1, 2, 3, 4, 5])
@@ -155,6 +164,7 @@ def test_art_book_all_lead_abilities_activate():
             if out['leadHit'] and out['points'] > basic['points']:
                 assert any(e['key'] == key and '领演' in e['label'] for e in out['events'])
                 assert out['points'] == evaluate(g, ids, key, False)['points']
+                assert out['events'][-1]['subtotal'] == out['points']
                 break
         else:
             failed.append(key)

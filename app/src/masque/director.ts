@@ -78,7 +78,7 @@ function usePreview(data: Load | undefined, token: string, cards: number[], lead
   };
 }
 
-type Clip = { next: Load; receipt: Receipt; step: number };
+type Clip = { next: Load; receipt: Receipt; step: number; paused: boolean };
 
 export function useDirector(token: string, shape: Geometry) {
   const { opts, change, cue, speed, reduced } = usePrefs();
@@ -170,13 +170,28 @@ export function useDirector(token: string, shape: Geometry) {
     if (clip) finish(clip.next);
   }
 
+  // 每步查看只移动本地游标，整手在播放前已经落盘。
+  function stepClip(by: number) {
+    animate(old => old && { ...old, paused: true,
+      step: Math.min(old.receipt.events.length, Math.max(0, old.step + by)) });
+  }
+  function pauseClip() {
+    animate(old => old && { ...old, paused: !old.paused });
+  }
+
   useEffect(() => {
     if (!clip) return;
     const { next, receipt, step } = clip;
+    if (!speed) {
+      const clearClip = setTimeout(() => finish(next), 0);
+      return () => clearTimeout(clearClip);
+    }
+    if (clip.paused) return;
     const events = receipt.events;
     const end = step >= events.length - 1;
     const stop = step >= events.length;
-    const duration = end ? stop ? 300 : 155 : Math.min(165, 2140 / events.length);
+    // 长连锁至多播约 23 段，让每个显示出来的变化有可读时间。
+    const duration = end ? stop ? 410 : 190 : Math.max(104, Math.min(192, 2580 / events.length));
     const timer = setTimeout(() => {
       if (stop) {
         cue(next.run?.phase === 'show' ? 'deal' : next.run?.phase === 'end' ? 'bow' : 'pass');
@@ -210,7 +225,7 @@ export function useDirector(token: string, shape: Geometry) {
       if (move.op === 'play' && result && speed) {
         cue('chord');
         if (Platform.OS !== 'web') Vibration.vibrate(14);
-        animate({ next, receipt: result, step: 0 });
+        animate({ next, receipt: result, step: 0, paused: false });
       } else {
         if (move.op === 'buy' || move.op === 'sell') cue('token');
         else if (move.op === 'play' && saved.run?.phase !== 'show') cue(saved.run?.phase === 'end' ? 'bow' : 'pass');
@@ -248,7 +263,7 @@ export function useDirector(token: string, shape: Geometry) {
   function play() { if (canPlay) void send({ op: 'play', cards: picks, lead: lead || undefined }); }
   function discard() { if (canDiscard) void send({ op: 'discard', cards: picks }); }
   return { data, shape, opts, change, cue, speed, reduced, stack, panel, open, close, clear, picks,
-    reset: () => pick([]), toggle, lead, setLead, clip, skip, busy, blocked, error, notice, retryMove,
+    reset: () => pick([]), toggle, lead, setLead, clip, skip, pauseClip, stepClip, busy, blocked, error, notice, retryMove,
     sync, retry: () => retryMove ? void send(retryMove) : sync(), send, reorder,
     canPlay, canDiscard, play, discard, ...prediction };
 }

@@ -22,7 +22,17 @@ import { lighting, type Camera } from './camera';
 import { createCity, visible, type Progress } from './city';
 import { shores } from './blocks';
 import { M, Mesh } from './mesh';
-import { ferry, glider, target, swirl, track, ring, paperBurst, riversideTraffic } from './props';
+import {
+  ferry,
+  glider,
+  ghostWing,
+  target,
+  swirl,
+  track,
+  ring,
+  paperBurst,
+  riversideTraffic,
+} from './props';
 import type { Frame } from './director';
 import * as shader from './shaders';
 
@@ -80,6 +90,7 @@ export async function scene(
   await progress(13);
   const built = await createCity(d, c, high, progress);
   const flakes = paperBurst().upload(d);
+  const shadeWing = ghostWing().upload(d);
   const traffic = riversideTraffic().upload(d);
   const sails = [ferry(0).upload(d), ferry(1).upload(d)];
   const planes = [0, 1, 2].map((i) => glider(i).upload(d));
@@ -93,7 +104,8 @@ export async function scene(
   const dash = new Mesh();
   dash.sphere([0, 0, 0], 0.62, colors.white, M.light, 5, 3);
   const dot = dash.upload(d);
-  const stream = d.buffer(new Float32Array(1728), [3, 3, 3, 2, 1], true);
+  const scratch = new Float32Array(1728);
+  const stream = d.buffer(scratch, [3, 3, 3, 2, 1], true);
   const left: V3[] = [],
     right: V3[] = [],
     stamps: number[] = [];
@@ -218,16 +230,19 @@ export async function scene(
     const w = p.lifting ? 0.048 : 0.022;
     for (const strip of [left, right])
       track(trail, strip, p.lifting ? colors.cyan : colors.white, w, cam.eye);
-    // WebGL 与 Expo GL 都可复用固定长度的顶点流。
-    const buffer = new Float32Array(trail.index.length * 12);
+    ribbon(trail, p.lifting ? 0.8 : 0.49);
+  }
+  function ribbon(trail: Mesh, alpha: number) {
+    // 两组尾迹顺序提交，复用一份每帧最多 24 个四边形的暂存区。
+    if (!trail.index.length || trail.index.length * 12 > scratch.length) return;
     let i = 0;
     for (const j of trail.index) {
-      for (let k = 0; k < 12; k++) buffer[i++] = trail.data[j * 12 + k];
+      for (let k = 0; k < 12; k++) scratch[i++] = trail.data[j * 12 + k];
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, stream.id);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, buffer);
-    stream.count = buffer.length / 12;
-    model(stream, identity, unit, p.lifting ? 0.8 : 0.49);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, scratch);
+    stream.count = i / 12;
+    model(stream, identity, unit, alpha);
   }
   function drawGuides(f: Frame, cam: Camera) {
     if (f.preview || f.photo || f.run.result) return;
@@ -236,6 +251,18 @@ export async function scene(
     const ring = course?.rings[run.leg];
     gl.enable(gl.BLEND);
     gl.depthMask(false);
+    if (f.shadow) {
+      const { at, heading, pitch, bank, alpha, tail } = f.shadow;
+      const distance = Math.hypot(...sub(cam.eye, at));
+      if (distance > 3) {
+        if (tail.length > 1) {
+          const fade = new Mesh();
+          track(fade, tail, colors.mint, Math.min(0.54, 0.073 + distance * 0.0025), cam.eye);
+          ribbon(fade, alpha * 0.8);
+        }
+        model(shadeWing, pose(at, heading, pitch + 0.045, -bank * 0.87), unit, alpha);
+      }
+    }
     if (f.glow > 0 && !f.opts.steady && f.lens !== 'nose') {
       const q = 1 - f.glow;
       const spread = 0.33 + 2.81 * Math.sqrt(q);

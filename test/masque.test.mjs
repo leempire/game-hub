@@ -38,7 +38,8 @@ test('换位不改输入，不会生成不存在的牌，损坏的偏好设置�
   assert.deepEqual(moved(ids,3,0), [4,51,31,2]);
   assert.deepEqual(moved(ids,-1,3), [51,31,2,4]);
   assert.deepEqual(ids, [51,31,2,4]);
-  assert.deepEqual(settings('{'), {sound:true,speed:1});
-  assert.deepEqual(settings('{"sound":false,"speed":0}'), {sound:false,speed:0});
-  assert.deepEqual(settings('{"speed":-3}'), {sound:true,speed:1});
+  assert.equal(settings('{"keys":false}').keys, false);
+  assert.deepEqual(settings('{'), {keys:true,sound:true,speed:1});
+  assert.deepEqual(settings('{"sound":false,"speed":0}'), {keys:true,sound:false,speed:0});
+  assert.deepEqual(settings('{"speed":-3}'), {keys:true,sound:true,speed:1});
 });

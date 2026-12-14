@@ -59,7 +59,10 @@ export type Plane = {
   draft: number;
 };
 export type Score = { score: number; ticks: number; stars: number; centers: number };
+export type TimeTrial = { ticks: number; splits: number[] };
+export type Sample = [number, number, number, number, number, number, number, number];
 export type Run = {
+  splits?: number[];
   route: Mode;
   ticks: number;
   hits: number;
@@ -73,7 +76,8 @@ export type Run = {
 export type Progress = {
   revision: number;
   run: Run | null;
-  records: Partial<Record<Key, Score & { count: number }>>;
+  records: Partial<Record<Key, Score & { count: number; fast?: TimeTrial }>>;
+  ghost?: Sample[] | null;
 };
 export type City = Progress & { chart: Chart };
 export type Command = { revision: number } & ({ route: Key } | { orders: Order[] } | { recover: true });
@@ -84,7 +88,7 @@ export const position = (p: Plane): V3 => [p.x, p.y, p.z];
 export const coord = (p: Ring | V3): V3 => [p[0], p[1], p[2]];
 export const bearing = (a: V3 | Ring, b: V3 | Ring) => Math.atan2(b[0] - a[0], a[2] - b[2]);
 export const wrap = (theta: number) => theta - tau * Math.floor((theta + Math.PI) / tau);
-export const copyRun = (r: Run): Run => ({ ...r, plane: { ...r.plane } });
+export const copyRun = (r: Run): Run => ({ ...r, plane: { ...r.plane }, splits: r.splits?.slice() });
 
 function craft(r: Rules, pos: V3 | Ring, heading: number): Plane {
   return {
@@ -113,6 +117,7 @@ export function spawn(c: Chart, mode: Mode, spot = 0): Run {
   return {
     route: mode,
     ticks: 0,
+    splits: [],
     hits: 0,
     resets: 0,
     centers: 0,
@@ -236,6 +241,7 @@ export function move(space: Airspace, run: Run, spot: number, input: Input): Eve
   const center = dist2 <= (ring[3] * 0.46) ** 2;
   if (center) run.centers++;
   run.leg++;
+  run.splits?.push(run.ticks);
   return run.leg === r.rings.length ? 'finish' : center ? 'center' : 'ring';
 }
 

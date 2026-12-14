@@ -23,11 +23,21 @@ import {
   type Event,
 } from './flight';
 import type { Options } from './prefs';
+import { shadow, difference, type Shadow } from './ghost';
 import { capacity, editView, expose, frameRun, type Postcard, type ViewChange } from './postcard';
 import type { Effects } from './sound';
 
 export type Page = 'port' | 'fly' | 'result';
-export type Panel = 'pause' | 'help' | 'settings' | 'chart' | 'leave' | 'replace' | 'sync' | 'photo';
+export type Panel =
+  | 'pause'
+  | 'help'
+  | 'settings'
+  | 'chart'
+  | 'leave'
+  | 'replace'
+  | 'sync'
+  | 'photo'
+  | 'splits';
 export type Lens = 'trail' | 'nose' | 'wide';
 export type Aim = { x: number; y: number; w: number };
 export type Snapshot = {
@@ -41,6 +51,7 @@ export type Snapshot = {
   loading: number;
   opts: Options;
   progress: Progress;
+  reference?: number[];
   run: Run;
   steer: number;
   pitch: number;
@@ -56,6 +67,7 @@ export type Snapshot = {
   photoSaved: boolean;
 };
 export type Frame = {
+  shadow?: Shadow;
   run: Run;
   preview: boolean;
   sky: Sky;
@@ -99,6 +111,8 @@ export class Director {
   private photoIndex = -1;
   private photoSaved = false;
   private mode: Mode = 'letter';
+  private trace: Progress['ghost'];
+  private reference?: number[];
   private spot = 0;
   private sky: Sky = 'sunset';
   private lens: Lens = 'trail';
@@ -135,6 +149,7 @@ export class Director {
   ) {
     const { chart, ...saved } = data;
     this.progress = saved;
+    this.trace = saved.ghost;
     this.c = chart;
     this.space = new Airspace(chart);
     this.opts = options;
@@ -163,6 +178,7 @@ export class Director {
       loading: this.loadingPct,
       opts: this.opts,
       progress: this.progress,
+      reference: this.reference,
       run: copyRun(this.run),
       steer: this.stick[0],
       pitch: this.stick[1],
@@ -243,6 +259,7 @@ export class Director {
     this.resetView();
     this.page = 'fly';
     this.mode = run.route;
+    this.reference = run.route === 'free' ? undefined : this.progress.records[run.route]?.fast?.splits;
     if (run.route !== 'free') this.sky = this.c.routes[run.route].sky;
     this.run = copyRun(run);
     this.panel = this.lastPanel = undefined;
@@ -353,6 +370,7 @@ export class Director {
       const run = ack.run!;
       if (this.panel === 'sync') this.panel = 'pause';
       if ('route' in cmd) {
+        this.trace = ack.ghost;
         this.enter(run);
         return;
       }
@@ -524,7 +542,16 @@ export class Director {
             this.clear();
           } else this.light = this.time + 0.69;
           if (event !== 'finish') this.sound.cue(event);
-          this.show(messages[event]);
+          const comparison =
+            this.opts.ghost && (event === 'center' || event === 'ring')
+              ? this.reference?.[this.run.leg - 1]
+              : undefined;
+          if (comparison)
+            this.show(
+              messages[event] + ' · ' + difference(this.run.ticks - comparison, this.c.rules.hz),
+              1.95,
+            );
+          else this.show(messages[event]);
         }
         if (this.count >= 210) {
           this.open('pause');
@@ -562,8 +589,14 @@ export class Director {
         photo: shot,
       };
     }
+    // 插值进度与当前纸机相同，暂停、浏览邮册和自由探索不显示航迹。
+    const tick = run.ticks - (rolling && this.before ? 1 - this.display : 0);
     return {
       run,
+      shadow:
+        rolling && this.opts.ghost && run.route !== 'free' && !complete(this.c, run)
+          ? shadow(this.trace, tick, position(run.plane), this.c.rules.hz)
+          : undefined,
       preview: this.page === 'port',
       sky: this.sky,
       time: this.time,

@@ -11,9 +11,11 @@ export type Offer = {
   price: number; levels?: number; foil?: string; target: 'card' | 'mask' | ''; targets: (string | number)[]; blocked: string;
 };
 export type Step = {
+  subtotal?: Value;
   label: string; change: string; card: number; key: string; chips: Value; mult: Value;
 };
 export type Receipt = {
+  progress?: number; gap?: Value;
   hand: string; level: number; base: number; rate: number; cards: number[]; events: Step[]; points: Value;
   mult: Value; chips: Value; income: number; charge: number; lead: string; leadHit: boolean;
   lights: number; passes: boolean; shown?: Face[];
@@ -64,4 +66,4 @@ export type Panel =
   | 'leave' | 'pass' | 'route' | 'inspect' | 'props'
   | { mask: string; album?: boolean }
   | { card: number } | { sell: string } | { restart: Start } | { offer: number };
-export type Settings = { sound: boolean; speed: 0 | 1 | 2 };
+export type Settings = { keys: boolean; sound: boolean; speed: 0 | 1 | 2 };

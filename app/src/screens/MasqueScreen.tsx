@@ -51,21 +51,25 @@ function useReturn(game: Director) {
 
   useWebKeys((key, event) => {
     const d = current.current, r = d.data?.run;
-    if (event.repeat || d.busy) return;
+    if (event.repeat || event.isComposing || d.busy || event.defaultPrevented) return;
     if (key === 'Escape') {
       if (!d.panel && !d.clip && d.picks.length) d.reset();
       else ask();
       return true;
     }
-    if (d.panel || !r || d.error) return;
+    if (d.panel || !r || d.error || !d.opts.keys) return;
     if (d.clip) {
-      if (key === 'Enter' || key === ' ') { d.skip(); return true; }
-      return;
+      if (key === 'Enter' || key === ' ') d.skip();
+      else if (key === 'ArrowLeft') d.stepClip(-1);
+      else if (key === 'ArrowRight') d.stepClip(1);
+      else if (key === 'p') d.pauseClip();
+      else return;
+      return true;
     }
     if (r.phase !== 'show') return;
     if (key === 'Enter' && d.canPlay) d.play();
     else if (key === 'd') d.discard();
-    else if (/^[1-9]$/.test(key) && r.hand[Number(key) - 1]) d.toggle(r.hand[Number(key) - 1].id);
+    else if (/^[0-9]$/.test(key) && r.hand[(Number(key) || 10) - 1]) d.toggle(r.hand[(Number(key) || 10) - 1].id);
     else return;
     return true;
   });

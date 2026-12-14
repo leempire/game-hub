@@ -187,6 +187,7 @@ export function PostcardView({ s, g, w, h }: Props) {
             ) : (
               <Action
                 name="keep"
+                style={{ width: tiny ? 91 : 108 }}
                 title={s.photoSaved ? '已收藏' : tiny ? '收藏' : '收进邮册'}
                 tone={s.photoSaved ? 'jade' : 'seal'}
                 size={14}

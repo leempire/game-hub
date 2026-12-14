@@ -125,12 +125,24 @@ def test_server_replay_records_isolation_and_retries(client):
         packet = dict(revision=rsp['revision'], orders=orders)
         rsp = client.post(URL, json=packet, headers=a).json()
         assert rsp['run'] == local
+        assert 'ghost' not in rsp and '_path' not in str(rsp)
         assert client.post(URL, json=packet, headers=a).json() == rsp
     saved = client.get(URL, headers=a).json()
     assert saved['run']['result']['stars'] == 3
     assert saved['records']['neon']['count'] == 1
     assert client.post(URL, json=dict(revision=rsp['revision'], recover=True), headers=a).status_code == 409
     assert client.get(URL, headers=b).json() == new
+    best = saved['records']['neon']['fast']
+    assert best['ticks'] == best['splits'][-1] == local['ticks']
+    assert len(best['splits']) == 14 and best['splits'] == sorted(best['splits'])
+    restart = dict(revision=rsp['revision'], route='neon')
+    active = client.post(URL, json=restart, headers=a).json()
+    assert client.post(URL, json=restart, headers=a).json() == active
+    assert active['ghost'][0][0] == 0 and active['ghost'][-1][0] == local['ticks']
+    assert client.get(URL, headers=a).json()['ghost'] == active['ghost']
+    assert client.get(URL, headers=b).json() == new
+    switch = dict(revision=active['revision'], route='letter')
+    assert client.post(URL, json=switch, headers=a).json()['ghost'] is None
 
 
 def test_heading_wind_floor_and_ceiling():
@@ -167,3 +179,35 @@ def test_records_are_per_route_and_prefer_fastest_tie():
     wing.record(records, dict(route='letter', result=dict(ticks=1500, score=1000)))
     assert records['neon'] == dict(count=4, ticks=2610, score=980)
     assert records['letter']['count'] == 1
+
+def test_ghost_preserves_breaks_bounds_and_existing_saves():
+    flight = wing.new_run('letter')
+    wing.trail.begin(flight, wing.FPS)
+    wing.advance(flight, [(13, 0, 0, 0)])
+    wing.recover(flight)
+    wing.recover(flight)
+    assert flight['_path']['points'][-1][-1] == 2
+    assert [point[0] for point in flight['_path']['points']] == [0, 6, 12, 13]
+    for _ in range(30):
+        wing.advance(flight, [(300, -85, 20, 0)])
+    assert 0 < len(flight['_path']['points']) <= wing.trail.LIMIT
+    assert flight['_path']['points'][0][0] == 0
+    assert flight['_path']['stride'] > 6
+
+    old = wing.new_run('letter')
+    old.pop('splits')
+    wing.advance(old, [(300, 0, 0, 0), (60, 0, 0, 0)])
+    assert old['leg'] == 1 and '_path' not in old and 'splits' not in old
+
+
+def test_ghost_compares_elapsed_time_independently_of_high_score():
+    records = {}
+    for ticks, score in [(2100, 930), (1999, 880), (2055, 1000)]:
+        run = wing.new_run('letter')
+        wing.trail.begin(run, wing.FPS)
+        run.update(ticks=ticks, splits=[ticks], result=dict(ticks=ticks, score=score))
+        wing.record(records, run)
+        assert '_path' not in run
+    assert records['letter']['fast'] == dict(ticks=1999, splits=[1999])
+    assert records['letter']['_path'][-1][0] == 1999
+    assert (records['letter']['ticks'], records['letter']['score']) == (2055, 1000)

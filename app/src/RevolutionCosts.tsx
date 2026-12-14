@@ -22,8 +22,10 @@ export function Costs({ costs, stale, compact }: { costs: Offer['costs']; stale?
         accessible accessibilityLabel={cost.label + (stale ? '，等待报价' :
           '，需要' + cost.need + '，持有' + cost.have + (missing ? '，还差' + missing : short ? '，不足' : ''))}>
         <View style={[s.material, s.name]}>
-          {short ? <Ionicons size={20} name="alert-circle-outline" color={c.red} /> :
-            <Illustration name={cost.art} size={20} />}
+          <View style={s.icon}>
+            {short ? <Ionicons size={20} allowFontScaling={false} name="alert-circle-outline" color={c.red} /> :
+              <Illustration name={cost.art} size={20} />}
+          </View>
           <Readout style={s.number} size={13} text={cost.label} color={short ? c.red : c.ink} />
         </View>
         <Readout text={stale ? '—' : cost.need} testID={'evo-need-'+index}
@@ -45,5 +47,7 @@ const s = StyleSheet.create({
   dense: { paddingVertical: 3 },
   number: { flex: 1, minWidth: 0 },
   material: { flex: 1.1, minWidth: 0 },
+  // 字体图标与材料图共用一格，余额越过报价时不改变行高或列宽。
+  icon: { width: 20, height: 21, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   name: { flexDirection: 'row', gap: 3, alignItems: 'center' },
 });

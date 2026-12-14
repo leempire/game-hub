@@ -47,6 +47,11 @@ function Menu({ fullscreen, full }: Callbacks) {
         tone={opts.speed === speed ? 'mint' : 'dark'} id={'masque-speed-' + speed}
         disabled={reduced} onPress={() => change({ speed })} />)}
     </View>
+    {Platform.OS === 'web' && <View style={[ui.slot, ui.row, { gap: 12 }]}>
+      <Button id="masque-keys" text={opts.keys ? '快捷键开' : '快捷键关'} tone={opts.keys ? 'teal' : 'dark'}
+        onPress={() => change({ keys: !opts.keys })} />
+      <Text style={[ui.sub, ui.fill]}>数字键选牌，0 选第 10 张。回车出牌，D 弃牌，Esc 清选。结算时 P 暂停，方向键左右单步，空格跳过。</Text>
+    </View>}
     {reduced && <Text style={ui.sub}>已根据系统设置减少动态效果。</Text>}
     <Text style={[ui.sub, { textAlign: 'center' }]}>操作后自动保存{r ? '　·　场次码 ' + r.seed : ''}</Text>
   </Sheet>;

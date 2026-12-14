@@ -57,11 +57,11 @@ export function spread(available: number, width: number, count: number, gap: num
   return { step, width: step * (count - 1) + width };
 }
 
-export const defaults = { sound: true, speed: 1 as const };
+export const defaults = { keys: true, sound: true, speed: 1 as const };
 export function settings(raw: string | null) {
   try {
     const o = JSON.parse(raw ?? '{}') ?? {};
-    return { sound: o.sound !== false, speed: o.speed === 0 || o.speed === 2 ? o.speed as 0 | 2 : 1 as const };
+    return { keys: o.keys !== false, sound: o.sound !== false, speed: o.speed === 0 || o.speed === 2 ? o.speed as 0 | 2 : 1 as const };
   } catch {
     return defaults;
   }

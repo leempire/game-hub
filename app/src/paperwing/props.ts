@@ -2,6 +2,23 @@ import { wingCity as c } from '../theme';
 import { add, cross, lerp, norm, scale, seeded, sub, type V3 } from '../cape/space';
 import { M, Mesh, TAU, UP } from './mesh';
 
+// 用发光的折边和半透明纸面区别于玩家的实体纸机。
+export function ghostWing() {
+  const m = new Mesh();
+  const nose: V3 = [0, 0.1, -2.28];
+  const spine: V3 = [0, -0.34, 1.22];
+  for (const side of [-1, 1]) {
+    const tip: V3 = [side * 1.95, 0.27, 1.42];
+    const root: V3 = [side * 0.2, 0.045, 1];
+    m.triangle(nose, tip, root, c.cyan, M.light, UP);
+    m.triangle(nose, root, spine, c.ocean, M.light);
+    m.rod(nose, tip, 0.055, c.mint, M.light, 4);
+    m.rod(root, tip, 0.086, c.whiteBlue, M.light, 4);
+    m.rod(tip, [side * 1.84, 0.62, 1.55], 0.052, c.mint, M.light, 4);
+  }
+  return m;
+}
+
 // 一张纸向内折出双层中脊、三角翼与竖起的翼梢，机头沿 -z。
 export function glider(skin: number) {
   const m = new Mesh();
