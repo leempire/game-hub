@@ -38,6 +38,22 @@ fun main() {
   val pool = Executors.newFixedThreadPool(3)
   fun fetch() = store.fetch(base, name, bytes.size.toLong()) {}
   try {
+    fun terrain(data: ByteArray): String {
+      val buffer = java.io.ByteArrayOutputStream()
+      java.util.zip.GZIPOutputStream(buffer).use { it.write(data) }
+      val packed = buffer.toByteArray()
+      val id = MessageDigest.getInstance("SHA-256").digest(packed).joinToString("") { "%02x".format(it) } + ".land"
+      dir.resolve(id).writeBytes(packed)
+      return id
+    }
+    val hill = terrain("山河".toByteArray())
+    check(store.terrain(hill) == "山河")
+    check(runCatching { store.terrain("../$hill") }.isFailure)
+    check(runCatching { store.terrain(terrain(ByteArray(2097153))) }.isFailure)
+    dir.resolve(hill).appendBytes(bytes)
+    check(runCatching { store.terrain(hill) }.isFailure)
+    store.prune(setOf(name))
+    check(!dir.resolve(hill).exists())
     val apk = "gamehub-update-121-arm64-v8a.apk"
     dir.resolve(apk).writeBytes(bytes)
     check(verifyCachedApk(dir, apk, hash))

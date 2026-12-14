@@ -12,7 +12,13 @@ export interface SceneGame {
   loading(value: number): void;
   setReady(ready: boolean): void;
   tick(dt: number, aspect: number): Frame | null;
-  get(): { active: boolean; panel: string | null; ready: boolean; shot?: { no: number }; revision: number };
+  get(): {
+    active: boolean;
+    panel: string | null;
+    ready: boolean;
+    shot?: { no: number };
+    revision: number;
+  };
   painted?(now: number): void;
 }
 
@@ -43,7 +49,12 @@ function mount({ game, quality, failed }: Props): SurfaceProps['attach'] {
       if (!gl.createVertexArray) throw Error('此设备需要支持 OpenGL ES 3.0');
       game.loading(4);
       let loaded = 0;
-      const entries = Object.entries({ ...ids, ...game.art?.textures });
+      const area = game.v.data.area;
+      const foliage =
+        area === 'guilin' || area === 'dunhuang'
+          ? { trees: require('../../assets/ridge_trips/grove.webp') }
+          : {};
+      const entries = Object.entries({ ...ids, ...foliage, ...game.art?.textures });
       const images = Object.fromEntries(
         await Promise.all(
           entries.map(async ([name, id]) => {

@@ -50,10 +50,16 @@ RULES = dict(rate=30, speed=3.7, run=7.8, swim=2.85, jump=6.4, gravity=17,
 
 
 class World(Landscape):
-    def __init__(self, land: bytes):
-        super().__init__(land, SIDE, STEP, LIMIT, RULES, places=PLACES, species=SPECIES,
-                         herds=HERDS, huts=HUTS, pier=PIER)
-        self._scatter()
+    def __init__(self, land: bytes, *, area=None, objects=None):
+        region = area or {}
+        super().__init__(land, SIDE, STEP, LIMIT, RULES, places=region.get('places', PLACES),
+                         species=region.get('species', SPECIES), herds=region.get('herds', HERDS),
+                         huts=region.get('huts', HUTS), pier=() if region else PIER)
+        if objects is None:
+            self._scatter()
+        else:
+            for item in objects:
+                self.place(*item)
 
     def _scatter(self):
         rng = random.Random(4183)
@@ -94,4 +100,4 @@ class World(Landscape):
         x, z = a + rx * math.sin(t), b + rz * math.cos(t)
         y = (self.terrain(a, b) + fly + 2.2 * math.sin(t*2) if fly
              else max(-.18, self.terrain(x, z)))
-        return x, y + scale * SPECIES[kind]['center'], z
+        return x, y + scale * self.data['species'][kind]['center'], z

@@ -442,7 +442,8 @@ export function animalModel(kind: number, female = false, detail = true) {
 
 export function animalRig(v: Valley, herd: Herd, tick: number) {
   const animal = v.animal(herd, tick),
-    { pos, yaw, kind, size, t } = animal;
+    { pos, yaw, size, t } = animal;
+  const kind = v.data.species[animal.kind].model ?? animal.kind;
   const [x, y, z] = pos,
     sec = tick / v.rules.rate,
     phase = sec * (kind === 1 ? 7.1 : 3.51) + herd[6];
@@ -457,8 +458,13 @@ export function animalRig(v: Valley, herd: Herd, tick: number) {
   const tilt =
     kind >= 3
       ? 0
-      : clamp(Math.atan2(dy(fore * bodyScale) - dy(-fore * bodyScale), 2 * fore * bodyScale), -0.53, 0.53);
-  const bodyY = y + (kind === 3 ? 0.522 * size : eagle ? 0 : (-0.02 + 0.011 * Math.sin(phase * 2)) * size);
+      : clamp(
+          Math.atan2(dy(fore * bodyScale) - dy(-fore * bodyScale), 2 * fore * bodyScale),
+          -0.53,
+          0.53,
+        );
+  const bodyY =
+    y + (kind === 3 ? 0.522 * size : eagle ? 0 : (-0.02 + 0.011 * Math.sin(phase * 2)) * size);
   const body = put(0, identity, [x, bodyY, z], yaw, tilt, eagle ? -0.201 : 0, bodyScale);
   if (kind >= 3) {
     const bow = (0.5 + 0.5 * Math.cos(t * 1.33)) ** 3;
@@ -474,8 +480,22 @@ export function animalRig(v: Valley, herd: Herd, tick: number) {
       for (const s of sides) {
         const i = s === 1 ? 3 : 5;
         const flap = 0.082 + 0.36 * Math.pow(0.5 + 0.5 * Math.cos(t * 1.68), 4);
-        const wing = put(i, body, [s * 0.087, 0.032, -0.04], 0, 0, s * (0.13 + flap * Math.sin(sec * 5.83)));
-        put(i + 1, wing, [s * 0.445, 0, 0], 0, 0, s * (0.042 + flap * 0.73 * Math.sin(sec * 5.83 - 0.94)));
+        const wing = put(
+          i,
+          body,
+          [s * 0.087, 0.032, -0.04],
+          0,
+          0,
+          s * (0.13 + flap * Math.sin(sec * 5.83)),
+        );
+        put(
+          i + 1,
+          wing,
+          [s * 0.445, 0, 0],
+          0,
+          0,
+          s * (0.042 + flap * 0.73 * Math.sin(sec * 5.83 - 0.94)),
+        );
       }
   } else {
     const bow = Math.pow(0.5 + 0.5 * Math.cos(t * 2.71 + 1.19), 4);

@@ -1,5 +1,5 @@
 import type { Device, MapSource, Program, BufferSet } from '../cape/gl';
-import { identity, dot, sub, type Mat, type V3 } from '../cape/space';
+import { identity, norm, dot, sub, type Mat, type V3 } from '../cape/space';
 import { camera, lightCamera, sunlight, type Frame, type Quality } from './view';
 import { landMap, mountains, waterways, breeze } from './terrain';
 import { frustum, type Visible } from './clip';
@@ -62,12 +62,13 @@ export interface LandscapeArt {
 
 function hikers(device: Device, v: Valley): ReturnType<LandscapeArt['cast']> {
   const hiker = ranger().upload(device);
-  const species = v.data.species.map((_, kind) => animalModel(kind).upload(device));
+  const species = v.data.species.map((animal, kind) => animalModel(animal.model ?? kind).upload(device));
   const doe = animalModel(0, true).upload(device);
   return (frame, eye, hide) => {
     const actors: Actor[] = [];
     const p = frame.trip;
-    if (!hide) actors.push({ x: p.x, y: p.y + 1, z: p.z, radius: 2, shape: hiker, pose: stride(v, frame) });
+    if (!hide)
+      actors.push({ x: p.x, y: p.y + 1, z: p.z, radius: 2, shape: hiker, pose: stride(v, frame) });
     const tick = frame.shot?.tick ?? p.tick;
     for (const herd of v.data.herds) {
       const {
@@ -81,7 +82,7 @@ function hikers(device: Device, v: Valley): ReturnType<LandscapeArt['cast']> {
         y,
         z,
         radius: 3,
-        shape: kind === 0 && size < 0.9 ? doe : species[kind],
+        shape: (v.data.species[kind].model ?? kind) === 0 && size < 0.9 ? doe : species[kind],
         pose: animalRig(v, herd, tick),
       });
     }
@@ -99,7 +100,32 @@ export async function createScene(
 ) {
   const gl = device.gl,
     high = quality === 'high';
-  const midday = art?.sun ?? sunlight;
+  const area = v.data.area;
+  const grove = area === 'guilin' || area === 'dunhuang';
+  const midday =
+    art?.sun ??
+    (area === 'dunhuang'
+      ? norm([-0.89, 0.43, 0.24])
+      : area === 'wuling'
+        ? norm([0.75, 0.65, 0.16])
+        : area === 'yamdrok'
+          ? norm([-0.5, 0.71, 0.43])
+          : sunlight);
+  // 只为当前区域编译相应材质，其他复用渲染器的游戏不引入区域分支。
+  const climate: Record<string, string> = {
+    guilin: 'KARST',
+    wuling: 'PILLARS',
+    dunhuang: 'OASIS',
+    yamdrok: 'TIBET',
+    kanas: 'ALTAI',
+  };
+  const zone = area && climate[area];
+  const meadow =
+    area === 'dunhuang'
+      ? (x: number, z: number) => v.height(x, z) < 3.2 && z < 82 && z > -95 && Math.abs(x) < 165
+      : area === 'yamdrok'
+        ? (x: number, z: number) => Math.cos(x * 0.29 + z * 0.17) > -0.22
+        : undefined;
   const size = art?.lake ? (high ? 768 : 384) : high ? 1280 : 640;
   const shadowMap = device.target(size, size, true);
   const mirror = device.target(high ? 640 : 320, high ? 360 : 180);
@@ -107,7 +133,12 @@ export async function createScene(
     ...Object.fromEntries(
       Object.entries(images).map(([key, source]) => [
         key,
-        device.texture(source, 0, 0, !['trees', 'flora', 'needle', 'needleAlpha', 'grain'].includes(key)),
+        device.texture(
+          source,
+          0,
+          0,
+          !['trees', 'flora', 'needle', 'needleAlpha', 'grain'].includes(key),
+        ),
       ]),
     ),
     map: device.texture(landMap(v), v.side, v.side, false),
@@ -119,6 +150,7 @@ export async function createScene(
   const units = Object.fromEntries(entries.map(([k], i) => [k, i]));
   const program = (a: string, b: string) => {
     const flags =
+      (zone ? '#define ' + zone + '\n' : '') +
       (art?.frost ? '#define FROST\n' : '') +
       (art?.lake ? '#define LAKE\n' : '') +
       (art?.diurnal ? '#define TWILIGHT\n' : '');
@@ -129,7 +161,7 @@ export async function createScene(
     p.set('useCoat', images.coat ? 1 : 0);
     p.set('plateau', art?.plateau ? 1 : 0);
     p.set('autumn', art?.autumn ? 1 : 0);
-    p.set('broadleaf', art?.autumn ? 1 : 0);
+    p.set('broadleaf', art?.autumn || grove ? 1 : 0);
     return p;
   };
   await progress(36);
@@ -156,8 +188,8 @@ export async function createScene(
     device,
     v,
     high,
-    art?.autumn,
-    art?.frost ? (x, z) => v.ground(x, z) < 34 : art?.meadow,
+    art?.autumn || grove,
+    art?.frost ? (x, z) => v.ground(x, z) < 34 : (art?.meadow ?? meadow),
     art?.plateau,
   );
   await progress(81);
@@ -243,7 +275,8 @@ export async function createScene(
       trees.draw(reflected, shadow);
     };
     const actors = cast(frame, main.eye, hide);
-    const airborne = !!art?.plateau && main.eye[1] - v.ground(main.eye[0], main.eye[2]) > light.radius + 22;
+    const airborne =
+      !!art?.plateau && main.eye[1] - v.ground(main.eye[0], main.eye[2]) > light.radius + 22;
     const figures = (shadow: boolean, visible: Visible) => {
       const program = shadow ? figureShadow : figure;
       activate(program);
@@ -294,7 +327,8 @@ export async function createScene(
       reflected = reflect;
       if (reflect) {
         device.targetView(mirror);
-        if (area < 1) gl.viewport(0, 0, Math.round(mirror.width * area), Math.round(mirror.height * area));
+        if (area < 1)
+          gl.viewport(0, 0, Math.round(mirror.width * area), Math.round(mirror.height * area));
       } else scale.begin(output);
       clear();
       if (!reflect && shot)
@@ -317,7 +351,13 @@ export async function createScene(
           submerged ? 64 : Infinity,
         );
       } else {
-        hills.draw(visible, main.eye, reflect ? 0.47 : high ? Math.min(3, frame.lens.zoom) * 1.36 : 1);
+        // 瘦长石峰和扭曲河岸在远处也保留轮廓，倒影略降一档。
+        const detail = zone === 'PILLARS' ? 3.04 : zone ? 1.42 : 1;
+        hills.draw(
+          visible,
+          main.eye,
+          detail * (reflect ? 0.47 : high ? Math.min(3, shot?.zoom ?? frame.lens.zoom) * 1.36 : 1),
+        );
       }
       // 先有地表深度，让天空和水下光束只在露出的天空区域求值。
       activate(sky);

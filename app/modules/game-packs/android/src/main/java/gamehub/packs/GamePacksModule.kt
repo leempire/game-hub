@@ -21,6 +21,7 @@ class GamePacksModule : Module() {
       val cache = requireNotNull(appContext.reactContext).cacheDir
       verifyCachedApk(cache, filename, sha256)
     }
+    AsyncFunction("terrain") { name: String -> store.terrain(name) }
     AsyncFunction("missing") { files: List<String> -> store.missing(files) }
     AsyncFunction("installed") { store.installed() }
     AsyncFunction("remember") { game: String -> store.remember(game) }

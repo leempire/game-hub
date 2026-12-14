@@ -6,6 +6,7 @@ export const packStorage = Platform.OS === 'android'
   ? requireOptionalNativeModule<PackStorage & {
       root: string;
       deviceAbi?: string;
+      terrain?: (name: string) => Promise<string>;
       verifyApk?: (filename: string, sha256: string) => Promise<boolean>;
     }>('GameHubPacks') : null;
 

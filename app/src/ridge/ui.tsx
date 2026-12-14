@@ -12,6 +12,7 @@ export interface Layout {
   height: number;
   exit: () => void;
   reload: () => void;
+  toArea?: (area: string) => void;
   full: boolean;
   fullscreen: () => void;
 }
@@ -90,7 +91,13 @@ export function Gradient({ vertical = false, id = 'ridgeVeil' }: { vertical?: bo
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 100 100">
         <Defs>
-          <LinearGradient id={id} x1="0%" y1={vertical ? '100%' : '0%'} x2={vertical ? '0%' : '100%'} y2="0%">
+          <LinearGradient
+            id={id}
+            x1="0%"
+            y1={vertical ? '100%' : '0%'}
+            x2={vertical ? '0%' : '100%'}
+            y2="0%"
+          >
             <Stop offset="0" stopColor={c.deep} stopOpacity=".97" />
             <Stop offset={vertical ? 0.25 : 0.22} stopColor={c.deep} stopOpacity=".76" />
             <Stop offset={vertical ? 0.6 : 0.54} stopColor={c.deep} stopOpacity=".12" />
@@ -108,9 +115,15 @@ export function Loading({ percent = 0 }: { percent?: number }) {
     <View testID="ridge-loading" style={[s.fill, s.center, { gap: 17, backgroundColor: c.deep }]}>
       <Badge size={74} />
       <Text style={[s.heading, { letterSpacing: 5 }]}>雾岭行记</Text>
-      <View style={{ height: 3, width: 194, backgroundColor: c.faint, borderRadius: 2, overflow: 'hidden' }}>
+      <View
+        style={{ height: 3, width: 194, backgroundColor: c.faint, borderRadius: 2, overflow: 'hidden' }}
+      >
         <View
-          style={{ width: (Math.max(3, percent) + '%') as `${number}%`, height: 3, backgroundColor: c.gold }}
+          style={{
+            width: (Math.max(3, percent) + '%') as `${number}%`,
+            height: 3,
+            backgroundColor: c.gold,
+          }}
         />
       </View>
       <Text numberOfLines={1} style={[s.note, s.digits]}>
@@ -177,5 +190,9 @@ export const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: c.faint,
   },
-  textShadow: { textShadowColor: c.shadow, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  textShadow: {
+    textShadowColor: c.shadow,
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
 });

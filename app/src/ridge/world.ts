@@ -8,6 +8,7 @@ export interface Site {
   note: string;
 }
 export interface Species {
+  model?: number;
   name: string;
   site: number;
   center: number;
@@ -32,7 +33,23 @@ export interface Rules {
 }
 export type Herd = [number, number, number, number, number, number, number, number, number];
 export type Scenery = [number, number, number, number];
+export interface Destination {
+  key: string;
+  name: string;
+  region: string;
+  note: string;
+  sites: number;
+  found: number;
+  shots: number;
+}
+
 export interface Region {
+  area?: string;
+  name?: string;
+  pitch?: number;
+  relief?: string;
+  areas?: Destination[];
+  raft?: [number, number, number] | null;
   side: number;
   step: number;
   limit: number;
@@ -82,7 +99,8 @@ export type Order = [number, number, number, number];
 export type Command = { revision: number; orders: Order[]; lens?: Lens; travel?: number };
 export const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 export const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-export const bearing = (x: number, z: number, site: Pick<Site, 'x' | 'z'>) => Math.atan2(site.x - x, z - site.z);
+export const bearing = (x: number, z: number, site: Pick<Site, 'x' | 'z'>) =>
+  Math.atan2(site.x - x, z - site.z);
 export const meters = (a: { x: number; z: number }, b: { x: number; z: number }) =>
   Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -136,7 +154,12 @@ export class Valley<T extends Region = Region> {
         list = [];
         this.cells.set(key, list);
       }
-      list.push([x, z, h * (kind === 0 ? 0.018 : 0.88), this.height(x, z) + h * (kind === 0 ? 1 : 0.82)]);
+      list.push([
+        x,
+        z,
+        h * (kind === 0 ? 0.018 : 0.88),
+        this.height(x, z) + h * (kind === 0 ? 1 : 0.82),
+      ]);
     }
   }
   height(x: number, z: number) {
@@ -249,7 +272,14 @@ export function replay(v: Valley, trip: Trip, orders: Order[]) {
 
 export function record(orders: Order[], x: number, z: number, flags: number) {
   const last = orders[orders.length - 1];
-  if (last && !(flags & 1) && last[1] === x && last[2] === z && (last[3] & ~1) === flags && last[0] < 300)
+  if (
+    last &&
+    !(flags & 1) &&
+    last[1] === x &&
+    last[2] === z &&
+    (last[3] & ~1) === flags &&
+    last[0] < 300
+  )
     last[0]++;
   else orders.push([1, x, z, flags]);
 }

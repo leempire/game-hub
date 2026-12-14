@@ -1,5 +1,13 @@
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path, Circle, Line } from 'react-native-svg';
 import { BattlePad } from '../StarfallTouch';
@@ -94,7 +102,10 @@ function Compass({ game, state, width }: Layout) {
             >
               <View style={{ width: i % 3 ? 1 : 2, height: i % 3 ? 5 : 8, backgroundColor: c.frost }} />
               {i % 3 === 0 && (
-                <Text numberOfLines={1} style={[s.textShadow, a.dir, { color: i === 0 ? c.gold : c.white }]}>
+                <Text
+                  numberOfLines={1}
+                  style={[s.textShadow, a.dir, { color: i === 0 ? c.gold : c.white }]}
+                >
                   {cardinal[i / 3]}
                 </Text>
               )}
@@ -207,7 +218,11 @@ function Finder(props: Layout) {
         press={() => game.shutter()}
         style={[
           a.shutter,
-          { top: land ? h * 0.5 - 34 : undefined, bottom: land ? undefined : 36, right: compact ? 10 : 20 },
+          {
+            top: land ? h * 0.5 - 34 : undefined,
+            bottom: land ? undefined : 36,
+            right: compact ? 10 : 20,
+          },
         ]}
       >
         <View style={[a.button, { backgroundColor: state.busy ? c.faint : c.white }]} />
@@ -293,7 +308,9 @@ export function Controls(props: Layout) {
     state.notice ||
     (state.options.guides && state.trip.shots === 0 && state.trip.tick < 330
       ? state.photo
-        ? '对准马鹿，按下快门'
+        ? props.game.v.data.area && props.game.v.data.area !== 'songhu'
+          ? '调整构图，按下快门'
+          : '对准马鹿，按下快门'
         : Platform.OS === 'web' && width > 869
           ? 'WASD 移动   ·   拖动环视   ·   C 拍照'
           : '左手移动，拖动画面环视'

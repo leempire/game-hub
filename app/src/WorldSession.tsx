@@ -14,6 +14,7 @@ import type { Quality } from './ridge/view';
 export interface SessionAdapter<I, Cmd, Save, Game> {
   path: string;
   prefs: string;
+  load?: (token: string | null, signal: AbortSignal) => Promise<I>;
   create: (
     initial: I,
     raw: string | null,
@@ -41,7 +42,9 @@ export function useJourney<I, Cmd, Save, Game>(adapter: SessionAdapter<I, Cmd, S
     const initial = setTimeout(() => scope.abort(), 20000);
     const { path, prefs, create } = adapter;
     Promise.all([
-      apiFetch<I>(path, { signal: scope.signal }, token),
+      adapter.load
+        ? adapter.load(token, scope.signal)
+        : apiFetch<I>(path, { signal: scope.signal }, token),
       AsyncStorage.getItem(prefs).catch(() => null),
     ])
       .then(([data, raw]) => {
@@ -70,7 +73,8 @@ export function useJourney<I, Cmd, Save, Game>(adapter: SessionAdapter<I, Cmd, S
         setGame(() => instance.game);
       })
       .catch((e) => {
-        if (!gone) setFailure(scope.signal.aborted ? '读取存档超时' : String(e?.message || '读取存档失败'));
+        if (!gone)
+          setFailure(scope.signal.aborted ? '读取存档超时' : String(e?.message || '读取存档失败'));
       })
       .finally(() => clearTimeout(initial));
     return () => {
@@ -165,7 +169,10 @@ export function WorldView({ game, quality, prefix, background, children, failed 
     vertical.current = tall;
   }, [game, tall]);
   return (
-    <View style={{ flex: 1, overflow: 'hidden', backgroundColor: background }} testID={prefix + '-scene'}>
+    <View
+      style={{ flex: 1, overflow: 'hidden', backgroundColor: background }}
+      testID={prefix + '-scene'}
+    >
       {focused && !problem && (
         <Scene
           key={quality + (Platform.OS === 'web' ? 'web' : String(tall))}

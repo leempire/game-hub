@@ -15,7 +15,7 @@ const digest = data => createHash('sha256').update(data).digest('hex');
 
 const groups = {
   cape: ['cape'],
-  ridge: ['ridge', 'cape/clouds.jpg'],
+  ridge: ['ridge', 'ridge_trips', 'cape/clouds.jpg'],
   wild: ['wild', 'terrain', 'ridge/pines.wav', 'ridge/canopy.wav',
     'ridge/shore.wav', 'ridge/leaf.wav', 'ridge/water.wav'],
   harvest: ['harvest', 'terrain', 'ridge/pines.wav', 'ridge/canopy.wav'],
@@ -51,18 +51,24 @@ function collect(folder = media) {
 function compile({ generate = false, publish = false, directory = destination } = {}) {
   const files = new Map();
   const packs = Object.fromEntries(Object.keys(groups).map(game => [game, {}]));
-  for (const file of collect()) {
-    const key = path.relative(media, file).split(path.sep).join('/');
+  // 每份压缩地形直接取自服务端的离线构建产物，安卓和服务端共享同一份二进制。
+  const relief = {};
+  const hills = path.resolve(__dirname, '../server/app/game/ridge_maps');
+  const lands = fs.readdirSync(hills).filter(f => /^[a-z]+\.land$/.test(f)).sort().map(f => path.join(hills,f));
+  for (const file of [...collect(), ...lands]) {
+    const terrain = path.extname(file) === '.land';
+    const key = terrain ? 'ridge_trips/'+path.basename(file) : path.relative(media, file).split(path.sep).join('/');
     const games = Object.keys(groups).filter(game => groups[game].some(group => contains(group, key)));
     if (!games.length) continue;
     const bytes = fs.readFileSync(file);
     const ext = path.extname(key);
     const name = digest(bytes) + ext;
     for (const game of games) packs[game][name] = bytes.length;
-    const size = getAssetSize(ext.slice(1), bytes, file);
+    const size = terrain ? null : getAssetSize(ext.slice(1), bytes, file);
+    if (terrain) relief[path.basename(key, ext)] = name;
     const target = path.join(output, name + '.js');
     files.set(file, { key, name, size, target, games });
-    if (generate) {
+    if (generate && !terrain) {
       const args = JSON.stringify([name, size?.width ?? 0, size?.height ?? 0]);
       atomicWrite(target, "module.exports = require('../src/packSource').packSource(..."+args+");\n");
     }
@@ -73,7 +79,8 @@ function compile({ generate = false, publish = false, directory = destination } 
     if (!Object.keys(items).length) throw Error('资源包为空 ' + game);
   }
   if (generate) atomicWrite(path.join(output, 'manifest.json'), JSON.stringify(packs) + '\n');
-  return { packs, files };
+  if (generate) atomicWrite(path.join(output, 'relief.json'), JSON.stringify(relief) + '\n');
+  return { packs, files, relief };
 }
 
 if (require.main === module) {

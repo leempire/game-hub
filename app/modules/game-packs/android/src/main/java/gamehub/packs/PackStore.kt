@@ -6,6 +6,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.io.ByteArrayOutputStream
 
 private fun valid(f: File, name: String): Boolean {
   if (!f.isFile) return false
@@ -31,7 +33,7 @@ internal fun verifyCachedApk(cache: File, filename: String, sha256: String): Boo
 
 /** 只接收安装包中列出的媒体文件。按内容寻址，版本号和玩家 ID 不参与路径。 */
 internal class PackStore(val dir: File) {
-  private val fileName = Regex("[0-9a-f]{64}\\.(png|jpg|webp|wav|mp3)")
+  private val fileName = Regex("[0-9a-f]{64}\\.(png|jpg|webp|wav|mp3|land)")
 
   private val receipt = Regex("installed-([a-z][a-z0-9_]{0,63})")
 
@@ -57,6 +59,26 @@ internal class PackStore(val dir: File) {
   private fun file(name: String): File {
     require(fileName.matches(name))
     return File(dir, name)
+  }
+
+  // 只有校验成功的 .land 能解压。限制解压后大小，分块读并检查压缩流尾部。
+  @Synchronized
+  fun terrain(name: String): String {
+    val input = file(name)
+    require(name.endsWith(".land") && valid(input, name))
+    val out = ByteArrayOutputStream()
+    input.inputStream().use { raw ->
+      GZIPInputStream(raw).use { gz ->
+        val buffer = ByteArray(32768)
+        while (true) {
+          val n = gz.read(buffer)
+          if (n < 0) break
+          require(out.size() + n <= 2 * 1024 * 1024)
+          out.write(buffer, 0, n)
+        }
+      }
+    }
+    return out.toString("UTF-8")
   }
 
   @Synchronized

@@ -9,6 +9,7 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
   const tall = height > width,
     short = height < 376;
   const size = clamp(Math.min(width * (tall ? 0.146 : 0.086), height * 0.137), 31, 83);
+  const tight = width < 688 || tall;
   const offset = clamp(width * 0.068, 22, 100);
   const { trip: p } = state,
     world = game.v.data;
@@ -48,7 +49,7 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
         style={{
           position: 'absolute',
           left: offset,
-          right: tall ? 17 : width * 0.428,
+          right: tall ? 13 : width * 0.2,
           bottom: short ? 22 : height * (tall ? 0.084 : 0.14),
           gap: short ? 7 : 13,
         }}
@@ -61,7 +62,7 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
             maxFontSizeMultiplier={1.12}
             style={[s.section, s.textShadow, { letterSpacing: 3 }]}
           >
-            湖区巡护手记
+            {world.name ?? '湖区巡护手记'}
           </Text>
         </View>
         <Text
@@ -77,8 +78,14 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
           maxFontSizeMultiplier={1.09}
         >
           {returning
-            ? area.name + '   ·   ' + p.found.length + ' 处足迹   /   ' + Object.keys(p.best).length + ' 种动物'
-            : '走进松林、雪峰和湖岸，记录野生动物。'}
+            ? area.name +
+              '   ·   ' +
+              p.found.length +
+              ' 处足迹   /   ' +
+              Object.keys(p.best).length +
+              ' 种动物'
+            : (world.areas?.find((a) => a.key === world.area)?.note ??
+              '走进松林、雪峰和湖岸，记录野生动物。')}
         </Text>
         <View style={[s.row, { marginTop: short ? 5 : 14 }]}>
           <Pressable
@@ -88,14 +95,29 @@ export function Trailhead({ state, game, width, height, exit, fullscreen, full }
             onPress={() => game.start()}
             style={({ pressed }) => [
               a.start,
-              { height: short ? 49 : 56, width: short ? 169 : 198, opacity: pressed ? 0.74 : 1 },
+              {
+                height: short ? 49 : 56,
+                width: tight ? 123 : 175,
+                paddingHorizontal: tight ? 12 : 21,
+                opacity: pressed ? 0.74 : 1,
+              },
             ]}
           >
-            <Text style={a.label} numberOfLines={1}>
+            <Text style={[a.label, tight && { fontSize: 15, letterSpacing: 0 }]} numberOfLines={1}>
               {returning ? '继续行程' : '开始徒步'}
             </Text>
             <Ionicons name="arrow-forward" size={22} color={c.ink} />
           </Pressable>
+          {!!world.areas?.length && (
+            <Key
+              icon="earth-outline"
+              label="目的地"
+              small={tight}
+              style={{ paddingHorizontal: tight ? 7 : 15 }}
+              testID="ridge-areas"
+              press={() => game.open('areas')}
+            />
+          )}
           <Key iconOnly icon="options-outline" label="设置" press={() => game.open('settings')} />
         </View>
       </View>

@@ -5,6 +5,7 @@ import { GAME_HELP } from '../help';
 import { ridgeColors as c } from '../theme';
 import { Key, s, type Layout } from './ui';
 import { Atlas } from './Map';
+import { Destinations } from './Destinations';
 
 function Settings({ state, game }: Layout) {
   const o = state.options;
@@ -35,7 +36,9 @@ function Settings({ state, game }: Layout) {
         testID="ridge-adaptive"
         press={() => game.option('adaptive', !o.adaptive)}
       />
-      <Text style={s.note}>流畅模式减少近景枝叶。动态分辨率在持续卡顿时降低场景清晰度，取景与回看照片保持原有分辨率。</Text>
+      <Text style={s.note}>
+        流畅模式减少近景枝叶。动态分辨率在持续卡顿时降低场景清晰度，取景与回看照片保持原有分辨率。
+      </Text>
       <Text style={s.section}>视角灵敏度</Text>
       <View style={s.row}>
         {[0.68, 1, 1.45].map((n, i) => (
@@ -94,7 +97,7 @@ function Journal({ state, game, width }: Layout) {
             {!p.album.length && (
               <View style={s.card}>
                 <Text style={s.strong}>还没有照片</Text>
-                <Text style={s.note}>面向湖岸举起相机，试着拍下松树旁的马鹿。</Text>
+                <Text style={s.note}>举起相机，拍下沿途风景或图鉴里的动物。</Text>
               </View>
             )}
             {p.album.map((shot, i) => (
@@ -105,10 +108,14 @@ function Journal({ state, game, width }: Layout) {
                 style={[s.card, s.row, { minHeight: 66 }]}
                 testID={'ridge-picture-' + i}
               >
-                <Ionicons name={shot.kind == null ? 'image-outline' : 'paw-outline'} color={c.gold} size={27} />
+                <Ionicons
+                  name={shot.kind == null ? 'image-outline' : 'paw-outline'}
+                  color={c.gold}
+                  size={27}
+                />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={s.strong} numberOfLines={1}>
-                    {shot.kind == null ? '湖区风景' : v.species[shot.kind].name}
+                    {shot.kind == null ? (v.name ?? '湖区') + '风景' : v.species[shot.kind].name}
                   </Text>
                   <Text style={[s.note, s.digits]} numberOfLines={1}>
                     {v.places[shot.site].name} · {shot.zoom}×
@@ -123,7 +130,9 @@ function Journal({ state, game, width }: Layout) {
           </>
         ) : (
           <>
-            <Text style={s.note}>沿线寻找动物，拍照后即可点亮图鉴。靠近栖息地时可以举起相机变焦观察。</Text>
+            <Text style={s.note}>
+              沿线寻找动物，拍照后即可点亮图鉴。靠近栖息地时可以举起相机变焦观察。
+            </Text>
             <View
               style={{
                 flexDirection: columns ? 'row' : 'column',
@@ -202,7 +211,9 @@ function Review({ state, game }: Layout) {
           />
           <View pointerEvents="none" style={[a.caption, { left: 14, bottom: 14 }]}>
             <Text numberOfLines={1} style={s.strong}>
-              {shot.kind == null ? '湖区风景' : world.species[shot.kind].name + '   ' + shot.score + ' 分'}
+              {shot.kind == null
+                ? (world.name ?? '湖区') + '风景'
+                : world.species[shot.kind].name + '   ' + shot.score + ' 分'}
             </Text>
             <Text numberOfLines={1} style={[s.note, s.digits]}>
               {world.places[shot.site].name} / {shot.zoom}× / #{shot.no}
@@ -243,7 +254,9 @@ function Menu(props: Layout) {
   if (panel === 'leave')
     return (
       <>
-        <Text style={s.text}>{state.saving ? '正在保存本次行程…' : '行程已保存。下次可以从这里继续。'}</Text>
+        <Text style={s.text}>
+          {state.saving ? '正在保存本次行程…' : '行程已保存。下次可以从这里继续。'}
+        </Text>
         <Key label="继续探索" press={() => game.close()} />
         <Key label="返回游戏库" testID="ridge-exit" main disabled={state.saving} press={exit} />
       </>
@@ -267,7 +280,12 @@ function Menu(props: Layout) {
           press={() => game.open('settings')}
           testID="ridge-settings"
         />
-        <Key label="指南" style={{ flex: 1 }} icon="help-circle-outline" press={() => game.open('guide')} />
+        <Key
+          label="指南"
+          style={{ flex: 1 }}
+          icon="help-circle-outline"
+          press={() => game.open('guide')}
+        />
       </View>
       <View style={s.row}>
         <Key
@@ -288,7 +306,20 @@ function Menu(props: Layout) {
           />
         )}
       </View>
-      <Key label="结束徒步" icon="log-out-outline" testID="ridge-leave" press={() => game.open('leave')} />
+      {props.toArea && !!game.v.data.areas?.length && (
+        <Key
+          label="切换目的地"
+          icon="earth-outline"
+          testID="ridge-areas"
+          press={() => game.open('areas')}
+        />
+      )}
+      <Key
+        label="结束徒步"
+        icon="log-out-outline"
+        testID="ridge-leave"
+        press={() => game.open('leave')}
+      />
     </>
   );
 }
@@ -298,9 +329,10 @@ export function Panels(props: Layout) {
   const { panel } = state;
   if (!panel) return null;
   if (panel === 'review') return <Review {...props} />;
-  const big = panel === 'map' || panel === 'journal';
+  const big = panel === 'areas' || panel === 'map' || panel === 'journal';
   const heading = {
-    map: '山谷地图',
+    areas: '选择目的地',
+    map: game.v.data.name ?? '山谷地图',
     journal: '野外手记',
     pause: '暂停徒步',
     settings: '设置',
@@ -330,7 +362,9 @@ export function Panels(props: Layout) {
             <Key label="关闭" testID="ridge-close" icon="close" iconOnly press={() => game.close()} />
           )}
         </View>
-        {panel === 'map' ? (
+        {panel === 'areas' ? (
+          <Destinations {...props} />
+        ) : panel === 'map' ? (
           <Atlas {...props} />
         ) : panel === 'journal' ? (
           <Journal {...props} />

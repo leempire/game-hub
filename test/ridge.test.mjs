@@ -275,7 +275,9 @@ test('横竖屏、倒影与正交光源的六面裁剪不遗漏与视野相交�
           for (const u of [x - a, x + a])
             for (const v of [y - b, y + b])
               for (const w of [z - c, z + c]) {
-                corners.push([0, 1, 2, 3].map((i) => m[i] * u + m[i + 4] * v + m[i + 8] * w + m[i + 12]));
+                corners.push(
+                  [0, 1, 2, 3].map((i) => m[i] * u + m[i + 4] * v + m[i + 8] * w + m[i + 12]),
+                );
               }
           assert.ok(
             [0, 1, 2].some((i) => [-1, 1].some((sign) => corners.every((p) => p[3] + sign * p[i] < 0))),
@@ -395,4 +397,51 @@ test('动态草木索引扩容只使用同一个 GPU 缓冲，按批次回收一
   assert.equal(bound[0], bound[1]);
   d.release();
   assert.deepEqual(deleted, [bound[0]]);
+});
+
+test('六张地图各自解码，动物、足迹和视线在两端保持一致', () => {
+  const routes = JSON.parse(
+    execFileSync(
+      'python',
+      [
+        '-c',
+        `
+import math,json
+from app.routers.ridge import world, AREAS, ridge
+def sample(key):
+    w=world(key)
+    cases=[]
+    for i,site in enumerate(w.data['places']):
+        p=ridge.start(w)
+        p['found']=list(range(8))
+        ridge.travel(w,p,i)
+        before=p.copy()
+        orders=[[5,60,-70,3],[17,-50,91,2],[11,0,0,0]]
+        ridge.advance(w,p,orders)
+        herd=min(w.data['herds'],key=lambda h:math.hypot(h[1]-p['x'],h[2]-p['z']))
+        x,y,z=w.animal(herd,p['tick'])
+        dx,dz=x-p['x'],z-p['z']
+        lens=dict(yaw=math.atan2(dx,-dz),pitch=math.atan2(y-p['y']-w.rules['eyes'],math.hypot(dx,dz)),aspect=1.85,zoom=4)
+        cases.append(dict(before=before,after=p,orders=orders,lens=lens,target=ridge.target(w,p,**lens)))
+    return dict(data=w.data,cases=cases)
+print(json.dumps([sample(k) for k in AREAS]))
+`,
+      ],
+      { encoding: 'utf8', cwd: new URL('../server/', import.meta.url), maxBuffer: 16 * 1024 * 1024 },
+    ),
+  );
+  assert.equal(routes.length, 6);
+  const { animalRig } = load('./animals');
+  for (const { data, cases } of routes) {
+    const place = new Valley(data);
+    for (const { before, after, orders, lens, target } of cases) {
+      const trip = replay(place, before, orders);
+      for (const field of ['x', 'y', 'z', 'yaw', 'vy', 'tick', 'meters'])
+        assert.ok(Math.abs(trip[field] - after[field]) < 1e-7, data.name + ' ' + field);
+      const focus = sight(place, trip, lens);
+      assert.deepEqual([focus?.kind ?? null, focus?.score ?? 0], target);
+    }
+    for (const herd of data.herds)
+      assert.ok(Array.from(animalRig(place, herd, 126)).every(Number.isFinite));
+  }
 });

@@ -112,7 +112,8 @@ def test_server_rejects_invalid_state_and_shared_progress(client):
 
 
 @pytest.mark.parametrize('same', [True, False])
-def test_parallel_writes(client, monkeypatch, same):
+@pytest.mark.parametrize('destination', ['songhu', 'yamdrok'])
+def test_parallel_writes(client, monkeypatch, same, destination):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
     from fastapi import HTTPException
@@ -121,15 +122,15 @@ def test_parallel_writes(client, monkeypatch, same):
     both = Barrier(2, timeout=10)
     load = api._load
 
-    def read(conn, key):
-        result = load(conn, key)
+    def read(conn, key, area):
+        result = load(conn, key, area)
         if not result[0]['revision']:
             both.wait()
         return result
 
     def submit(ax):
         try:
-            return api.command(api.Command(revision=0, orders=[[10, ax, 0, 0]], lens=deepcopy(LENS)), uid)
+            return api.command(api.Command(revision=0, orders=[[10, ax, 0, 0]], lens=deepcopy(LENS)), uid, destination)
         except HTTPException as e:
             assert e.status_code == 409
             return None
@@ -137,7 +138,7 @@ def test_parallel_writes(client, monkeypatch, same):
     with monkeypatch.context() as patch, ThreadPoolExecutor(2) as pool:
         patch.setattr(api, '_load', read)
         a, b = pool.map(submit, [100, 100 if same else -100])
-    data = client.get(PATH, headers=auth).json()
+    data = client.get(PATH, headers=auth, params=dict(area=destination)).json()
     data.pop('world')
     assert data['trip']['shots'] == 1 and data['revision'] == 1
     assert (a == b == data) if same else ((a is None) != (b is None) and data == (a or b))

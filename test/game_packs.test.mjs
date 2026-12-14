@@ -19,17 +19,22 @@ const { compile, digest } = generator;
 test('按内容发布，旧资源仍可用。图片有尺寸，音频和共享地形从正确入口可达', () => {
   const directory = mkdtempSync(join(tmpdir(), 'gamehub-test-packs-'));
   try {
-    const { files, packs } = compile({ publish: true, directory });
+    const { files, packs, relief } = compile({ publish: true, directory });
+    assert.deepEqual(Object.keys(relief), ['dunhuang','guilin','kanas','songhu','wuling','yamdrok']);
+    for (const f of Object.values(relief)) {
+      assert.ok(packs.ridge[f] && !packs.harvest[f] && !packs.wild[f]);
+      assert.match(f, /\.land$/);
+    }
     assert(files.size > 170);
     assert.equal(readdirSync(directory).length, new Set([...files.values()].map(v => v.name)).size);
     let total = 0;
     for (const { name, key, games, size } of files.values()) {
       const data = readFileSync(join(directory, name));
       total += data.length;
-      assert.match(name, /^[a-f0-9]{64}\.(wav|mp3|png|webp|jpg)$/);
+      assert.match(name, /^[a-f0-9]{64}\.(wav|mp3|png|webp|jpg|land)$/);
       assert.equal(digest(data), name.slice(0, 64));
       for (const game of games) assert.equal(packs[game][name], data.length);
-      if (!/\.(wav|mp3)$/.test(key)) assert(size.width > 0 && size.height > 0);
+      if (!/\.(wav|mp3|land)$/.test(key)) assert(size.width > 0 && size.height > 0);
       if (key.startsWith('paperwing/') || key === 'cape/clouds.jpg') {
         assert.equal(packs.paperwing[name], data.length);
       }

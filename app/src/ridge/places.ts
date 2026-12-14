@@ -3,6 +3,7 @@ import { seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, tint } from './sculpt';
 import type { Visible } from './terrain';
 import type { Valley } from './world';
+import { pavilion, bambooRaft, cairn } from './landmarks';
 
 const beam = 0x71432b,
   cedar = 0xa86c41,
@@ -36,7 +37,14 @@ function gable(m: Sculpt, x: number, z: number, y: number, rise: number, roof: n
     );
     m.box([s * (x + 0.59), y, 0], [0.128, 0.235, 2 * r], beam, wood);
   }
-  m.rod([0, y + rise + 0.053, -z - 0.812], [0, y + rise + 0.053, z + 0.812], 0.142, 0.142, iron, M.Alloy);
+  m.rod(
+    [0, y + rise + 0.053, -z - 0.812],
+    [0, y + rise + 0.053, z + 0.812],
+    0.142,
+    0.142,
+    iron,
+    M.Alloy,
+  );
 }
 
 function pane(m: Sculpt, w: number, h: number, lit = false) {
@@ -192,7 +200,13 @@ function marker(m: Sculpt, alpine: boolean) {
   m.box([0, 1.953, 0], [1.33, 0.33, 0.094], alpine ? paint : cedar, wood);
   m.box([0, 1.557, 0], [1.04, 0.308, 0.089], 0x344638, wood);
   for (const s of sides) {
-    m.triangle([0.661, 2.119, s * 0.046], [0.856, 1.951, s * 0.046], [0.661, 1.791, s * 0.046], cedar, wood);
+    m.triangle(
+      [0.661, 2.119, s * 0.046],
+      [0.856, 1.951, s * 0.046],
+      [0.661, 1.791, s * 0.046],
+      cedar,
+      wood,
+    );
     m.triangle(
       [-0.51, 1.407, s * 0.043],
       [-0.721, 1.551, s * 0.043],
@@ -213,20 +227,35 @@ export function places(device: Device, v: Valley) {
   };
   for (const [i, [x, z, w, d, h]] of v.data.huts.entries()) {
     const m = new Sculpt();
-    m.at([x, v.height(x, z), z], 0, () => (i === 2 ? tower(m) : cabin(m, w, d, h, i === 1)));
-    add(m, x, z, 19);
+    m.at([x, v.height(x, z), z], 0, () => {
+      if (v.data.area === 'dunhuang') pavilion(m, w, d, h);
+      else if (i === 2) tower(m);
+      else cabin(m, w, d, h, i === 1);
+    });
+    add(m, x, z, Math.max(19, h + 6));
   }
-  const dock = new Sculpt();
-  pier(dock, v);
-  add(dock, 136, 42, 23);
-  const waterfall = new Sculpt();
-  falls(waterfall, v);
-  add(waterfall, -203, -39, 51);
+  if (!v.data.area || v.data.area === 'songhu') {
+    const dock = new Sculpt();
+    pier(dock, v);
+    add(dock, 136, 42, 23);
+    const waterfall = new Sculpt();
+    falls(waterfall, v);
+    add(waterfall, -203, -39, 51);
+  }
+  if (v.data.raft) {
+    const [x, z, yaw] = v.data.raft;
+    const vessel = new Sculpt();
+    vessel.at([x, 0, z], yaw, () => bambooRaft(vessel));
+    add(vessel, x, z, 18);
+  }
   for (const [i, p] of v.data.places.entries()) {
     const m = new Sculpt();
     const x = p.x + (i === 0 ? -3.01 : 2.92),
       z = p.z + (i === 0 ? -2.7 : 2.91);
-    m.at([x, v.height(x, z), z], p.yaw + 0.18, () => marker(m, i === 3));
+    if (v.height(x, z) < -0.06) continue;
+    m.at([x, v.height(x, z), z], p.yaw + 0.18, () =>
+      v.data.area === 'yamdrok' ? cairn(m) : marker(m, i === 3),
+    );
     add(m, x, z, 4);
   }
   return (visible: Visible) => {
