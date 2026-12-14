@@ -1,0 +1,87 @@
+package gamehub.packs
+
+import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+// 独立 JVM 验证 Android 下载器的真实字节、请求次数与中断恢复，不依赖设备或公网。
+fun main() {
+  val dir = Files.createTempDirectory("pack-store").toFile()
+  val store = PackStore(dir)
+  val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+  val bytes = ByteArray(330000) { (it % 83).toByte() }
+  val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+  val name = "$hash.png"
+  val base = "http://localhost:${server.address.port}"
+  val final = dir.resolve(name)
+  val part = dir.resolve("$name.part")
+  val ranges = mutableListOf<String?>()
+  var mode = "normal"
+  server.createContext("/media/game-packs/$name") { ex ->
+    val range = ex.requestHeaders.getFirst("Range")
+    ranges.add(range)
+    val partial = range != null && mode != "ignore"
+    val from = if (partial) range!!.removePrefix("bytes=").removeSuffix("-").toInt() else 0
+    val length = bytes.size - from
+    if (partial) ex.responseHeaders.add("Content-Range", "bytes $from-${bytes.size - 1}/${bytes.size}")
+    ex.sendResponseHeaders(if (partial) 206 else 200, length.toLong())
+    val body = if (mode == "bad") ByteArray(length) else bytes.copyOfRange(from, bytes.size)
+    runCatching {
+      ex.responseBody.use { it.write(body, 0, if (mode == "cut") 30000 else body.size) }
+    }
+    ex.close()
+  }
+  server.start()
+  val pool = Executors.newFixedThreadPool(3)
+  fun fetch() = store.fetch(base, name, bytes.size.toLong()) {}
+  try {
+    check(store.missing(listOf(name)) == listOf(name))
+    mode = "cut"
+    check(runCatching { fetch() }.isFailure)
+    check(!final.exists() && part.length() == 30000L)
+    mode = "normal"
+    fetch()
+    check(ranges.last() == "bytes=30000-")
+    check(final.readBytes().contentEquals(bytes) && !part.exists())
+    check(store.missing(listOf(name)).isEmpty())
+    repeat(5) { fetch() }
+    check(ranges.size == 2)
+    final.writeBytes(ByteArray(bytes.size))
+    check(store.missing(listOf(name)) == listOf(name))
+    mode = "bad"
+    check(runCatching { fetch() }.isFailure)
+    check(!part.exists() && final.readBytes().contentEquals(ByteArray(bytes.size)))
+    mode = "normal"
+    part.writeBytes(ByteArray(135))
+    fetch()
+    check(ranges.takeLast(2) == listOf("bytes=135-", null))
+    check(final.readBytes().contentEquals(bytes))
+    check(final.delete())
+    mode = "ignore"
+    part.writeBytes(bytes.copyOf(190))
+    val before = ranges.size
+    val jobs = List(3) { pool.submit { fetch() } }
+    jobs.forEach { it.get() }
+    check(ranges.size == before + 1 && ranges.last() == "bytes=190-")
+    check(final.readBytes().contentEquals(bytes))
+    val old = dir.resolve("a".repeat(64) + ".wav")
+    old.writeBytes(bytes)
+    store.prune(setOf(name))
+    check(!old.exists() && final.isFile)
+    listOf("../$name", "notahash.wav", "$hash.js", "$hash.exe").forEach {
+      check(runCatching { store.fetch(base, it, 100) {} }.isFailure)
+    }
+    check(runCatching { store.remove(listOf(name, "../bad")) }.isFailure && final.isFile)
+    store.remove(listOf(name))
+    store.remove(listOf(name))
+    check(!final.exists())
+    println("PackStore OK: remove, resume, reuse, corrupt, ignore range, concurrent, prune, names")
+  } finally {
+    server.stop(0)
+    pool.shutdownNow()
+    dir.deleteRecursively()
+  }
+}

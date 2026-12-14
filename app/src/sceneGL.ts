@@ -17,6 +17,7 @@ export async function loadTexture(id: number): Promise<MapSource> {
     await image.decode();
     return image;
   }
+  if (asset.uri.startsWith('file://') && !asset.uri.startsWith('file:///android_res/')) return { localUri: asset.uri };
   // 离线 APK 中的图片可能解析成 drawable 的逻辑名称。GL 解码器只能打开本地文件。
   let { localUri } = await asset.downloadAsync();
   if (!localUri?.startsWith('file://') || localUri.startsWith('file:///android_res/')) {

@@ -15,6 +15,7 @@ import {
   checkLatestVersion, downloadApk, installApk, getCurrentVersion,
   describeDownloadError, DownloadCancelledError, DownloadProgress, VersionInfo,
 } from '../appUpdate';
+import { PackLibrary } from '../PackLibrary';
 import { ProfileStatsCard } from '../profileStats';
 import { API_BASE } from '../config';
 
@@ -306,6 +307,8 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
             <Text style={styles.actionArrow}>›</Text>
           </TouchableOpacity>
         )}
+
+        <PackLibrary />
 
         {/* Native Android: check update */}
         {isNative && (

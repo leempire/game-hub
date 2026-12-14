@@ -1,3 +1,4 @@
+import { PackGate } from '../PackGate';
 import { LogbookButton } from '../IslePackLogbook';
 import { StarfallLobby, teams } from '../StarfallLobby';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -370,7 +371,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
   };
 
   return (
-    <>
+    <PackGate game={room.game}>
       <ScrollView contentContainerStyle={styles.container}>
         {/* Room code */}
         <TouchableOpacity style={styles.codeBox} onPress={copyCode} activeOpacity={0.7}>
@@ -632,7 +633,7 @@ export default function RoomScreen({ code, onLeave, onGameStart }: Props) {
           </View>
         </View>
       </Modal>
-    </>
+    </PackGate>
   );
 }
 

@@ -26,6 +26,7 @@ function harness(password = false) {
   let backs = 0;
   const modules = {
     react: hooks,
+    '../PackGate': { PackGate: ({ children }) => children },
     'react-native': { View: host('div'), Text: host('span'), ScrollView: host('section'), TouchableOpacity: host('button'),
       ActivityIndicator: () => null, StyleSheet: { create: x => x } },
     '@react-navigation/native': { useNavigation: () => ({ canGoBack: () => true, goBack: () => backs++ }), useIsFocused: () => focused },

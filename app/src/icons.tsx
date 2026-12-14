@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rec
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
 import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
-  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors, capeColors, ridgeColors, wildColors, harvestColors } from './theme';
+  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors, capeColors, ridgeColors, wildColors, harvestColors, masqueColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -37,6 +37,26 @@ export function HarvestIcon({ size = 56 }: { size?: number }) {
     </G>
     <Circle cx="32" cy="24" r="3" fill={c.rust} stroke={c.ink} strokeWidth="2"/>
     <Path d="M12 48Q31 39 55 45M19 55Q36 45 52 49M32 59Q38 53 46 54" stroke={c.ochre} strokeWidth="3" fill="none" />
+  </Svg>;
+}
+
+export function MasqueIcon({ size = 56 }: { size?: number }) {
+  const c = masqueColors;
+  return <Svg width={size} height={size} viewBox="0 0 64 64">
+    <G rotation={-14} origin="26,32">
+      <Rect x={7} y={8} width={36} height={48} rx={6} fill={c.berry} stroke={c.ink} strokeWidth={2}/>
+      <Rect x={10} y={11} width={30} height={42} rx={4} stroke={c.gold} fill="none"/>
+    </G>
+    <G rotation={10} origin="37,32">
+      <Rect x={16} y={4} width={41} height={54} rx={6} fill={c.felt} stroke={c.ink} strokeWidth={2}/>
+      <Rect x={19} y={7} width={35} height={48} rx={4} fill="none" stroke={c.gold} strokeWidth={1.5}/>
+      <Path d="M22 22Q31 17 36.5 25Q43 17 51 22Q51 36 36.5 44Q22 36 22 22Z" fill={c.gold}/>
+      <Path d="M36.5 25Q43 17 51 22Q51 36 36.5 44Z" fill={c.ivory}/>
+      <Path d="M25 25Q32 25 34 31Q27 31 25 25M47 25Q40 25 39 31Q45 31 47 25" fill={c.ink}/>
+      <Path d="M36 9L38 14L43 16L38 17L36 22L34 17L29 16L34 14Z" fill={c.gold}/>
+      <Path d="M32 35Q36 37 41 35Q36 41 32 35" fill={c.berry}/>
+      <Circle cx={36.5} cy={49} r={2} fill={c.gold}/>
+    </G>
   </Svg>;
 }
 

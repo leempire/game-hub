@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'gamehub.packs'
+version = '1.0.0'
+
+android {
+  namespace 'gamehub.packs'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

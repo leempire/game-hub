@@ -5,6 +5,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
+import { packLayout } from './PackGate';
 import { AppLogo } from './icons';
 import { useExitBackGuard } from './backGuard';
 import { useAuth } from './auth';
@@ -48,6 +49,7 @@ import { getSocialSummary } from './contacts';
 import useForegroundPolling from './useForegroundPolling';
 import AdminScreen from './screens/AdminScreen';
 import HistoryScreen from './screens/HistoryScreen';
+import MasqueScreenWrapper from './screens/MasqueScreen';
 import WildScreenWrapper from './screens/WildScreen';
 import RidgeScreenWrapper from './screens/RidgeScreen';
 import CapeScreenWrapper from './screens/CapeScreen';
@@ -65,6 +67,7 @@ export type RootStackParamList = {
   Auth: undefined;
   MainTabs: undefined;
   Cape: undefined;
+  Masque: undefined;
   Wild: undefined;
   Ridge: undefined;
   Revolution: undefined;
@@ -607,12 +610,18 @@ export default function AppNavigation() {
   }
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, orientation: 'portrait' }}>
+    <Stack.Navigator screenLayout={packLayout} screenOptions={{ headerShown: false, orientation: 'portrait' }}>
       {!token ? (
         <Stack.Screen name="Auth" component={AuthScreen} />
       ) : (
         <>
           <Stack.Screen name="MainTabs" component={MainTabs} />
+          <Stack.Screen
+            name="Masque"
+            component={MasqueScreenWrapper}
+            options={{ headerShown: false, title: '奇面剧场', orientation: 'landscape',
+              navigationBarHidden: true, gestureEnabled: false }}
+          />
           <Stack.Screen
             name="Wild"
             component={WildScreenWrapper}
