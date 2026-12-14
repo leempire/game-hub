@@ -42,7 +42,7 @@ export const FRUIT_BELL_HELP = {
   },
 } satisfies Record<'classic' | 'simple', HelpEntry>;
 
-export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque' | 'paperwing', HelpEntry> = {
+export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'wild' | 'masque' | 'paperwing', HelpEntry> = {
   paperwing: {
     title: '沪上纸翼 · 放飞指南',
     sections: [
@@ -97,6 +97,8 @@ export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 
     title: '雾岭行记野外指南',
     sections: [
       { heading: '选择目的地', body: '从首页或暂停菜单换景。松湖、喀纳斯、羊卓雍措、漓江、武陵源和月牙泉各有八处可探索的地点。足迹、相册和图鉴按目的地分别保存。' },
+      { heading: '结伴徒步', body: '选择「结伴徒步」创建或加入房间，房主在玩法设置里选择目的地。点旅伴可以集合、前往队友身旁或摆姿势。每个人发现的地点都会在全队地图上点亮。' },
+      { heading: '合影留念', body: '打开相机切换至合影，转动镜头构图。按快门后会有三秒倒计时，站稳等旅伴入镜。全队共用相册，房主结束行程后可在战绩中重看。个人存档单独保存。' },
       { heading: '自由徒步', body: '左手拖摇杆，右手在空白处拖动视角。点奔跑切换步速，跳跃越过小石头。进入深水自动游泳，靠岸就会站起。' },
       { heading: '第一张照片', body: '松湖营地前方有马鹿。去其他地方时，可以先拍一张风景，或按手记里的提示寻找动物。点相机举起镜头，拖动对准动物。看到物种名再按快门。用不同倍率取景，让主体靠近画面中心、占画面约一半，更容易得到高分。' },
       { heading: '山谷地图', body: '点地图可标记下一个目的地。抵达后地点自动点亮，可随时从地图返回。地图和手记打开时暂停移动。' },

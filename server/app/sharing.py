@@ -113,7 +113,9 @@ def public_share(token: str) -> dict | None:
             return None
         snapshot = record_snapshot(row['snapshot_json'], row['share_owner_id'])
         soup_source = snapshot.get('source') if row['game'] == 'turtle_soup' else None
-        fields = {'abyss': _ABYSS_SUMMARY_FIELDS, 'undercover': _UNDERCOVER_SUMMARY_FIELDS,
+        # 结伴相册仅同行者可查，今后给相册增加字段也不得并入公开链接。
+        fields = {'ridge': {'game', 'finished', 'reason'},
+                  'abyss': _ABYSS_SUMMARY_FIELDS, 'undercover': _UNDERCOVER_SUMMARY_FIELDS,
                   'guandan': _GUANDAN_SUMMARY_FIELDS,
                   'concentration': _CONCENTRATION_SUMMARY_FIELDS,
                   'fruit_bell': _FRUIT_BELL_SUMMARY_FIELDS,

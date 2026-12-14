@@ -53,6 +53,7 @@ import PaperwingScreenWrapper from './screens/PaperwingScreen';
 import MasqueScreenWrapper from './screens/MasqueScreen';
 import WildScreenWrapper from './screens/WildScreen';
 import RidgeScreenWrapper from './screens/RidgeScreen';
+import RidgePartyScreen from './screens/RidgePartyScreen';
 import CapeScreenWrapper from './screens/CapeScreen';
 import RevolutionScreen from './screens/RevolutionScreen';
 import LighthouseScreen from './screens/LighthouseScreen';
@@ -72,6 +73,7 @@ export type RootStackParamList = {
   Masque: undefined;
   Wild: undefined;
   Ridge: undefined;
+  RidgeParty: { code: string };
   Revolution: undefined;
   Lighthouse: undefined;
   Room: { code: string };
@@ -362,6 +364,8 @@ function RoomScreenWrapper({ route, navigation }: { route: any; navigation: any 
           navigation.navigate('Undercover', { code: c });
         } else if (game === 'starfall') {
           navigation.navigate('Starfall', { code: c });
+        } else if (game === 'ridge') {
+          navigation.navigate('RidgeParty', { code: c });
         } else if (game === 'harvest') {
           navigation.navigate('Harvest', { code: c });
         } else if (game === 'fish') {
@@ -497,6 +501,9 @@ function StarfallScreenWrapper({ route }: { route: { params: RootStackParamList[
   return <StarfallScreen key={route.params.code} code={route.params.code} />;
 }
 
+function RidgePartyScreenWrapper({ route }: { route: { params: RootStackParamList['RidgeParty'] } }) {
+  return <RidgePartyScreen key={route.params.code} code={route.params.code} />;
+}
 function HarvestScreenWrapper({ route }: { route: { params: RootStackParamList['Harvest'] } }) {
   return <HarvestScreen key={route.params.code} code={route.params.code} />;
 }
@@ -635,6 +642,11 @@ export default function AppNavigation() {
             component={WildScreenWrapper}
             options={{ headerShown: false, title: '野境追踪', orientation: 'landscape',
               navigationBarHidden: true, gestureEnabled: false }}
+          />
+          <Stack.Screen
+            name="RidgeParty"
+            component={RidgePartyScreenWrapper}
+            options={{ headerShown: false, gestureEnabled: false, orientation: 'landscape', navigationBarHidden: true, title: gameTitle('ridge') }}
           />
           <Stack.Screen
             name="Ridge"

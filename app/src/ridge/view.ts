@@ -1,5 +1,5 @@
 import { add, multiply, norm, orthographic, perspective, scale, view, type V3 } from '../cape/space';
-import { clamp, type Lens, type Shot, type Trip, type Valley } from './world';
+import { clamp, type Hiker, type Lens, type Shot, type Trip, type Valley } from './world';
 
 export type Quality = 'high' | 'low';
 export interface Frame {
@@ -8,6 +8,11 @@ export interface Frame {
   submerged?: boolean;
   mount?: { anchor: number; lift: number; distance: number; shoulder: number; eyes: number };
   lens: Lens;
+  crew?: Hiker[];
+  self?: number;
+  group?: boolean;
+  fixedCamera?: { eye: V3; pitch: number; yaw: number };
+  gesture?: Hiker['pose'];
   photo: boolean;
   shot?: Shot;
   speed: number;
@@ -17,9 +22,52 @@ export interface Frame {
   light?: { sun: V3; tint: V3 };
 }
 
+// 与房间快门共用同样的回扫顺序，预览时在山体或树干前收短脚架。
+export function tripod(v: Valley, p: Pick<Trip, 'x' | 'y' | 'z'>, lens: Lens, crew: Hiker[] = []) {
+  const { yaw, pitch, aspect } = lens;
+  const a = Math.sin(yaw),
+    b = Math.cos(yaw);
+  let left = 0,
+    right = 0,
+    back = 0;
+  for (const q of crew) {
+    const dx = q.x - p.x,
+      dz = q.z - p.z;
+    if (Math.abs(q.y - p.y) > 2 || Math.hypot(dx, dz) > 5.8 || Math.abs(dx * a - dz * b) > 2.8) continue;
+    const side = dx * b + dz * a;
+    left = Math.min(left, side);
+    right = Math.max(right, side);
+    back = Math.max(back, dz * b - dx * a);
+  }
+  const center = (left + right) / 2,
+    span = (right - left) / 2 + 0.67;
+  const length = Math.min(19, Math.max(4.48, 4.6 / aspect + 2.81, (span * 2.37) / aspect + back));
+  const anchor = p.y + 1.06;
+  let slope = Math.tan(0.085 - pitch),
+    setup: { eye: V3; pitch: number } | undefined;
+  for (let i = 1; i <= 40; i++) {
+    const u = (length * Math.cos(pitch) * i) / 40;
+    const x = p.x + center * b - u * a,
+      z = p.z + center * a + u * b;
+    const floor = Math.max(v.ground(x, z) + 0.29, 0.25);
+    slope = Math.max(slope, (floor - anchor) / u);
+    if (slope > 1.62) break;
+    const y = anchor + u * slope;
+    if (v.blocked(x, y, z, 0.24)) break;
+    if (Math.hypot(u, y - anchor) >= 3.64) setup = { eye: [x, y, z], pitch: 0.085 - Math.atan(slope) };
+  }
+  return setup;
+}
+
 export function camera(v: Valley, frame: Frame, aspect: number) {
   const { trip: p, photo, shot, mount } = frame;
-  const { yaw, pitch, zoom } = shot ?? frame.lens;
+  const groupEye =
+    !shot && photo && frame.group
+      ? (frame.fixedCamera ?? tripod(v, p, frame.lens, frame.crew))
+      : undefined;
+  const { zoom } = shot ?? frame.lens;
+  const yaw = shot?.yaw ?? frame.fixedCamera?.yaw ?? frame.lens.yaw;
+  const pitch = groupEye?.pitch ?? (shot ?? frame.lens).pitch;
   const s = Math.sin(yaw),
     c = Math.cos(yaw),
     a = Math.cos(pitch),
@@ -33,8 +81,10 @@ export function camera(v: Valley, frame: Frame, aspect: number) {
   let eye: V3,
     hide = !!(shot || photo);
   if (shot) eye = [shot.x, shot.y, shot.z];
-  else if (photo) eye = [p.x, p.y + (mount?.eyes ?? v.rules.eyes), p.z];
-  else {
+  else if (photo) {
+    eye = groupEye?.eye ?? [p.x, p.y + (mount?.eyes ?? v.rules.eyes), p.z];
+    hide = !groupEye;
+  } else {
     const anchor: V3 = [p.x, swimming && !frame.submerged ? 0.34 : p.y + (mount?.anchor ?? 1.245), p.z];
     const length = mount?.distance ?? (frame.title ? 6.82 : 5.05);
     const shoulder = mount?.shoulder ?? (frame.title ? -1.84 : 0.62);

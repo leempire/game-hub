@@ -654,6 +654,7 @@ export const wildColors = {
 
 // 雾岭行记。界面采用林墨、暖灰纸色和少量琥珀色。三维材质与光照独立于 UI。
 export const ridgeColors = {
+  jackets: ['#FF8F50', '#64D5FF', '#FFCE49', '#88E6A3', '#FF94B5', '#C1A5FF'],
   ink: '#112621', deep: '#0D201E', surface: '#1B3530', card: '#24443B',
   green: '#36644F', moss: '#89B993', pine: '#1C4C3E', blue: '#77AEC4', lake: '#759FA7',
   map: '#DBD9BC', land: '#AEC19C', hill: '#CBC7A8', peak: '#F1EDDC', contour: '#798B74',

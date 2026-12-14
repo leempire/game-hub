@@ -12,14 +12,27 @@ export async function loadTrip(area: string, token: string | null, signal: Abort
   const local = packStorage?.terrain && relief[area];
   const path = local ? url + (url.includes('?') ? '&' : '?') + 'relief=' + local : url;
   const data = await apiFetch<Save & { world: Region }>(path, { signal }, token);
-  const world = data.world;
-  if (world.land) return data;
+  await prepare(data.world, local);
+  return data;
+}
+
+export async function loadLandscape(area: string, token: string, signal: AbortSignal) {
+  const local = packStorage?.terrain && relief[area];
+  const url =
+    '/api/ridge/landscape?area=' + encodeURIComponent(area) + (local ? '&relief=' + local : '');
+  const world = await apiFetch<Region>(url, { signal }, token);
+  await prepare(world, local);
+  return world;
+}
+
+async function prepare(world: Region, local: string | undefined) {
+  if (world.land) return;
   if (local && local === world.relief && packStorage?.terrain) {
     const { land, objects } = JSON.parse(await packStorage.terrain(local));
     if (typeof land === 'string' && Array.isArray(objects)) {
       world.land = land;
       world.objects = objects;
-      return data;
+      return;
     }
   }
   throw Error('地图资源无法读取，请返回游戏库重新进入。');

@@ -56,6 +56,7 @@ const LINKING = {
       Cape: 'cape',
       Wild: 'wild',
       Ridge: 'ridge',
+      RidgeParty: 'ridge-party/:code',
       Revolution: 'revolution',
       Lighthouse: 'lighthouse',
       SharedReplay: 'replay/:token',

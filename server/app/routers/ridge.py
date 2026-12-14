@@ -1,10 +1,6 @@
 """雾岭行记。地图只随首次载入下发，写请求只接收操作，不接收进度或图片。"""
-import base64
-import gzip
 import hashlib
 import json
-from functools import lru_cache
-from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from app.database import get_conn
 from app.game import ridge
 from app.game.ridge_scenery import AREAS
-from app.game.ridge_world import PLACES, RULES, World
+from app.game.ridge_world import PLACES, RULES
+from app.ridge_map import landscape, world
 from app.security import get_current_user_id
 
 router = APIRouter(prefix='/api/ridge', tags=['ridge'])
@@ -22,26 +19,16 @@ Frames = Annotated[StrictInt, Field(ge=1, le=300)]
 Flags = Annotated[StrictInt, Field(ge=0, le=3)]
 
 
-@lru_cache(maxsize=len(AREAS))
-def world(area='songhu'):
+@router.get('/landscape')
+def public_landscape(area: str, relief: str | None = None, uid: int = Depends(get_current_user_id)):
+    # 不读个人路线，不返回相册或其他账号相关字段。
+    _check_area(area)
+    return landscape(area, relief)
+
+
+def _check_area(area):
     if area not in AREAS:
         raise HTTPException(422, '没有这个目的地')
-    # 地形、步道和固定物件来自同一份压缩文件。地名、物种与镜头仍由服务端决定。
-    blob = (Path(ridge.__file__).parent / 'ridge_maps' / (area + '.land')).read_bytes()
-    packed = json.loads(gzip.decompress(blob))
-    config = AREAS[area]
-    valley = World(base64.b64decode(packed['land']), area=None if area == 'songhu' else config,
-                   objects=packed['objects'])
-    valley.data.update(area=area, pitch=config['pitch'], raft=config.get('raft'),
-                       relief=hashlib.sha256(blob).hexdigest()+'.land', name=config['name'])
-    return valley
-
-
-def landscape(area: str, relief: str | None):
-    data = world(area).data
-    if relief == data['relief']:
-        return {key: value for key, value in data.items() if key not in ('land', 'objects')}
-    return data.copy()
 
 
 def _summaries(conn, uid):
@@ -95,6 +82,7 @@ def _load(conn, uid, area='songhu'):
 
 @router.get('')
 def load(uid: int = Depends(get_current_user_id), area: str = 'songhu', relief: str | None = None):
+    _check_area(area)
     data = landscape(area, relief)
     conn = get_conn()
     try:
@@ -106,6 +94,7 @@ def load(uid: int = Depends(get_current_user_id), area: str = 'songhu', relief: 
 
 @router.post('')
 def command(action: Command, uid: int = Depends(get_current_user_id), area: str = 'songhu'):
+    _check_area(area)
     terrain = world(area)
     digest = hashlib.sha256(action.model_dump_json().encode()).hexdigest()
     conn = get_conn()

@@ -15,6 +15,7 @@
 import React, { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Room, RoomSetting, RoomSettingUpdate } from './api';
 import { colors, fontSize, radius, spacing } from './theme';
@@ -164,6 +165,7 @@ export function RoomSettingsSheet({ visible, items, editable, onClose, onPick }:
   onClose: () => void;
   onPick: (key: string, value: RoomSettingUpdate) => boolean;
 }) {
+  const insets = useSafeAreaInsets();
   const [feedback, setFeedback] = useState('');
   const close = () => {
     setFeedback('');
@@ -182,7 +184,10 @@ export function RoomSettingsSheet({ visible, items, editable, onClose, onPick }:
           onPress={close}
           accessibilityLabel="关闭玩法设置"
         />
-        <View style={styles.sheet} testID="room-settings-sheet">
+        <View style={[styles.sheet, {
+          paddingBottom: Math.max(spacing.lg, insets.bottom + spacing.sm),
+          paddingLeft: spacing.md + insets.left, paddingRight: spacing.md + insets.right,
+        }]} testID="room-settings-sheet">
           <View style={styles.head}>
             <Text style={styles.title}>玩法设置</Text>
             <TouchableOpacity
@@ -249,8 +254,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.lg,
     // UNO 有 8 项、说明也长，一定超一屏 —— 抽屉体自己滚
     maxHeight: '80%',
   },

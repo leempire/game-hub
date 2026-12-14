@@ -445,3 +445,133 @@ print(json.dumps([sample(k) for k in AREAS]))
       assert.ok(Array.from(animalRig(place, herd, 126)).every(Number.isFinite));
   }
 });
+
+const { Party, here } = load('./party');
+function outing() {
+  const player = {id:4,seat:0,...initial,pose:'',speed:0,online:true,seq:50,moved:0,photos:0};
+  return {
+    match:'route',area:'songhu',frame:177,host:4,you:4,found:[0],finished:false,
+    roster:[{id:4,name:'山山'},{id:7,name:'小河'}],cue:null,marker:null,
+    players:[player,{...player,id:7,seat:1,x:player.x+1,seq:18,yaw:3.1}],
+    book:{album:[],best:{},shots:0,group:0},emotes:['wave','cheer','heart'],timer:90,
+  };
+}
+
+test('结伴只传操作，摇杆续约限频，重连后旧输入不重发',()=>{
+  const sent=[];
+  const initial=outing();
+  const party=new Party(initial,m=>sent.push(m)>0);
+  const game=new Expedition(valley,{revision:0,trip:here(initial)},defaults,()=>assert.fail('不能写进个人存档'),
+    {resume(){},silence(){},play(){},mix(){}},()=>{},party);
+  game.setReady(true);
+  const run=n=>{for(let i=0;i<n;i++)game.tick(1/30,2)};
+  run(20);
+  assert.equal(sent.length,0);
+  game.keyDown('w');
+  run(31);
+  assert.ok(sent.length>4 && sent.length<9,sent.length);
+  assert.equal(sent[0].seq,51);
+  assert.ok(sent.every(m=>m.match==='route'&&m.type==='ridge_input'&& !('x' in m)));
+  assert.ok(game.get().trip.meters>0);
+  game.keyDown(' ');
+  run(1);
+  assert.equal(sent.at(-1).flags,1);
+  game.open('crew');
+  assert.equal(sent.at(-1).dx,0);
+  assert.equal(sent.at(-1).dz,0);
+  game.close();
+  game.keyDown('w');
+  run(1);
+  game.connectionLost();
+  const n=sent.length;
+  run(20);
+  assert.equal(n,sent.length);
+  const restored=outing();
+  restored.players[0].seq=90;
+  game.receive(restored,true);
+  run(120);
+  assert.equal(n,sent.length);
+  assert.equal(game.get().trip.meters,0);
+  game.camera();
+  game.changeMode();
+  game.zoom(8);
+  game.shutter();
+  game.shutter();
+  assert.equal(sent.length,n+1);
+  const {op,seq,group,lens,timer}=sent.at(-1);
+  assert.deepEqual([op,seq,group,lens.zoom,timer],['photo',91,true,1,true]);
+  game.warn('请站稳');
+  assert.equal(game.get().busy,false);
+  game.dispose();
+});
+
+test('旅伴插值走最近转角，传送不掠过山体，旧局数据不覆盖新行程',()=>{
+  const start=outing(), party=new Party(start,()=>true);
+  const later=outing();
+  later.frame+=3;
+  const peer=later.players[1];
+  peer.x+=.72;
+  peer.yaw=-3.1;
+  party.receive(valley,later,here(start),0,false);
+  const half=party.sample(.05)[1];
+  assert.ok(Math.abs(half.x-peer.x+.36)<1e-8);
+  assert.ok(Math.abs(Math.cos(half.yaw)+1)<1e-7);
+  const moved=outing();
+  moved.frame+=6;
+  Object.assign(moved.players[1],{x:90,moved:87});
+  party.receive(valley,moved,here(later),.1,false);
+  assert.equal(party.sample(.1)[1].x,90);
+  assert.equal(party.receive(valley,later,here(later),.2,false),undefined);
+  assert.equal(party.receive(valley,{...moved,match:'other'},here(start),.2,true),undefined);
+  assert.equal(party.view.frame,moved.frame);
+});
+
+test('六处景区的合影，预览与服务器快门在不同站位、画幅及坡度下对齐', () => {
+  const { tripod } = load('./view');
+  const setup = JSON.parse(
+    execFileSync(
+      'python',
+      [
+        '-c',
+        `
+import json,math
+from app.game import ridge_party
+from app.game.ridge_scenery import AREAS
+from app.ridge_map import world
+def sample(area):
+    w=world(area)
+    cases=[]
+    for site in w.data['places']:
+        x,z=site['x'],site['z']
+        a,b=math.sin(site['yaw']),math.cos(site['yaw'])
+        crew=[]
+        for i in range(6):
+            u=x+(i-2.5)*b
+            v=z+(i-2.5)*a
+            crew.append(dict(x=u,y=w.ground(u,v),z=v,online=True))
+        for i,aspect in enumerate((.45,.78,1,1.33,1.7,2,2.35,3)):
+            lens=dict(yaw=site['yaw']+i*.71, pitch=-.78+.15*i, aspect=aspect, zoom=1)
+            seat=i%len(crew)
+            result=ridge_party.tripod(w,crew[seat],lens,crew)
+            cases.append(dict(seat=seat,lens=lens,crew=crew,result=result))
+    return dict(data=w.data,cases=cases)
+print(json.dumps([sample(k) for k in AREAS]))
+`,
+      ],
+      { encoding: 'utf8', cwd: new URL('../server/', import.meta.url), maxBuffer: 16 * 1024 * 1024 },
+    ),
+  );
+  let count = 0;
+  for (const { data, cases } of setup) {
+    const place = new Valley(data);
+    for (const { seat, lens, crew, result } of cases) {
+      const actual = tripod(place, crew[seat], lens, crew);
+      assert.equal(!!actual, !!result, data.name);
+      if (!result) continue;
+      assert.ok(Math.abs(actual.pitch - result[1]) < 1e-7);
+      actual.eye.forEach((n, i) => assert.ok(Math.abs(n - result[0][i]) < 1e-7));
+      count++;
+    }
+  }
+  assert.ok(count > 300);
+});

@@ -78,3 +78,17 @@ test('harvest room links keep the code across sign in and avoid a nested duplica
   assert.equal(entry.destinationAlreadyOpen(target, {name: 'Harvest', params: target.params}), true);
   assert.equal(await entry.takePendingRoute(), null);
 });
+
+test('ridge-party links resume the correct party and leave the solo route distinct', async () => {
+  const entry = {};
+  runInNewContext(code, { exports: entry, URL, require: name => name === 'react-native'
+    ? { Platform: { OS: 'android' } } : { getInitialURL: async () => 'gamehub://ridge-party/abc123' } });
+  const target = await entry.takePendingRoute();
+  assert.equal(target.screen, 'RidgeParty');
+  assert.equal(target.params.code, 'ABC123');
+  assert.equal(entry.destinationAlreadyOpen(target, {name: 'Ridge'}), false);
+  const current = { name: 'RidgeParty', params: target.params };
+  assert.equal(entry.destinationAlreadyOpen(target,current), true);
+  assert.equal(entry.destinationAlreadyOpen({screen:'Room',params:target.params},current),true);
+  assert.equal(await entry.takePendingRoute(), null);
+});

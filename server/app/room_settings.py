@@ -33,6 +33,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from app.game.ridge_scenery import AREAS as RIDGE_AREAS
 from app.game import abyss, battleship, color_duel, isle_pack, concentration, doudizhu, minesweeper, starfall_rules, stasis as stasis_engine, stasis_map, undercover, uno_rules
 
 KIND_CHOICE = "choice"
@@ -501,6 +502,13 @@ _GAMES: dict[str, list[Setting]] = {
                          blurb="可选择落子或弹出自己最底下一枚；全盘重判四连，双方同时四连时行动方胜，相同局面及行动方第三次出现和棋。")],
     "ludo": _ludo_settings(),
     "abyss": _abyss_settings(),
+    "ridge": [
+        Setting(key="area", label="徒步目的地", kind=KIND_CHOICE, store="ridge_area",
+                default="songhu", in_summary=True,
+                choices=tuple({"value": key, "label": info["name"],
+                               "blurb": info["region"] + " · " + info["note"]}
+                              for key, info in RIDGE_AREAS.items())),
+    ],
     "harvest": [
         Setting(key="season", label="收获季目标", kind=KIND_CHOICE, store="harvest_mode",
                 default="standard", in_summary=True, choices=(

@@ -25,7 +25,7 @@ import {
 export type GameKey =
   | 'gomoku' | 'minesweeper' | 'reversi' | 'battleship' | 'dots' | 'ludo'
   | '2048' | 'xiangqi' | 'connect4' | 'tetris' | 'uno' | 'stasis' | 'luzhanqi' | 'spider' | 'uttt' | 'abyss'
-  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'harvest' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel' | 'isle_pack';
+  | 'turtle_soup' | 'undercover' | 'doudizhu' | 'guandan' | 'fish' | 'ridge' | 'harvest' | 'concentration' | 'fruit_bell' | 'gold_miner' | 'starfall' | 'color_duel' | 'isle_pack';
 
 export type GameCategoryKey = 'board' | 'table' | 'solo' | 'coop' | 'single' | 'arena';
 
@@ -115,6 +115,8 @@ export const GAMES: GameEntry[] = [
     ...playerBadge(1, 3, '同井抢矿'), category: 'solo', ionicon: 'hammer-outline', Icon: GoldMinerIcon },
   { key: 'starfall', title: '星陨峡谷', short: '星陨峡谷', desc: '七位英雄，两档天赋，推塔或争夺灵脉',
     ...playerBadge(1, null, '自由组队'), category: 'arena', ionicon: 'diamond', Icon: StarfallIcon },
+  { key: 'ridge', title: '雾岭行记', short: '雾岭行记', desc: '独行或结伴走访六处山水，在雪峰与河湾前合影',
+    ...playerBadge(1, 6, '3D 徒步'), category: 'coop', ionicon: 'trail-sign-outline', Icon: RidgeIcon },
   { key: 'harvest', title: '风穗原野', short: '风穗原野', desc: '开收获车穿过麦浪，和伙伴一起修复五座磨坊',
     ...playerBadge(1, 6, '增量经营'), category: 'coop', ionicon: 'leaf', Icon: HarvestIcon },
   { key: 'abyss', title: '深渊回声', short: '深渊回声', desc: '潜入沉没回收站，合力打退深海怪潮',
@@ -146,7 +148,7 @@ export const HOME_GAME_CATEGORIES: typeof GAME_CATEGORIES = [
   { key: 'single', name: '单机游戏', blurb: '一个人玩，随时续玩' },
 ];
 
-export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque' | 'paperwing' };
+export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' | 'wild' | 'masque' | 'paperwing' };
 
 export const HOME_GAMES: HomeGameEntry[] = [
   ...GAMES,
@@ -158,8 +160,6 @@ export const HOME_GAMES: HomeGameEntry[] = [
     ...playerBadge(1, 1, '3D 驾驶'), category: 'single', ionicon: 'boat-outline', Icon: CapeIcon },
   { key: 'wild', title: '野境追踪', short: '野境追踪', desc: '化身六种动物，俯冲追逐或潜海围猎',
     ...playerBadge(1, 1, '3D 追猎'), category: 'single', ionicon: 'paw-outline', Icon: WildIcon },
-  { key: 'ridge', title: '雾岭行记', short: '雾岭行记', desc: '走访六处山水，拍下河湾、雪峰和野生动物',
-    ...playerBadge(1, 1, '3D 徒步'), category: 'single', ionicon: 'trail-sign-outline', Icon: RidgeIcon },
   { key: 'revolution', title: '数衍', short: '数衍', desc: '从比特走向奇点，离线也能积累资源',
     ...playerBadge(1, 1, '放置进化'), category: 'single', ionicon: 'hardware-chip-outline', Icon: RevolutionIcon },
   {
