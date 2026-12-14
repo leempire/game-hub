@@ -50,6 +50,7 @@ const LINKING = {
       Fish: 'fish/:code',
       History: 'history',
       Competition: 'competition',
+      Paperwing: 'paperwing',
       Masque: 'masque',
       Cape: 'cape',
       Wild: 'wild',

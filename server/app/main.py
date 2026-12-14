@@ -15,7 +15,7 @@ from app import gold_miner_timing, turtle_soup_host, undercover_bots
 from app.cfg import config, server_dir
 from app.database import init_db, seed_admin, set_password
 from app.security import init_security, hash_password
-from app.routers import masque, harvest, wild, ridge, cape, isle_logbook, auth, admin, rooms, app_update, history, competition, game_social, contacts, lighthouse, revolution, talents
+from app.routers import paperwing, masque, harvest, wild, ridge, cape, isle_logbook, auth, admin, rooms, app_update, history, competition, game_social, contacts, lighthouse, revolution, talents
 from app.ws import (
     router as ws_router,
     _register_dc_timeout_callback,
@@ -110,6 +110,7 @@ app.include_router(contacts.router)
 app.include_router(lighthouse.router)
 app.include_router(revolution.router)
 app.include_router(isle_logbook.router)
+app.include_router(paperwing.router)
 app.include_router(masque.router)
 app.include_router(cape.router)
 app.include_router(ridge.router)

@@ -75,6 +75,7 @@ function parseUrl(url: string | null | undefined): PendingRoute | null {
     segments = url.split('/').filter(Boolean).map(decodeURIComponent);
   }
 
+  if (segments.length === 1 && segments[0] === 'paperwing') return { screen: 'Paperwing', params: {} };
   if (segments.length === 1 && segments[0] === 'masque') return { screen: 'Masque', params: {} };
   if (segments.length === 1 && segments[0] === 'wild') return { screen: 'Wild', params: {} };
   if (segments.length === 1 && segments[0] === 'ridge') return { screen: 'Ridge', params: {} };
@@ -124,7 +125,7 @@ export function takePendingRoute(): Promise<PendingRoute | null> {
 /** A room's startup link is already fulfilled once its game is on top. */
 export function destinationAlreadyOpen(target: PendingRoute,
   current: { name?: string; params?: Record<string, string | number> } | undefined): boolean {
-  if (target.screen === 'Masque' || target.screen === 'Wild' || target.screen === 'Ridge' || target.screen === 'Cape' || target.screen === 'Lighthouse' || target.screen === 'Revolution') return current?.name === target.screen;
+  if (target.screen === 'Paperwing' || target.screen === 'Masque' || target.screen === 'Wild' || target.screen === 'Ridge' || target.screen === 'Cape' || target.screen === 'Lighthouse' || target.screen === 'Revolution') return current?.name === target.screen;
   if (target.screen === 'Chat') return current?.name === 'Chat' && current.params?.userId === target.params.userId;
   if (!current || current.params?.code !== target.params.code) return false;
   if (current.name === target.screen) return true;
