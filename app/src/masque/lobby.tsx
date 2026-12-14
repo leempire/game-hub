@@ -29,7 +29,7 @@ export function Foyer() {
     <View style={[ui.row, { gap: u(47), marginTop: u(8) }]}>
       <View style={[ui.center, { width: area * .45, gap: u(8) }]}>
         <View style={[ui.center, { height: portraitH + u(24), width: area * .45 }]}>
-          {['rose', 'phoenix', 'lantern'].map((key, i) => {
+          {['rose', 'phoenix', c.masks.daybreak ? 'daybreak' : 'lantern'].map((key, i) => {
             const turn = [-1, 1, 0][i];
             return <View key={key} style={{ position: 'absolute', top: Math.abs(turn) * u(21),
               transform: [{ translateX: turn * portraitH * .50 }, { rotate: (turn * 15) + 'deg' }] }}>
@@ -90,9 +90,9 @@ export function Setup() {
         const active = key === troupe;
         return <Pressable key={key} onPress={() => setTroupe(key)} accessibilityRole="button" accessibilityLabel={name}
           accessibilityState={{ selected: active }} testID={'masque-troupe-' + key}
-          style={[ui.center, ui.outline, { width: '15.6%', paddingVertical: u(5), gap: u(4),
+          style={[ui.center, ui.outline, { width: `${94 / Object.keys(c.troupes).length}%`, paddingVertical: u(5), gap: u(4),
             borderColor: active ? p.gold : p.ink, backgroundColor: active ? p.gold : p.ink }]}>
-          <Portrait a={c.masks[mask]} size={Math.min(u(68, 52), w * .101)} />
+          <Portrait a={c.masks[mask]} size={Math.min(u(68, 49), w * .091)} />
           <Line size={u(15, 12)} color={active ? p.ink : p.pale}>{name}</Line>
         </Pressable>;
       })}
@@ -103,6 +103,8 @@ export function Setup() {
         <Line style={{ flexShrink: 1 }}>{selected[2]}</Line>
       </View>
       <Text style={[ui.paragraph, { color: p.mint }]}>{c.masks[selected[1]].name}　{c.masks[selected[1]].text}</Text>
+      {!!c.masks[selected[1]].reverse && <Text style={[ui.paragraph, { color: p.lilac }]}>
+        {c.masks[selected[1]].reverse?.name}　{c.masks[selected[1]].reverse?.text}</Text>}
     </View>
     <View style={[ui.row, { gap: 8 }]}>
       {Object.entries(c.difficulty).map(([key, [name]]) => <Button key={key} id={'masque-diff-' + key} text={name}

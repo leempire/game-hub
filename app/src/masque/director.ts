@@ -9,7 +9,7 @@ import type { Load, Move, Panel, Receipt, Run, Saved, Settings } from './types';
 const path = '/api/masque', prefs = 'masque.options.v1';
 
 function read(token: string, signal: AbortSignal) {
-  return apiFetch<Load>(path, { signal }, token);
+  return apiFetch<Load>(path + '?faces=2', { signal }, token);
 }
 
 function usePrefs() {
@@ -240,11 +240,12 @@ export function useDirector(token: string, shape: Geometry) {
         if (Platform.OS !== 'web') Vibration.vibrate(14);
         animate({ next, receipt: result, step: 0, paused: false });
       } else {
-        if (move.op === 'buy' || move.op === 'sell') cue('token');
+        if (move.op === 'flip') cue('glint', saved.run?.masks.find(m => m.key === move.key)?.night ? .85 : 1.25);
+        else if (move.op === 'buy' || move.op === 'sell') cue('token');
         else if (move.op === 'play' && saved.run?.phase !== 'show') cue(saved.run?.phase === 'end' ? 'bow' : 'pass');
         else cue(move.op === 'reorder' || move.op === 'arrange' ? 'flip' : 'deal');
         if (move.op === 'start' || move.op === 'play' || move.op === 'discard' || move.op === 'enter') pick([]);
-        if (move.op !== 'arrange' && move.op !== 'reorder' && move.op !== 'discard') designate('');
+        if (move.op !== 'arrange' && move.op !== 'reorder' && move.op !== 'discard' && move.op !== 'flip') designate('');
         if (move.op === 'enter' && move.choice === 'road') toast('路演收入 +' + r?.road + '　回声已满');
         set(next);
         lock.current = false;

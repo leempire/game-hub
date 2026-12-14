@@ -23,6 +23,8 @@ def _update_book(book, g, op):
         book['wins'] += won
         row = {k: g[k] for k in ('seed', 'troupe', 'difficulty', 'stage', 'best', 'total', 'won')}
         row['masks'] = g['masks'].copy()
+        if g.get('night'):
+            row['night'] = g['night'].copy()
         row['endless'] = g['won'] and not won
         book['tours'] = [row, *book['tours'][:9]]
 
@@ -33,6 +35,8 @@ def allowed(g):
     actions = ['start']
     if g['phase'] == 'show':
         actions.extend(['preview', 'play', 'arrange', 'reorder'])
+        if any(tour.can_flip(g, k) for k in g['masks']):
+            actions.append('flip')
         if g['discards']:
             actions.append('discard')
     elif g['phase'] == 'store':
@@ -61,6 +65,8 @@ def apply(data, op, args):
         tour.play(g, args['cards'], args.get('lead', ''))
     elif op == 'discard':
         tour.discard(g, args['cards'])
+    elif op == 'flip':
+        tour.flip(g, args['key'])
     elif op == 'arrange':
         tour.arrange(g, args['kind'])
     elif op == 'reorder':
@@ -85,7 +91,7 @@ def apply(data, op, args):
 
 
 def _public_run(g):
-    out = {k: v for k, v in g.items() if k not in ('draw', 'serial', 'swapped', 'soloed', 'growth')}
+    out = {k: v for k, v in g.items() if k not in ('draw', 'serial', 'swapped', 'soloed', 'growth', 'night', 'turned')}
     # 剩余牌只给集合，按原始牌号排列，绝不下发牌堆次序。
     out['remaining'] = sorted(g['draw'])
     out['sealed'] = [c['id'] for c in g['hand'] if sealed(c, g['boss'])]
@@ -98,7 +104,8 @@ def _public_run(g):
         out['pack'] = dict(key=g['pack']['key'], items=[shop.offer(g, i) for i in g['pack']['items']])
     out['masks'] = [dict(key=k, price=shop.price_to_sell(g, k), foil=g['finish'].get(k, ''),
                          grow=grown(k, g['growth'].get(k, 0)) if k in GROWTH else None,
-                         lead=g['phase'] == 'show' and tour.can_lead(g, k))
+                         lead=g['phase'] == 'show' and tour.can_lead(g, k),
+                         night=k in g.get('night', []), flip=tour.can_flip(g, k))
                     for k in g['masks']]
     out['bases'] = {k: hand_base(k, level) for k, level in g['levels'].items()}
     return out

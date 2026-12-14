@@ -2,9 +2,9 @@ export type Value = number | string;
 type Entries<T> = Record<string, T>;
 export type Ability = {
   name: string; text: string; kind: string; rarity: number; art: string;
-  cell: number; lead: boolean; timing: string; price: number;
+  cell: number; lead: boolean; timing: string; price: number; reverse?: Ability;
 };
-export type Mask = { key: string; price: number; foil: string; lead: boolean; grow: [number, number, number] | null };
+export type Mask = { key: string; night?: boolean; flip?: boolean; price: number; foil: string; lead: boolean; grow: [number, number, number] | null };
 export type Face = { id: number; suit: number; rank: number; mark: string };
 export type Offer = {
   key: string; kind: 'mask' | 'tool' | 'level' | 'prop' | 'pack' | 'finish';
@@ -15,7 +15,7 @@ export type Step = {
   label: string; change: string; card: number; key: string; chips: Value; mult: Value;
 };
 export type Receipt = {
-  progress?: number; gap?: Value;
+  progress?: number; gap?: Value; flips?: Entries<{ points: Value; passes: boolean }>;
   hand: string; level: number; base: number; rate: number; cards: number[]; events: Step[]; points: Value;
   mult: Value; chips: Value; income: number; charge: number; lead: string; leadHit: boolean;
   lights: number; passes: boolean; shown?: Face[];
@@ -38,7 +38,7 @@ export type Run = Summary & {
 export type Saved = {
   run: Run | null; revision: number; allowed: string[];
   book: { games: number; wins: number; plays: number; best: Value; farthest: number;
-    found: string[]; tours: (Summary & { masks: string[]; endless: boolean })[] };
+    found: string[]; tours: (Summary & { masks: string[]; night?: string[]; endless: boolean })[] };
 };
 export type Catalog = {
   suits: string[]; ranks: string[]; hands: Entries<[string, number, number, number, number, string]>;
@@ -59,7 +59,7 @@ export type Move = Start
   | { op: 'arrange'; kind: 'rank' | 'suit' }
   | { op: 'enter'; choice: 'normal' | 'high' | 'road' }
   | { op: 'buy'; index: number; target?: string | number }
-  | { op: 'sell'; key: string }
+  | { op: 'sell' | 'flip'; key: string }
   | { op: 'refresh' | 'pass' | 'next' | 'encore' };
 export type Panel =
   | 'trials' | 'exercise' | 'trialHelp' | 'trialLog' | 'trialGuide' | 'albumFilter' | { trialMask: string }

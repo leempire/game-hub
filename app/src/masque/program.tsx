@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { masqueColors as p } from '../theme';
+import { Pair } from './Pair';
 import { MaskCard, PlayingCard, rarity, Suit } from './cards';
 import { useRun, useStage } from './director';
 import { exact, factor, short, title } from './format';
 import type { Catalog, Receipt } from './types';
 import { Badge, Button, Line, Note, Sheet, ui } from './ui';
 
-export const allMasks = { timing: '', rarity: -1, owned: 0 };
+export const allMasks = { timing: '', rarity: -1, owned: 0, dual: false };
 type Filter = typeof allMasks;
 
 function matching(c: Catalog, found: string[], filter: Filter) {
   return Object.keys(c.masks).filter(k => {
     const a = c.masks[k];
-    return (!filter.timing || a.timing === filter.timing)
+    return (!filter.dual || !!a.reverse)
+      && (!filter.timing || a.timing === filter.timing)
       && (filter.rarity < 0 || a.rarity === filter.rarity)
       && (!filter.owned || found.includes(k) === (filter.owned === 1));
   });
@@ -41,6 +43,8 @@ export function AlbumFilter({ filter, change }: { filter: Filter; change: (next:
     </View>
     <Line color={p.pale}>巡演收录情况</Line>
     <View style={[ui.wrap, { justifyContent: 'flex-start' }]}>
+      <Button id="masque-only-dual" text="只看双面" onPress={() => change({ ...filter, dual: !filter.dual })}
+        tone={filter.dual ? 'mint' : 'dark'} />
       {status.map((v,i) => <Button key={i} id={'masque-owned-' + i} text={v}
         onPress={() => change({ ...filter, owned: i })} tone={filter.owned === i ? 'mint' : 'dark'} />)}
     </View>
@@ -48,9 +52,10 @@ export function AlbumFilter({ filter, change }: { filter: Filter; change: (next:
 }
 
 export function Album({ page: requested, view, filter }: { page: number; view: (index: number) => void; filter: Filter }) {
-  const { book, c, open, shape: { u } } = useStage();
+  const { book, c, open, shape: { u, h } } = useStage();
+  const tile = Math.min(u(105, 75), Math.max(73, Math.floor((h - u(98, 78) - 112) / 2)));
   const keys = matching(c, book.found, filter);
-  const active = [filter.timing, c.rarity[filter.rarity], ['', '已收录', '未收录'][filter.owned]].filter(Boolean);
+  const active = [filter.dual && '双面', filter.timing, c.rarity[filter.rarity], ['', '已收录', '未收录'][filter.owned]].filter(Boolean);
   const n = 16;
   const pages = Math.max(1, Math.ceil(keys.length / n));
   const page = Math.min(requested, pages - 1);
@@ -65,13 +70,13 @@ export function Album({ page: requested, view, filter }: { page: number; view: (
         tone={active.length ? 'mint' : 'teal'} />
       <Button text="记录" onPress={() => open('stats')} />
     </>}>
-    <View style={ui.wrap}>
+    <View style={[ui.wrap, { alignSelf: 'center', maxWidth: 8 * Math.round(tile * .76) + 57 }]}>
       {!shown.length && <Note title="没有符合条件的戏面" text="点下方的筛选，试试减少一个条件。" />}
       {shown.map(key => {
         const a = c.masks[key];
         return <Pressable key={key} style={ui.center} testID={'masque-album-' + key}
           accessibilityRole="button" accessibilityLabel={a.name} onPress={() => open({ mask: key, album: true })}>
-          <MaskCard h={u(105, 75)} a={a} />
+          <MaskCard h={tile} a={a} />
           <Line color={book.found.includes(key) ? p.gold : p.pale} size={12} style={{ marginTop: 4 }}>
             {book.found.includes(key) ? '已收录' : a.timing}</Line>
         </Pressable>;
@@ -91,23 +96,27 @@ function Arrows({ kind, index, count }: { kind: 'mask' | 'card'; index: number; 
 }
 
 export function AboutMask({ mask, album }: { mask: string; album?: boolean }) {
-  const { c, r, lead, data, setLead, open, shape: { u } } = useStage();
+  const { c, r, lead, data, setLead, send, open, shape: { u } } = useStage();
   const a = c.masks[mask];
   const idx = r?.masks.findIndex(m => mask === m.key) ?? -1;
   const held = album ? undefined : r?.masks[idx];
   const growth = held?.grow;
   const changes = growth && [growth[0] && ('底分 +' + growth[0]), growth[1] && ('倍率 +' + growth[1]),
     growth[2] !== 100 && '倍率 ×' + factor(growth[2])].filter(Boolean).join('　');
-  return <Sheet title={a.name} actions={held && r && <>
+  return <Sheet title={a.reverse ? a.name + '　/　' + a.reverse.name : a.name} wide={!!a.reverse}
+    actions={held && r && <>
     {!!data?.allowed.includes('reorder') && r.masks.length > 1 &&
       <Arrows kind="mask" index={idx} count={r.masks.length} />}
+    {r.phase === 'show' && !!a.reverse && <Button text={held.flip ? held.night ? '翻至昼面' : '翻至夜面' : '本场已翻'}
+      id="masque-flip" icon="sync-outline" tone="mint" disabled={!held.flip}
+      onPress={() => void send({ op: 'flip', key: mask })} />}
     {r.phase === 'show' && a.lead && <Button text={lead === mask ? '取消领演' : '设为领演'}
       id="masque-lead" disabled={!held.lead} tone="gold" onPress={() => setLead(mask)} />}
     {r.phase === 'store' && <Button text={'出售 +' + held.price} id="masque-sell"
       tone="wine" onPress={() => open({ sell: mask })} />}
     <Button text="图鉴" onPress={() => open('album')} />
   </>}>
-    <View style={[ui.row, { gap: 16 }]}>
+    {a.reverse ? <Pair mask={mask} held={held} /> : <View style={[ui.row, { gap: 16 }]}>
       <MaskCard a={a} h={u(169, 120)} foil={held?.foil} />
       <View style={[ui.fill, { gap: 9 }]}>
         <View style={[ui.row, { gap: 7 }]}>
@@ -120,7 +129,7 @@ export function AboutMask({ mask, album }: { mask: string; album?: boolean }) {
           {!a.lead ? '常驻效果，不能领演' : held && r?.phase === 'show' && !held.lead
             ? '当前回声不足或本场禁止领演' : '领演消耗 1 回声，重复本手的戏面效果。'}</Text>
       </View>
-    </View>
+    </View>}
   </Sheet>;
 }
 

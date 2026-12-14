@@ -2,7 +2,7 @@
 
 from .catalog import BOSSES, CITIES, DIFFICULTY, HANDS, RULES, SCENES, TARGETS, TROUPES
 from .effects import grow
-from .masks import MASKS
+from .masks import DUALS, MASKS
 from .poker import face
 from .scoring import evaluate
 from .shop import rng_for, stock
@@ -67,7 +67,24 @@ def open_show(g, choice):
     g.update(phase='show', draw=draw, hand=[], plays=plays, discards=1 if boss == 'cold' else swaps,
              hsize=size, lamp=-1 if boss == 'dark' else rng.randrange(4),
              charge=min(RULES['charge'], g['charge'] + ('echojar' in props)))
+    if troupe == 'dual':
+        g['turned'] = []
     _deal(g)
+
+
+def can_flip(g, key):
+    return (g['phase'] == 'show' and key in DUALS and key in g['masks']
+            and key not in g.get('turned', []))
+
+
+def flip(g, key):
+    if not can_flip(g, key):
+        raise ValueError('只能翻转本场还没翻过的双面戏面')
+    g['turned'].append(key)
+    if key in g['night']:
+        g['night'].remove(key)
+    else:
+        g['night'].append(key)
 
 
 def start(seed, troupe, difficulty, mode):
@@ -83,6 +100,8 @@ def start(seed, troupe, difficulty, mode):
              finish={}, growth={}, props=[], levels=levels, counts=dict.fromkeys(HANDS, 0),
              sort='rank', won=False, stage=0, clears=0, skips=0, money=TROUPES[troupe][3] + 4 * (difficulty == 'rehearse'),
              charge=2 if troupe == 'light' else 1, best=0, total=0, previous='', last=None, payout=None)
+    if troupe == 'dual':
+        g['night'] = []
     _poster(g)
     open_show(g, 'normal')
     return g
@@ -147,6 +166,20 @@ def preview(g, cards, lead='', details=True):
     if details:
         result['gap'] = max(0, g['target'] - projected)
         result['progress'] = min(1000, projected * 1000 // g['target'])
+    return result
+
+
+def compare(g, cards, lead=''):
+    """只切换一张尚可翻转的戏面，其他条件不变。所有结果走同一个计分入口。"""
+    result = preview(g, cards, lead)
+    if g['troupe'] == 'dual':
+        result['flips'] = {}
+        for key in g['masks']:
+            if can_flip(g, key):
+                trial = dict(g, night=g['night'].copy(), turned=g['turned'].copy())
+                flip(trial, key)
+                value = preview(trial, cards, lead, details=False)
+                result['flips'][key] = dict(points=value['points'], passes=value['passes'])
     return result
 
 

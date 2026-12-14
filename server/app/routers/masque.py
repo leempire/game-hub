@@ -31,7 +31,7 @@ class Action(BaseModel):
     model_config = ConfigDict(extra='forbid')
     revision: Revision
     op: Literal['start', 'play', 'discard', 'arrange', 'reorder', 'enter', 'buy', 'sell',
-                'refresh', 'pass', 'next', 'encore']
+                'refresh', 'pass', 'next', 'encore', 'flip']
     mode: Literal['fresh', 'daily', 'seed'] | None = None
     seed: Annotated[StrictStr, Field(pattern=r'^[a-zA-Z0-9]{1,12}$')] | None = None
     difficulty: Name | None = None
@@ -50,7 +50,7 @@ class Action(BaseModel):
         required = {
             'start': {'mode', 'troupe', 'difficulty'}, 'play': {'cards'}, 'discard': {'cards'},
             'arrange': {'kind'}, 'reorder': {'kind', 'order'}, 'enter': {'choice'},
-            'buy': {'index'}, 'sell': {'key'},
+            'buy': {'index'}, 'sell': {'key'}, 'flip': {'key'},
         }.get(self.op, set())
         if self.mode == 'seed':
             required = required | {'seed'}
@@ -84,11 +84,11 @@ def _safe(value):
 
 
 @router.get('')
-def load(uid: int = Depends(get_current_user_id)):
+def load(uid: int = Depends(get_current_user_id), faces: int = 1):
     conn = get_conn()
     try:
         data = _read(conn, uid)[0]
-        return dict(_safe(masque.public(data)), catalog=masque.catalog())
+        return dict(_safe(masque.public(data)), catalog=masque.catalog(faces, data))
     finally:
         conn.close()
 
@@ -149,7 +149,7 @@ def preview(selection: Preview, uid: int = Depends(get_current_user_id)):
         data, _ = _read(conn, uid)
         if selection.revision != data['revision'] or not data['run']:
             raise HTTPException(409, '请重新读取巡演进度')
-        result = masque.tour.preview(data['run'], selection.cards, selection.lead or '')
+        result = masque.tour.compare(data['run'], selection.cards, selection.lead or '')
         return dict(revision=data['revision'], result=_safe(result))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

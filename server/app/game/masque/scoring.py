@@ -2,13 +2,14 @@
 
 from .catalog import FINISHES, HANDS, MARKS, RULES, hand_base
 from .effects import NONE, actors, extra, finale, hold, on_card
-from .masks import MASKS
+from .masks import MASKS, active
 from .poker import FLUSHES, classify, lit, points, sealed, title
 
 
 class Score:
     """倍率为百分之一单位，逐次向下截至两位小数。"""
-    def __init__(self, details):
+    def __init__(self, details, night=()):
+        self.night = night
         self.chips = self.mult = self.income = 0
         self.details = details
         self.events = []
@@ -44,9 +45,9 @@ class Score:
 
     def mask(self, value, actor, card=0):
         _, key, effect, repeated = actor
-        label = MASKS[key]['name']
+        label = active(key, self.night)['name']
         if key != effect:
-            label += ' · ' + MASKS[effect]['name']
+            label += ' · ' + active(effect, self.night)['name']
         if repeated:
             label += ' · 领演'
         self.bonus(value, label, card, key, repeated)
@@ -88,14 +89,18 @@ def _score_cards(g, score, cards, card_actors, retriggers):
         if mark == 'echo':
             sources.append('echo')
         for actor in retriggers:
-            count = extra(actor[2], c, i, len(cards), light and lights == 1, light, g['plays'] == 1)
+            count = extra(actor[2], c, i, len(cards), light and lights == 1, light, g['plays'] == 1,
+                          actor[2] in score.night)
             sources.extend([actor] * count)
         for source in sources:
             if source == 'echo':
                 score.record('双印', '再次计分', cid)
             elif source:
-                _, key, _, repeated = source
-                label = MASKS[key]['name'] + (' · 领演' if repeated else '')
+                _, key, effect, repeated = source
+                label = active(key, score.night)['name']
+                if key != effect:
+                    label += ' · ' + active(effect, score.night)['name']
+                label += ' · 领演' if repeated else ''
                 score.record(label, '再次计分', cid, key, repeated)
             score.bonus((points(c), 0, 100), title(c), cid)
             if light:
@@ -136,7 +141,7 @@ def evaluate(g, selected, lead='', details=True):
     cards = [c for c in scoring if not sealed(c, boss)]
     level = g['levels'][hand]
     base, mult = hand_base(hand, level)
-    score = Score(details)
+    score = Score(details, g.get('night', ()))
     score.chips, score.mult = base, mult * 100
     score.record(f'{HANDS[hand][0]} Lv.{level}', f'{base} × {mult}')
     if boss == 'tax':
@@ -153,7 +158,7 @@ def evaluate(g, selected, lead='', details=True):
         if c['mark'] == 'moon':
             score.bonus((0, 0, 125), '月银', c['id'])
         for actor in holders:
-            score.mask(hold(actor[2], c, low, g['lamp']), actor, c['id'])
+            score.mask(hold(actor[2], c, low, g['lamp'], actor[2] in score.night), actor, c['id'])
     growth = _growth(g, hand, len(chosen), cards, lights, lead)
     _score_final(dict(g, money=g['money'] + score.income), score, lineup, hand, cards, held,
                  len(chosen), lead, growth)
