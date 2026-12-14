@@ -7,7 +7,8 @@ import { useRun, useStage } from './director';
 import { exact, short } from './format';
 import { Setup } from './lobby';
 import { Product } from './market';
-import { AboutCard, AboutMask, Album, Deck, Details, Hands } from './program';
+import { AboutCard, AboutMask, Album, AlbumFilter, allMasks, Deck, Details, Hands } from './program';
+import { Trials } from './Trials';
 import { Button, Coin, Line, Note, Sheet, ui } from './ui';
 
 type Callbacks = { exit: () => void; fullscreen: () => void; full: boolean };
@@ -30,6 +31,7 @@ function Menu({ fullscreen, full }: Callbacks) {
     <View style={ui.wrap}>
       <Button text="手册" icon="help-circle-outline" onPress={() => open('rules')} />
       <Button text="图鉴" icon="book-outline" id="masque-menu-album" onPress={() => open('album')} />
+      <Button text="一手试演" id="masque-menu-trials" icon="sparkles-outline" onPress={() => open('trials')} />
       <Button text="记录" icon="bar-chart-outline" onPress={() => open('stats')} />
       {r && <>
         <Button text="巡演" onPress={() => open('route')} />
@@ -121,9 +123,11 @@ function Route() {
 
 
 export function Panels(props: Callbacks) {
-  const { c, panel, send, r } = useStage();
+  const { c, panel, send, r, stack } = useStage();
   const [page, setPage] = useState(0);
+  const [filter, setFilter] = useState(allMasks);
   if (!panel) return null;
+  if (stack.includes('trials')) return <Trials />;
   let body: ReactNode;
   if (typeof panel === 'string') {
     switch (panel) {
@@ -138,7 +142,8 @@ export function Panels(props: Callbacks) {
         {GAME_HELP.masque.sections.map(section =>
           <Note key={section.heading} title={section.heading} text={section.body} />)}
       </Sheet>; break;
-      case 'album': body = <Album page={page} view={setPage} />; break;
+      case 'album': body = <Album page={page} view={setPage} filter={filter} />; break;
+      case 'albumFilter': body = <AlbumFilter filter={filter} change={value => { setFilter(value); setPage(0); }} />; break;
       case 'stats': body = <Stats />; break;
       case 'light': body = <Light />; break;
       case 'route': body = <Route />; break;
@@ -154,7 +159,7 @@ export function Panels(props: Callbacks) {
   else if ('sell' in panel) body = <Confirm title={'出售' + c.masks[panel.sell].name}
     body="出售后会腾出一个席位，这张戏面的成长和加饰也会消失。" yes="确认出售"
     press={() => void send({ op: 'sell', key: panel.sell })} />;
-  else body = <Confirm title="开始新巡演" body="新巡演会覆盖这次进度。已收录的戏面和巡演记录会保留。"
+  else if ('restart' in panel) body = <Confirm title="开始新巡演" body="新巡演会覆盖这次进度。已收录的戏面和巡演记录会保留。"
     yes="重新开始" press={() => void send(panel.restart)} />;
   return <React.Fragment key={JSON.stringify(panel)}>{body}</React.Fragment>;
 }

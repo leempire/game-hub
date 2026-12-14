@@ -1,0 +1,21 @@
+"""试演题的满星参考解，供引擎与浏览器分别验证。"""
+SOLUTIONS = {
+    'footlight': ([1, 2, 3, 5], ['lantern'], ''),
+    'cherry': ([1, 3, 5, 6, 7], ['rose'], ''),
+    'highwire': ([1, 2, 4, 6, 7], ['bridge', 'rain'], ''),
+    'winter': ([1, 4, 5, 6], ['queen', 'bear'], ''),
+    'full': ([1, 3, 4, 5, 6], ['trident', 'castle'], ''),
+    'ace': ([2], ['monolog', 'twilight', 'lantern'], ''),
+    'rainbow': ([1, 2, 3, 6], ['stitch', 'bridge', 'paint'], ''),
+    'drumbeat': ([3, 1, 2, 4, 6], ['gong', 'rose'], ''),
+    'prism': ([4, 5, 2], ['dahlia', 'stamp'], ''),
+    'chord': ([3, 4, 5, 2, 6], ['wings', 'compass'], ''),
+    'eaves': ([2, 3, 4, 5, 6], ['glass', 'paint', 'castle'], ''),
+    'finale': ([1, 2, 3, 4, 6], ['flute', 'mirror', 'anchor'], ''),
+    'bright': ([2, 3, 4, 5, 1], ['lantern', 'phoenix'], 'lantern'),
+    'second': ([2, 1, 3, 5], ['frog', 'fox', 'gong'], 'frog'),
+    'echoes': ([1, 2, 6], ['queen', 'echo', 'anchor'], 'anchor'),
+    'silver': ([3, 5, 6], ['chorus', 'mute', 'stamp'], 'mute'),
+    'vault': ([1, 2, 3, 5], ['baron', 'chime', 'dragon'], 'dragon'),
+    'last': ([1, 2, 4, 3, 5], ['alarm', 'shadow', 'dahlia'], 'alarm'),
+}

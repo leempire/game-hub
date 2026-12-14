@@ -67,7 +67,7 @@ function useReturn(game: Director) {
       return true;
     }
     if (r.phase !== 'show') return;
-    if (key === 'Enter' && d.canPlay) d.play();
+    if (key === 'Enter') return d.play();
     else if (key === 'd') d.discard();
     else if (/^[0-9]$/.test(key) && r.hand[(Number(key) || 10) - 1]) d.toggle(r.hand[(Number(key) || 10) - 1].id);
     else return;

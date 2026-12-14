@@ -62,6 +62,7 @@ export type Move = Start
   | { op: 'sell'; key: string }
   | { op: 'refresh' | 'pass' | 'next' | 'encore' };
 export type Panel =
+  | 'trials' | 'exercise' | 'trialHelp' | 'trialLog' | 'trialGuide' | 'albumFilter' | { trialMask: string }
   | 'menu' | 'rules' | 'setup' | 'hands' | 'album' | 'stats' | 'light' | 'deck' | 'details'
   | 'leave' | 'pass' | 'route' | 'inspect' | 'props'
   | { mask: string; album?: boolean }

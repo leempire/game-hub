@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_v
 
 from app.database import get_conn
 from app.game import masque
+from app.game.masque import trials
 from app.security import get_current_user_id
 
 router = APIRouter(prefix='/api/masque', tags=['masque'])
@@ -88,6 +89,55 @@ def load(uid: int = Depends(get_current_user_id)):
     try:
         data = _read(conn, uid)[0]
         return dict(_safe(masque.public(data)), catalog=masque.catalog())
+    finally:
+        conn.close()
+
+
+class Trial(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    key: Name
+    cards: Cards
+    masks: Annotated[list[Name], Field(min_length=1, max_length=5)]
+    lead: Name | None = None
+
+
+def _best(row):
+    score = row['points']
+    return dict(points=score, stars=trials.grade(row['scene'], score), **json.loads(row['move_json']))
+
+
+@router.get('/trials')
+def repertoire(uid: int = Depends(get_current_user_id)):
+    conn = get_conn()
+    try:
+        rows = conn.execute('SELECT * FROM masque_trials WHERE user_id=?', (uid,))
+        best = {r['scene']: _best(r) for r in rows if r['scene'] in trials.PLAYS}
+        return _safe(dict(items=trials.questions(), best=best))
+    finally:
+        conn.close()
+
+
+@router.post('/trials')
+def perform(move: Trial, uid: int = Depends(get_current_user_id)):
+    try:
+        score = trials.perform(move.key, move.cards, move.masks, move.lead or '')
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    # 与巡演修订号独立。重试同一解法和并发提交较低分均不会降低记录。
+    points = score['points']
+    stars = trials.grade(move.key, points)
+    goals = trials.PLAYS[move.key]['stars']
+    conn = get_conn()
+    try:
+        conn.execute("""
+            INSERT INTO masque_trials(user_id, scene, points, move_json) VALUES(?, ?, ?, ?)
+            ON CONFLICT(user_id, scene) DO UPDATE SET points=excluded.points, move_json=excluded.move_json
+            WHERE excluded.points > masque_trials.points
+        """, (uid, move.key, points, move.model_dump_json(exclude={'key'}, exclude_none=True)))
+        row = conn.execute('SELECT * FROM masque_trials WHERE user_id=? AND scene=?', (uid, move.key)).fetchone()
+        conn.commit()
+        gap = goals[stars] - points if stars < len(goals) else 0
+        return _safe(dict(result=score, stars=stars, nextGap=gap, best=_best(row)))
     finally:
         conn.close()
 
