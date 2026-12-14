@@ -1,11 +1,13 @@
 package gamehub.audio
 
+import android.net.Uri
+import java.io.File
 import android.media.AudioAttributes
 import android.media.SoundPool
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-// 只接收 APK 的短样本名。播放请求可先于异步解码完成，离开场景会同时取消待播请求。
+// 只接收 APK 的短样本名或自有资源目录内已校验的声音。播放请求可先于异步解码完成，离开场景会同时取消待播请求。
 class SceneSoundModule : Module() {
   private class Clip(val id: Int) {
     var stream = 0
@@ -19,6 +21,7 @@ class SceneSoundModule : Module() {
   private val lock = Any()
   private val clips = mutableMapOf<Int, Clip>()
   private val local = Regex("assets_(ridge|wild|harvest)_[a-z0-9_]+")
+  private val packed = Regex("[a-f0-9]{64}\\.(mp3|wav)")
   private var pool: SoundPool? = null
   private var foreground = true
 
@@ -67,13 +70,15 @@ class SceneSoundModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("GameHubSceneSound")
     Function("load") { name: String ->
-      val ctx = appContext.reactContext
-      if (ctx == null || !local.matches(name)) return@Function 0
-      val raw = ctx.resources.getIdentifier(name, "raw", ctx.packageName)
-      if (raw == 0) return@Function 0
+      val ctx = appContext.reactContext ?: return@Function 0
+      val raw = if (local.matches(name)) ctx.resources.getIdentifier(name, "raw", ctx.packageName) else 0
+      val file = if (name.startsWith("file:///")) Uri.parse(name).lastPathSegment?.let {
+        if (packed.matches(it)) File(ctx.noBackupFilesDir, "game-packs/$it") else null
+      } else null
+      if (raw == 0 && (file == null || name != Uri.fromFile(file).toString() || !file.isFile)) return@Function 0
       synchronized(lock) {
         val sounds = pool ?: newPool().also { pool = it }
-        val id = sounds.load(ctx, raw, 1)
+        val id = if (file == null) sounds.load(ctx, raw, 1) else sounds.load(file.path, 1)
         if (id != 0) clips[id] = Clip(id)
         else if (clips.isEmpty()) dispose()
         id

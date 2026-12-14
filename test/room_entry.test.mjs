@@ -46,6 +46,7 @@ function harness() {
   }
   const modules = {
     react: hooks,
+    '../PackGate': { PackGate: ({ children }) => children },
     'react-native': { View: host, Text: host, TouchableOpacity: host, ScrollView: host,
       ActivityIndicator: host, Modal: () => null, Platform: { OS: 'web' }, StyleSheet: { create: s => s } },
     '@expo/vector-icons': { Ionicons: host }, 'expo-clipboard': { setStringAsync: async () => {} },

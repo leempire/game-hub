@@ -40,9 +40,9 @@ export default function GamesTab({ onNavigateToRooms, onNavigateToRoom }: Props)
   const quickCancelledRef = useRef(false);
   const open = useCallback((g: HomeGameEntry) => {
     Keyboard.dismiss();
-    if (g.key === 'lighthouse' || g.key === 'revolution' || g.key === 'cape' || g.key === 'ridge' || g.key === 'wild') {
+    if (g.key === 'lighthouse' || g.key === 'revolution' || g.key === 'cape' || g.key === 'ridge' || g.key === 'wild' || g.key === 'masque') {
       if (user) rememberGame(user.id, g.key);
-      navigation.navigate(({ lighthouse: 'Lighthouse', revolution: 'Revolution', cape: 'Cape', ridge: 'Ridge', wild: 'Wild' } as const)[g.key]);
+      navigation.navigate(({ lighthouse: 'Lighthouse', revolution: 'Revolution', cape: 'Cape', ridge: 'Ridge', wild: 'Wild', masque: 'Masque' } as const)[g.key]);
     } else {
       setPicked({ ...g, key: g.key });
     }

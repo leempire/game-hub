@@ -672,3 +672,32 @@ export const harvestColors = {
   mint: '#9FE7B6', dim: '#BDD6D2', coral: '#FFA084', shadow: '#081E1F', black: '#031213',
   crops: ['#EDC35D', '#DC7F39', '#BA94E5', '#E2F5F9'],
 };
+
+// 奇面剧场。实测文字对比度 ivory/night 14.11 · pale/felt 7.54 · gold/felt 8.53 · ink/gold 12.58 · ivory/berry 7.50 · red/paper 6.84 · lapis/paper 6.90 · sun/paper 5.92 · clover/paper 5.75
+export const masqueColors = {
+  ink: '#091C24',
+  night: '#0C2731',
+  felt: '#113D44',
+  sea: '#175458',
+  pale: '#B6D5CD',
+  ivory: '#FFF3D7',
+  paper: '#FFFAEA',
+  gold: '#FFD589',
+  brass: '#BC9358',
+  dim: '#779D9C',
+  copper: '#976344',
+  berry: '#882F45',
+  red: '#A72339',
+  pink: '#FFADA1',
+  mint: '#7EE1CD',
+  blue: '#98D9FF',
+  lapis: '#16589D',
+  clover: '#0A705F',
+  sun: '#A1460C',
+  lilac: '#D4B2FF',
+  violet: '#53356E',
+  shadow: '#040F15',
+  veil: 'rgba(2, 13, 21, 0.82)', shade: 'rgba(2, 17, 23, 0.54)',
+  rail: 'rgba(7, 29, 36, 0.92)', wash: 'rgba(13, 48, 54, 0.76)',
+  frost: 'rgba(173, 223, 207, 0.12)', glow: 'rgba(255, 211, 131, 0.15)',
+} as const;

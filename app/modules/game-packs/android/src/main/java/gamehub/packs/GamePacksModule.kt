@@ -1,0 +1,27 @@
+package gamehub.packs
+
+import android.net.Uri
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+
+class GamePacksModule : Module() {
+  private val store by lazy {
+    val context = requireNotNull(appContext.reactContext)
+    PackStore(File(context.noBackupFilesDir, "game-packs"))
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("GameHubPacks")
+    Events("progress")
+    Constant("root") { Uri.fromFile(store.dir).toString() }
+    AsyncFunction("missing") { files: List<String> -> store.missing(files) }
+    AsyncFunction("remove") { files: List<String> -> store.remove(files) }
+    AsyncFunction("prune") { files: List<String> -> store.prune(files.toSet()) }
+    AsyncFunction("fetch") { base: String, name: String, size: Int ->
+      store.fetch(base, name, size.toLong()) { bytes ->
+        sendEvent("progress", mapOf("file" to name, "bytes" to bytes.toDouble()))
+      }
+    }
+  }
+}

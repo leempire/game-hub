@@ -114,9 +114,14 @@ else
     exit 1
 fi
 
+# 只发布图片与音频。保留旧摘要，避免旧客户端补下载时得到新版文件或 404。
+node "$APP_DIR/pack-assets.cjs" --publish
+python3 "$APP_DIR/../bin/check-pack-apk.py" "$APK_SRC"
+
 # Copy APK
 mkdir -p "$(dirname "$APK_DEST")"
-cp "$APK_SRC" "$APK_DEST"
+cp "$APK_SRC" "$APK_DEST.$$.tmp"
+mv -f "$APK_DEST.$$.tmp" "$APK_DEST"
 echo "Copied to $APK_DEST"
 
 # Verify via API (server might not be running, so just try)

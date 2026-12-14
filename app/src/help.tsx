@@ -42,7 +42,17 @@ export const FRUIT_BELL_HELP = {
   },
 } satisfies Record<'classic' | 'simple', HelpEntry>;
 
-export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild', HelpEntry> = {
+export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque', HelpEntry> = {
+  masque: {
+    title: '奇面剧场 · 巡演手册',
+    sections: [
+      { heading: '先凑一手牌', body: '横屏游玩。从手里点选一到五张，看看预计得分，再点出牌。对子只计两张，杂牌一起打出可以腾位置。弃牌会换一批新牌。牌型页能看示例和当前等级。星轨班想凑顺子时，保留点数靠近又不重复的牌，先换掉重复的那张。' },
+      { heading: '让戏面配合', body: '底分乘倍率就是这手得分。普通牌先按手牌顺序计分，然后结算留在手里的牌，最后从左到右触发整手戏面。试着把加倍率的戏面拖到乘倍率前面。点戏面也能用按钮换位。' },
+      { heading: '点亮脚灯', body: '跟着灯下的花色打，亮灯牌有额外底分。同一手有两张计分牌亮灯就获得一次回声，最多留三次。点戏面选领演，下一手重复它的计分效果。出牌让脚灯前进，弃牌通常会让它倒退。' },
+      { heading: '六站十八场', body: '每场累积分数达到目标就过关，次数或手牌耗尽就谢幕。夜市能招募戏面、买曲谱、给普通牌加印记。出牌有剩会多赚钱，存钱还有利息。每站最后一场有特殊限制。六站后可以继续挑战。' },
+      { heading: '保存与快捷键', body: '每次操作后随账号自动保存。网页按 1 至 9 选牌，回车出牌，D 弃牌，Esc 清选或返回。用同一个场次码、剧团和难度可以重走同一趟巡演。' },
+    ],
+  },
   wild: {
     title: '野境追踪 · 迁徙指南',
     sections: [

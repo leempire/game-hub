@@ -1,3 +1,4 @@
+import { PackGate } from '../PackGate';
 import { IsleHistory } from '../IslePackReplay';
 import { DuelHistory } from '../ColorDuelBoard';
 import { abyssResults } from '../abyss';
@@ -402,8 +403,10 @@ export function BoardSnapshot({ rec, viewerId }: { rec: GameRecord; viewerId?: n
   }
   if (view.game === 'isle_pack') {
     const names = rec.players.map(p => p.user_id === viewerId ? '你' : p.nickname || p.username);
-    return <IsleHistory view={view} side={rec.players[1]?.user_id === viewerId ? 'white' : 'black'}
-      names={{ black: names[0], white: names[1] }} />;
+    return <PackGate game="isle_pack">
+      <IsleHistory view={view} side={rec.players[1]?.user_id === viewerId ? 'white' : 'black'}
+        names={{ black: names[0], white: names[1] }} />
+    </PackGate>;
   }
   if (view.game === 'color_duel') {
     const names = rec.players.map(p => p.user_id === viewerId ? '你' : p.nickname || p.username);

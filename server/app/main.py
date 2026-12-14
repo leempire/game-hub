@@ -15,7 +15,7 @@ from app import gold_miner_timing, turtle_soup_host, undercover_bots
 from app.cfg import config, server_dir
 from app.database import init_db, seed_admin, set_password
 from app.security import init_security, hash_password
-from app.routers import harvest, wild, ridge, cape, isle_logbook, auth, admin, rooms, app_update, history, competition, game_social, contacts, lighthouse, revolution, talents
+from app.routers import masque, harvest, wild, ridge, cape, isle_logbook, auth, admin, rooms, app_update, history, competition, game_social, contacts, lighthouse, revolution, talents
 from app.ws import (
     router as ws_router,
     _register_dc_timeout_callback,
@@ -110,6 +110,7 @@ app.include_router(contacts.router)
 app.include_router(lighthouse.router)
 app.include_router(revolution.router)
 app.include_router(isle_logbook.router)
+app.include_router(masque.router)
 app.include_router(cape.router)
 app.include_router(ridge.router)
 app.include_router(wild.router)
@@ -121,3 +122,8 @@ app.include_router(ws_router)
 _apk_dir = os.path.join(server_dir(), "data", "app-release")
 os.makedirs(_apk_dir, exist_ok=True)
 app.mount("/media/app-release", StaticFiles(directory=_apk_dir), name="app-release")
+
+# 静态媒体按内容哈希发布，旧客户端可继续下载与其安装包匹配的文件。
+_pack_dir = os.path.join(server_dir(), "data", "game-packs")
+os.makedirs(_pack_dir, exist_ok=True)
+app.mount("/media/game-packs", StaticFiles(directory=_pack_dir), name="game-packs")

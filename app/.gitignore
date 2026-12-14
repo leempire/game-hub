@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Android 内容清单和本地资源引用由 Metro 自动生成
+/game-pack-build/

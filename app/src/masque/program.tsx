@@ -1,0 +1,166 @@
+import React, { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { masqueColors as p } from '../theme';
+import { MaskCard, PlayingCard, rarity, Suit } from './cards';
+import { useRun, useStage } from './director';
+import { exact, factor, short, title } from './format';
+import { Badge, Button, Line, Note, Sheet, ui } from './ui';
+
+export function Album({ page, view }: { page: number; view: (index: number) => void }) {
+  const { book, c, open, shape: { u } } = useStage();
+  const keys = Object.keys(c.masks);
+  const n = 16;
+  const pages = Math.ceil(keys.length / n);
+  const shown = keys.slice(n * page, n * (page + 1));
+  return <Sheet title={'戏面图鉴　' + book.found.length + ' / ' + keys.length} wide full
+    actions={<>
+      <Button icon="chevron-back" text="上一页" disabled={page === 0} onPress={() => view(page - 1)} />
+      <Line style={{ minWidth: 74, textAlign: 'center' }}>{page + 1} / {pages}</Line>
+      <Button icon="chevron-forward" text="下一页" id="masque-page-next" disabled={page >= pages - 1}
+        onPress={() => view(page + 1)} />
+      <Button text="巡演记录" onPress={() => open('stats')} />
+    </>}>
+    <View style={ui.wrap}>
+      {shown.map(key => {
+        const a = c.masks[key];
+        return <Pressable key={key} style={ui.center} testID={'masque-album-' + key}
+          accessibilityRole="button" accessibilityLabel={a.name} onPress={() => open({ mask: key, album: true })}>
+          <MaskCard h={u(105, 75)} a={a} />
+          <Line color={book.found.includes(key) ? p.gold : p.pale} size={12} style={{ marginTop: 4 }}>
+            {book.found.includes(key) ? '已收录' : a.timing}</Line>
+        </Pressable>;
+      })}
+    </View>
+  </Sheet>;
+}
+
+function Arrows({ kind, index, count }: { kind: 'mask' | 'card'; index: number; count: number }) {
+  const { reorder } = useRun();
+  return <>
+    <Button label="左移一位" icon="arrow-back" id="masque-left" disabled={index === 0}
+      onPress={() => reorder(kind, index, index - 1)} />
+    <Button label="右移一位" icon="arrow-forward" id="masque-right" disabled={index === count - 1}
+      onPress={() => reorder(kind, index, index + 1)} />
+  </>;
+}
+
+export function AboutMask({ mask, album }: { mask: string; album?: boolean }) {
+  const { c, r, lead, data, setLead, open, shape: { u } } = useStage();
+  const a = c.masks[mask];
+  const idx = r?.masks.findIndex(m => mask === m.key) ?? -1;
+  const held = album ? undefined : r?.masks[idx];
+  const growth = held?.grow;
+  const changes = growth && [growth[0] && ('底分 +' + growth[0]), growth[1] && ('倍率 +' + growth[1]),
+    growth[2] !== 100 && '倍率 ×' + factor(growth[2])].filter(Boolean).join('　');
+  return <Sheet title={a.name} actions={held && r && <>
+    {!!data?.allowed.includes('reorder') && r.masks.length > 1 &&
+      <Arrows kind="mask" index={idx} count={r.masks.length} />}
+    {r.phase === 'show' && a.lead && <Button text={lead === mask ? '取消领演' : '设为领演'}
+      id="masque-lead" disabled={!held.lead} tone="gold" onPress={() => setLead(mask)} />}
+    {r.phase === 'store' && <Button text={'出售 +' + held.price} id="masque-sell"
+      tone="wine" onPress={() => open({ sell: mask })} />}
+    <Button text="图鉴" onPress={() => open('album')} />
+  </>}>
+    <View style={[ui.row, { gap: 16 }]}>
+      <MaskCard a={a} h={u(169, 120)} foil={held?.foil} />
+      <View style={[ui.fill, { gap: 9 }]}>
+        <View style={[ui.row, { gap: 7 }]}>
+          <Badge color={rarity[a.rarity]} text={c.rarity[a.rarity]} /><Badge color={p.mint} text={a.timing} />
+        </View>
+        <Text style={ui.paragraph}>{a.text}</Text>
+        {!!growth && <Line color={p.gold}>当前　{changes || '尚未成长'}</Line>}
+        {!!held?.foil && <Text style={ui.sub}>{c.finishes[held.foil].join('　')}</Text>}
+        <Text style={[ui.paragraph, { color: p.pale, fontSize: 13, lineHeight: 19 }]}>
+          {!a.lead ? '常驻效果，不能领演' : held && r?.phase === 'show' && !held.lead
+            ? '当前回声不足或本场禁止领演' : '领演消耗 1 回声，重复本手的戏面效果。'}</Text>
+      </View>
+    </View>
+  </Sheet>;
+}
+
+export function AboutCard({ id }: { id: number }) {
+  const { c, r, toggle, picks, clear, shape: { u } } = useRun();
+  const idx = r.hand.findIndex(card => card.id === id);
+  const card = r.deck.find(card => card.id === id)!;
+  return <Sheet title={title(c, card)} actions={idx >= 0 && r.phase === 'show' && <>
+    <Arrows kind="card" index={idx} count={r.hand.length} />
+    <Button text={picks.includes(id) ? '取消选择' : '选这张'} tone="gold" onPress={() => { toggle(id); clear(); }} />
+  </>}>
+    <View style={[ui.row, { gap: 16 }]}>
+      <PlayingCard card={card} rank={c.ranks[card.rank]} h={u(151, 102)}
+        mark={card.mark && c.marks[card.mark][0]} sealed={r.sealed.includes(id)} />
+      <View style={[ui.fill, { gap: 9 }]}>
+        <Line size={17} color={p.blue}>底分 +{c.rules.cardPoints[card.rank]}</Line>
+        {card.mark ? <Note title={c.marks[card.mark][0]} text={c.marks[card.mark][1]} /> :
+          <Text style={ui.sub}>普通牌，没有印记</Text>}
+        {!!r.boss && <Note title={c.bosses[r.boss][0]} text={c.bosses[r.boss][1]} color={p.pink} />}
+      </View>
+    </View>
+  </Sheet>;
+}
+
+export function Deck({ inspect }: { inspect?: boolean }) {
+  const { c, r, picks, open, shape: { u } } = useRun();
+  const [all, toggle] = useState(r.phase !== 'show');
+  const cards = inspect ? r.hand : r.deck.filter(v => all || r.remaining.includes(v.id))
+    .sort((a, b) => a.suit - b.suit || b.rank - a.rank);
+  return <Sheet wide full title={(inspect ? '手牌' : all ? '完整牌组' : '剩余牌库') + ' · ' + cards.length + ' 张'}
+    actions={!inspect && r.phase === 'show' && <>
+      <Button tone={all ? 'dark' : 'mint'} text={'剩余 ' + r.remaining.length} onPress={() => toggle(false)} />
+      <Button tone={all ? 'mint' : 'dark'} text={'全部 ' + r.deck.length} onPress={() => toggle(true)} />
+    </>}>
+    {inspect ? <Text style={ui.sub}>点牌查看印记、选牌或移动顺序。</Text> :
+      <View style={[ui.row, ui.center, { gap: u(22) }]}>
+        {c.suits.map((name, i) => <View key={name} style={[ui.row, { gap: 6 }]}>
+          <Suit size={18} suit={i} /><Line>{name} {cards.filter(v => v.suit === i).length}</Line>
+        </View>)}
+      </View>}
+    <View style={ui.wrap}>
+      {cards.map(card => <Pressable key={card.id} testID={'masque-view-' + card.id}
+        accessibilityRole="button" accessibilityLabel={title(c, card)} onPress={() => open({ card: card.id })}>
+        <PlayingCard card={card} rank={c.ranks[card.rank]} h={u(inspect ? 134 : 82, 68)}
+          chosen={picks.includes(card.id)} mark={card.mark && c.marks[card.mark][0]} sealed={r.sealed.includes(card.id)} />
+      </Pressable>)}
+    </View>
+  </Sheet>;
+}
+
+export function Hands() {
+  const { r, c, preview } = useRun();
+  return <Sheet wide full title="牌型 · 底分与倍率">
+    {Object.entries(c.hands).map(([key, [name, , , chips, mult, example]]) => {
+      const [base, rate] = r.bases[key];
+      return <View key={key} style={[ui.slot, preview?.hand === key && { backgroundColor: p.sea }]}>
+        <View style={[ui.between, { gap: 6 }]}>
+          <Line style={{ width: '25%' }} color={p.gold}>{name} Lv.{r.levels[key]}</Line>
+          <Line style={{ width: '20%' }}>{base} × {rate}</Line>
+          <Line style={{ width: '31%' }} color={p.mint}>升级　+{chips} / +{mult}</Line>
+          <Line style={{ flexShrink: 1 }}>已出 {r.counts[key]} 次</Line>
+        </View>
+        <Text style={ui.sub}>{example}</Text>
+      </View>;
+    })}
+  </Sheet>;
+}
+
+export function Details() {
+  const { r, c, preview } = useRun();
+  const result = preview ?? r.last;
+  return <Sheet wide full title={preview ? '本手预演' : '演出明细'}>
+    {r.payout && ['store', 'clear'].includes(r.phase) && <View style={ui.slot}>
+      <Line color={p.gold}>演出收入　+{Object.values(r.payout).reduce((s, n) => s + n, 0)} 金币</Line>
+      <Text style={ui.paragraph}>{Object.entries(r.payout).map(([k, value]) => k + ' +' + value).join('　')}</Text>
+    </View>}
+    {result && <>
+      <Line size={18} color={p.mint}>{c.hands[result.hand][0]} Lv.{result.level}　得分 {exact(result.points)}</Line>
+      <Line>底分 {exact(result.chips)}　×　倍率 {factor(result.mult, true)}</Line>
+      <Line>亮灯 {result.lights} 张　·　结算后 {result.charge} 回声　·　金币 {result.income >= 0 ? '+' : ''}{result.income}</Line>
+      {result.lead && !result.leadHit && <Line color={p.pink}>本手没有触发领演效果，仍会消耗回声</Line>}
+      {result.events.map((e, i) => <View key={i} style={[ui.slot, ui.row, { gap: 5 }]}>
+        <Line style={{ width: '29%' }} color={e.key ? p.gold : p.pale}>{e.label}</Line>
+        <Line style={{ width: '40%' }}>{e.change}</Line>
+        <Line style={{ flex: 1, textAlign: 'right' }} color={p.mint}>{short(e.chips)} × {factor(e.mult)}</Line>
+      </View>)}
+    </>}
+  </Sheet>;
+}

@@ -1,4 +1,5 @@
 /** Authenticated read-only viewing; no player socket, join, leave or game actions. */
+import { PackGate } from '../PackGate';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -121,7 +122,7 @@ export default function SpectatorScreen({ route }: { route: { params: { code: st
       {phrase.name}：{phrase.text}</Text></Card>}
     {packet && !packet.game && <Card><Text style={styles.hint}>房间等待中，开局后将自动显示公共局面</Text></Card>}
     {packet?.room.game === 'starfall' && packet.game &&
-      <StarfallWatch game={packet.game as unknown as PublicStarfall} />}
+      <PackGate game="starfall"><StarfallWatch game={packet.game as unknown as PublicStarfall} /></PackGate>}
     {packet?.room.game === 'uno' && packet.game && <WatchUnoTable room={packet.room} game={packet.game as unknown as PublicUno} />}
     {packet?.room.game === 'stasis' && packet.game && <Card style={styles.station}>
       <Text style={styles.title}>{packet.game.finished ? '本局已结束' : packet.game.phase === 'run' ? '跑动抢舱室' : '全站防守中'}</Text>
