@@ -80,12 +80,24 @@ function usePreview(data: Load | undefined, token: string, cards: number[], lead
 
 type Clip = { next: Load; receipt: Receipt; step: number; paused: boolean };
 
+// 原生触屏可在一次提交前连续派发多次点击。事件读写同一份最新值，渲染仍只读 React 状态。
+export function useImmediateInput<T>(initial: T) {
+  const [value, set] = useState(initial);
+  const latest = useRef(initial);
+  const write = useCallback((next: T) => {
+    latest.current = next;
+    set(next);
+  }, []);
+  const read = useCallback(() => latest.current, []);
+  return [value, write, read] as const;
+}
+
 export function useDirector(token: string, shape: Geometry) {
   const { opts, change, cue, speed, reduced } = usePrefs();
   const [data, set] = useState<Load>();
   const [stack, panels] = useState<Panel[]>([]);
-  const [picks, pick] = useState<number[]>([]);
-  const [lead, designate] = useState('');
+  const [picks, pick, picked] = useImmediateInput<number[]>([]);
+  const [lead, designate, leader] = useImmediateInput('');
   const [clip, animate] = useState<Clip>();
   const [busy, working] = useState(true);
   const [error, fail] = useState('');
@@ -122,7 +134,7 @@ export function useDirector(token: string, shape: Geometry) {
       live.current = false;
       abort.abort();
     };
-  }, [token, reload]);
+  }, [token, reload, pick, designate]);
 
   useEffect(() => {
     if (!notice) return;
@@ -148,7 +160,8 @@ export function useDirector(token: string, shape: Geometry) {
     panels([]);
   }
   function toggle(id: number) {
-    if (blocked || !data || error) return;
+    if (blocked || !data || error || lock.current) return;
+    const picks = picked();
     const selected = picks.includes(id);
     if (!selected && picks.length >= data.catalog.rules.select) {
       toast('最多选 ' + data.catalog.rules.select + ' 张');
@@ -158,13 +171,13 @@ export function useDirector(token: string, shape: Geometry) {
     pick(selected ? picks.filter(k => k !== id) : [...picks, id]);
   }
 
-  function finish(next: Load) {
+  const finish = useCallback((next: Load) => {
     set(next);
     pick([]);
     designate('');
     animate(undefined);
     lock.current = false;
-  }
+  }, [pick, designate]);
 
   function skip() {
     if (clip) finish(clip.next);
@@ -204,7 +217,7 @@ export function useDirector(token: string, shape: Geometry) {
       animate({ ...clip, step: index });
     }, duration / Math.max(1, speed));
     return () => clearTimeout(timer);
-  }, [clip, speed, cue]);
+  }, [clip, speed, cue, finish]);
 
   async function send(move: Move) {
     if (lock.current || busy || !data) return;
@@ -255,13 +268,22 @@ export function useDirector(token: string, shape: Geometry) {
   }
   function setLead(key: string) {
     cue('glint');
-    designate(lead === key ? '' : key);
+    designate(leader() === key ? '' : key);
     clear();
   }
-  const canPlay = !!r && !!picks.length && picks.length <= r.maxPlay && !blocked;
-  const canDiscard = !!r && !!picks.length && picks.length <= r.maxDiscard && !blocked;
-  function play() { if (canPlay) void send({ op: 'play', cards: picks, lead: lead || undefined }); }
-  function discard() { if (canDiscard) void send({ op: 'discard', cards: picks }); }
+  const selectable = (cards: number[], max?: number) => !blocked && cards.length > 0 && cards.length <= (max ?? 0);
+  const canPlay = selectable(picks, r?.maxPlay);
+  const canDiscard = selectable(picks, r?.maxDiscard);
+  function play() {
+    const cards = picked();
+    if (!selectable(cards, r?.maxPlay)) return false;
+    void send({ op: 'play', cards, lead: leader() || undefined });
+    return true;
+  }
+  function discard() {
+    const cards = picked();
+    if (selectable(cards, r?.maxDiscard)) void send({ op: 'discard', cards });
+  }
   return { data, shape, opts, change, cue, speed, reduced, stack, panel, open, close, clear, picks,
     reset: () => pick([]), toggle, lead, setLead, clip, skip, pauseClip, stepClip, busy, blocked, error, notice, retryMove,
     sync, retry: () => retryMove ? void send(retryMove) : sync(), send, reorder,

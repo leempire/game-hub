@@ -46,6 +46,7 @@ export function Foyer() {
           style={{ height: u(57, 44) }}
           onPress={() => void send({ op: 'start', troupe: 'light', difficulty: 'tour', mode: 'fresh' })} />
         <Button tone="teal" size={size} text="选择剧团与难度" id="masque-setup" onPress={() => open('setup')} />
+        <Button tone="dark" size={size} text="一手试演" icon="sparkles-outline" id="masque-trials" onPress={() => open('trials')} />
         <View style={[ui.row, { gap: u(7) }]}>
           <Button text="图鉴" size={size} onPress={() => open('album')} style={{ flex: 1 }} id="masque-album" />
           <Button text="玩法" size={size} onPress={() => open('rules')} style={{ flex: 1 }} id="masque-help" />

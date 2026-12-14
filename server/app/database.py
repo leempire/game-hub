@@ -147,6 +147,13 @@ def _create_tables(conn: sqlite3.Connection):
         records_json TEXT NOT NULL,
         receipt TEXT NOT NULL
     )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS masque_trials (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        scene TEXT NOT NULL,
+        points INTEGER NOT NULL,
+        move_json TEXT NOT NULL,
+        PRIMARY KEY(user_id, scene)
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS masque_runs (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         revision INTEGER NOT NULL,

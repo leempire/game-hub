@@ -4,23 +4,69 @@ import { masqueColors as p } from '../theme';
 import { MaskCard, PlayingCard, rarity, Suit } from './cards';
 import { useRun, useStage } from './director';
 import { exact, factor, short, title } from './format';
+import type { Catalog, Receipt } from './types';
 import { Badge, Button, Line, Note, Sheet, ui } from './ui';
 
-export function Album({ page, view }: { page: number; view: (index: number) => void }) {
+export const allMasks = { timing: '', rarity: -1, owned: 0 };
+type Filter = typeof allMasks;
+
+function matching(c: Catalog, found: string[], filter: Filter) {
+  return Object.keys(c.masks).filter(k => {
+    const a = c.masks[k];
+    return (!filter.timing || a.timing === filter.timing)
+      && (filter.rarity < 0 || a.rarity === filter.rarity)
+      && (!filter.owned || found.includes(k) === (filter.owned === 1));
+  });
+}
+
+export function AlbumFilter({ filter, change }: { filter: Filter; change: (next: Filter) => void }) {
+  const { c, book, close } = useStage();
+  const count = matching(c, book.found, filter).length;
+  const timings = ['', ...new Set(Object.values(c.masks).map(a => a.timing))];
+  const status = ['全部', '已收录', '未收录'];
+  return <Sheet title={'筛选戏面　' + count + ' 张'} full wide actions={<>
+    <Button id="masque-filter-reset" text="清空条件" onPress={() => change(allMasks)} />
+    <Button id="masque-filter-apply" text={'看结果　' + count} onPress={close} tone="gold" />
+  </>}>
+    <Line color={p.pale}>触发时机</Line>
+    <View style={[ui.wrap, { justifyContent: 'flex-start' }]}>
+      {timings.map((key,i) => <Button key={key} id={'masque-timing-' + i}
+        text={key || '全部'} onPress={() => change({ ...filter, timing: key })}
+        tone={key === filter.timing ? 'mint' : 'dark'} />)}
+    </View>
+    <Line color={p.pale}>稀有度</Line>
+    <View style={[ui.wrap, { justifyContent: 'flex-start' }]}>
+      {['全部', ...c.rarity].map((v,i) => <Button key={i} id={'masque-rarity-' + i} text={v}
+        onPress={() => change({ ...filter, rarity: i - 1 })} tone={filter.rarity === i - 1 ? 'mint' : 'dark'} />)}
+    </View>
+    <Line color={p.pale}>巡演收录情况</Line>
+    <View style={[ui.wrap, { justifyContent: 'flex-start' }]}>
+      {status.map((v,i) => <Button key={i} id={'masque-owned-' + i} text={v}
+        onPress={() => change({ ...filter, owned: i })} tone={filter.owned === i ? 'mint' : 'dark'} />)}
+    </View>
+  </Sheet>;
+}
+
+export function Album({ page: requested, view, filter }: { page: number; view: (index: number) => void; filter: Filter }) {
   const { book, c, open, shape: { u } } = useStage();
-  const keys = Object.keys(c.masks);
+  const keys = matching(c, book.found, filter);
+  const active = [filter.timing, c.rarity[filter.rarity], ['', '已收录', '未收录'][filter.owned]].filter(Boolean);
   const n = 16;
-  const pages = Math.ceil(keys.length / n);
+  const pages = Math.max(1, Math.ceil(keys.length / n));
+  const page = Math.min(requested, pages - 1);
   const shown = keys.slice(n * page, n * (page + 1));
-  return <Sheet title={'戏面图鉴　' + book.found.length + ' / ' + keys.length} wide full
+  return <Sheet title={active.length ? active.join(' · ') + '　' + keys.length + ' 张' : '戏面图鉴　' + book.found.length + ' / ' + keys.length} wide full
     actions={<>
       <Button icon="chevron-back" text="上一页" disabled={page === 0} onPress={() => view(page - 1)} />
       <Line style={{ minWidth: 74, textAlign: 'center' }}>{page + 1} / {pages}</Line>
       <Button icon="chevron-forward" text="下一页" id="masque-page-next" disabled={page >= pages - 1}
         onPress={() => view(page + 1)} />
-      <Button text="巡演记录" onPress={() => open('stats')} />
+      <Button text="筛选" icon="options-outline" id="masque-filter" onPress={() => open('albumFilter')}
+        tone={active.length ? 'mint' : 'teal'} />
+      <Button text="记录" onPress={() => open('stats')} />
     </>}>
     <View style={ui.wrap}>
+      {!shown.length && <Note title="没有符合条件的戏面" text="点下方的筛选，试试减少一个条件。" />}
       {shown.map(key => {
         const a = c.masks[key];
         return <Pressable key={key} style={ui.center} testID={'masque-album-' + key}
@@ -144,14 +190,20 @@ export function Hands() {
 }
 
 export function Details() {
-  const { r, c, preview } = useRun();
+  const { r, preview } = useRun();
   const result = preview ?? r.last;
   return <Sheet wide full title={preview ? '本手预演' : '演出明细'}>
     {r.payout && ['store', 'clear'].includes(r.phase) && <View style={ui.slot}>
       <Line color={p.gold}>演出收入　+{Object.values(r.payout).reduce((s, n) => s + n, 0)} 金币</Line>
       <Text style={ui.paragraph}>{Object.entries(r.payout).map(([k, value]) => k + ' +' + value).join('　')}</Text>
     </View>}
-    {result && <>
+    {result && <ScoreDetail result={result} preview={!!preview} />}
+  </Sheet>;
+}
+
+export function ScoreDetail({result,preview=false}: {result: Receipt;preview?: boolean}) {
+  const {c}=useStage();
+  return <>
       <View style={[ui.slot, { gap: 6 }]}>
         <View style={ui.between}>
           <Line color={p.gold} size={17}>{c.hands[result.hand][0]} Lv.{result.level}</Line>
@@ -174,6 +226,5 @@ export function Details() {
         {e.subtotal !== undefined && <Line style={{ width: '22%', textAlign: 'right' }}
           label={'累计 ' + exact(e.subtotal)} color={p.mint} id={'masque-subtotal-' + i}>{short(e.subtotal, 7)}</Line>}
       </View>)}
-    </>}
-  </Sheet>;
+  </>;
 }
