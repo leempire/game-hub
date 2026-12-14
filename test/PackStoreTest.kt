@@ -38,6 +38,15 @@ fun main() {
   val pool = Executors.newFixedThreadPool(3)
   fun fetch() = store.fetch(base, name, bytes.size.toLong()) {}
   try {
+    val apk = "gamehub-update-121-arm64-v8a.apk"
+    dir.resolve(apk).writeBytes(bytes)
+    check(verifyCachedApk(dir, apk, hash))
+    check(!verifyCachedApk(dir, apk, "0".repeat(64)))
+    check(!verifyCachedApk(dir, "gamehub-update-121-armeabi-v7a.apk", hash))
+    check(runCatching { verifyCachedApk(dir, "../$apk", hash) }.isFailure)
+    check(runCatching { verifyCachedApk(dir, name, hash) }.isFailure)
+    check(runCatching { verifyCachedApk(dir, apk, "../wrong") }.isFailure)
+    dir.resolve(apk).delete()
     check(store.missing(listOf(name)) == listOf(name))
     check(store.installed().isEmpty())
     check(runCatching { store.remember("../unsafe") }.isFailure)

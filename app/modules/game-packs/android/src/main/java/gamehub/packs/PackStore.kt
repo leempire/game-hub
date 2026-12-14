@@ -7,6 +7,28 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+private fun valid(f: File, name: String): Boolean {
+  if (!f.isFile) return false
+  val sha = MessageDigest.getInstance("SHA-256")
+  val buffer = ByteArray(64 * 1024)
+  f.inputStream().use { input ->
+    while (true) {
+      val count = input.read(buffer)
+      if (count < 0) break
+      sha.update(buffer, 0, count)
+    }
+  }
+  val raw = sha.digest()
+  return raw.indices.all { (raw[it].toInt() and 255) == name.substring(it * 2, it * 2 + 2).toInt(16) }
+}
+
+// 只在本应用的缓存目录核对版本安装包。媒体目录独立，不接收路径。
+internal fun verifyCachedApk(cache: File, filename: String, sha256: String): Boolean {
+  require(Regex("gamehub-update-[0-9]+(-(arm64-v8a|armeabi-v7a|universal))?[.]apk").matches(filename))
+  require(Regex("[0-9a-f]{64}").matches(sha256))
+  return valid(File(cache, filename), sha256)
+}
+
 /** 只接收安装包中列出的媒体文件。按内容寻址，版本号和玩家 ID 不参与路径。 */
 internal class PackStore(val dir: File) {
   private val fileName = Regex("[0-9a-f]{64}\\.(png|jpg|webp|wav|mp3)")
@@ -35,21 +57,6 @@ internal class PackStore(val dir: File) {
   private fun file(name: String): File {
     require(fileName.matches(name))
     return File(dir, name)
-  }
-
-  private fun valid(f: File, name: String): Boolean {
-    if (!f.isFile) return false
-    val sha = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(64 * 1024)
-    f.inputStream().use { input ->
-      while (true) {
-        val count = input.read(buffer)
-        if (count < 0) break
-        sha.update(buffer, 0, count)
-      }
-    }
-    val raw = sha.digest()
-    return raw.indices.all { (raw[it].toInt() and 255) == name.substring(it * 2, it * 2 + 2).toInt(16) }
   }
 
   @Synchronized
