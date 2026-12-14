@@ -141,9 +141,12 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
   // 用一个字节编码顶点的角和层号。在实例图元和索引图元中都明确提供逐顶点属性。
   const blades = high ? 72 : 48;
   const triangle = [0, 1, 2, 1, 3, 2];
-  const corners = new Uint8Array(blades);
-  for (let i = 0; i < blades; i++) corners[i] = Math.floor(i / 6) * 4 + triangle[i % 6];
+  const corners = new Uint8Array((blades / 6) * 4);
+  for (let i = 0; i < corners.length; i++) corners[i] = i;
   device.byteAttribute(near, 3, corners);
+  const layers = new Uint16Array(blades);
+  for (let i = 0; i < blades; i++) layers[i] = Math.floor(i / 6) * 4 + triangle[i % 6];
+  device.indices(near, layers);
   // 大片远景合并为索引三角形。成熟帧和稀有标记放在独立缓冲，收获时不重传几何。
   const surface = new Float32Array(size * 32);
   const indices = new Uint32Array(size * 6);
@@ -184,6 +187,41 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
       n: f.rows * f.cols * 6,
     };
   });
+  // 每行分成至多 6 格一组，记录四角极值。留出随机偏移、风摆和交叉叶片的余量。
+  const strips: { i: number; n: number; x: number; y: number; z: number; dx: number; dy: number }[] = [];
+  const visibleStrips: number[] = [];
+  const rebuild = (x: number, z: number, r: number) => {
+    strips.length = 0;
+    for (const f of fields) {
+      const left = Math.max(0, Math.floor((x - r - f.x) / cell)),
+        right = Math.min(f.cols, Math.ceil((x + r - f.x) / cell));
+      if (right <= left) continue;
+      const end = Math.min(f.rows, Math.ceil((z + r - f.z) / cell));
+      for (let j = Math.max(0, Math.floor((z - r - f.z) / cell)); j < end; j++) {
+        for (let col = left; col < right; col += 6) {
+          const i = f.start + f.cols * j + col,
+            n = Math.min(6, right - col);
+          let lo = Infinity,
+            hi = -Infinity;
+          for (let t = i * stride; t < (i + n) * stride; t += stride) {
+            for (let h = t + 4; h < t + 8; h++) {
+              lo = Math.min(lo, all[h]);
+              hi = Math.max(hi, all[h]);
+            }
+          }
+          strips.push({
+            i,
+            n,
+            x: f.x + (col + n * 0.5) * cell,
+            y: (lo + hi) * 0.5 + 0.65,
+            z: f.z + (j + 0.5) * cell,
+            dx: (n * 0.5 + 1) * cell,
+            dy: hi - lo + 1.7,
+          });
+        }
+      }
+    }
+  };
   let touched = -1,
     lastX = 1e6,
     lastZ = 1e6,
@@ -197,7 +235,8 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
       z = eye[2],
       changed = touched !== v.changes;
     const r = range + 5;
-    let refresh = (x - lastX) ** 2 + (z - lastZ) ** 2 > 16;
+    const moved = (x - lastX) ** 2 + (z - lastZ) ** 2 > 16;
+    let refresh = moved;
     if (changed) {
       const full = touched < 0 || v.redrawAll;
       if (full) refresh = true;
@@ -225,21 +264,26 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
       v.changedTiles.clear();
       touched = v.changes;
     }
-    // 车身小幅震动不重建实例。只访问邻近庄稼的行列，3D 视锥交给硬件剪裁。
-    if (refresh) {
+    if (moved) {
       lastX = x;
       lastZ = z;
+      rebuild(x, z, r);
+    }
+    // 每一帧只检查组包围盒，连转向和倒车也使用当前镜头。可见组未变就沿用上次的实例。
+    let groups = 0;
+    for (let i = 0; i < strips.length; i++) {
+      const a = strips[i];
+      if (!visible(a.x, a.y, a.z, a.dx + a.dy + cell * 1.5, a.dx, a.dy, cell * 1.5)) continue;
+      if (visibleStrips[groups] !== i) refresh = true;
+      visibleStrips[groups++] = i;
+    }
+    if (refresh || groups !== visibleStrips.length) {
+      visibleStrips.length = groups;
       count = 0;
-      for (const f of fields) {
-        const left = Math.max(0, Math.floor((x - r - f.x) / cell)),
-          right = Math.min(f.cols, Math.ceil((x + r - f.x) / cell));
-        if (right <= left) continue;
-        const end = Math.min(f.rows, Math.ceil((z + r - f.z) / cell));
-        for (let j = Math.max(0, Math.floor((z - r - f.z) / cell)); j < end; j++) {
-          const start = (f.start + f.cols * j + left) * stride;
-          close.set(all.subarray(start, start + (right - left) * stride), count * stride);
-          count += right - left;
-        }
+      for (const idx of visibleStrips) {
+        const { i, n } = strips[idx];
+        close.set(all.subarray(i * stride, (i + n) * stride), count * stride);
+        count += n;
       }
       if (count) fill(near, close.subarray(0, count * stride));
     }
@@ -258,7 +302,7 @@ export const wheat: NonNullable<LandscapeArt['field']> = (device, land, high, un
     if (count) {
       program.set('blades', 1);
       gl.bindVertexArray(near.array);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, blades, count);
+      gl.drawElementsInstanced(gl.TRIANGLES, blades, gl.UNSIGNED_SHORT, 0, count);
     }
   };
 };

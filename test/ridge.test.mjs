@@ -352,3 +352,47 @@ test('仅在持续低帧时同步调整阴影与倒影的精度', () => {
     for (const step of [0, 1, 2, 3]) assert.ok(Number.isInteger(n * auxiliaryScale(step)));
   }
 });
+
+test('草木四角索引保持纹理朝向，整批超过 65535 个顶点时避开固定重启值', () => {
+  const { foliageIndices } = load('forest');
+  for (const n of [0, 1, 2, 16383, 16384, 19001]) {
+    const index = foliageIndices(n);
+    assert.equal(index.length, n * 6);
+    assert.equal(index.BYTES_PER_ELEMENT, n * 4 >= 65536 ? 4 : 2);
+    if (!n) continue;
+    const a = (n - 1) * 4;
+    assert.deepEqual(Array.from(index.slice(-6)), [a, a + 1, a + 2, a + 2, a + 1, a + 3]);
+  }
+});
+
+test('动态草木索引扩容只使用同一个 GPU 缓冲，按批次回收一次', () => {
+  const { Device } = load('../cape/gl');
+  const created = [],
+    deleted = [],
+    bound = [];
+  const gl = {
+    UNSIGNED_SHORT: 10,
+    UNSIGNED_INT: 11,
+    createBuffer: () => {
+      created.push('b');
+      return {};
+    },
+    bindVertexArray() {},
+    bindBuffer: (_, id) => bound.push(id),
+    bufferData() {},
+    deleteBuffer: (id) => deleted.push(id),
+    useProgram() {},
+    bindFramebuffer() {},
+  };
+  const d = new Device(gl);
+  const b = { array: {}, count: 8 };
+  d.indices(b, new Uint16Array(12));
+  assert.equal(b.elements.type, 10);
+  d.indices(b, new Uint32Array(300000));
+  assert.equal(b.elements.type, 11);
+  assert.equal(b.elements.count, 300000);
+  assert.equal(created.length, 1);
+  assert.equal(bound[0], bound[1]);
+  d.release();
+  assert.deepEqual(deleted, [bound[0]]);
+});

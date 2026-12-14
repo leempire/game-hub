@@ -166,7 +166,9 @@ export async function createScene(
   const cast = (art?.cast ?? hikers)(device, v, high);
   const field = art?.field?.(device, v, high, units);
   await progress(92);
-  const bind = () => entries.forEach(([, map], i) => device.useTex(i, map));
+  // 场景创建时绑定一次。分辨率缓冲与上采样只会占用 0 号槽位。
+  // 阴影和倒影的槽位在各自写入后立即恢复。
+  entries.forEach(([, map], i) => device.useTex(i, map));
   let previous:
     | {
         sun: V3;
@@ -261,7 +263,7 @@ export async function createScene(
         }
     };
     if (!submerged) trees.update(main.eye);
-    bind();
+    device.useTex(0, entries[0][1]);
     device.useTex(units.shadowMap, null);
     device.targetView(shadowMap);
     if (area < 1) gl.viewport(0, 0, shadowEdge, shadowEdge);

@@ -1,11 +1,39 @@
-import type { Device } from '../cape/gl';
+import type { Device, BufferSet } from '../cape/gl';
 import { seeded, type V3 } from '../cape/space';
 import { replaceBuffer } from './terrain';
 import { type Scenery, type Valley } from './world';
 
 const sizes = [3, 3, 2, 4];
 const stride = 12;
-const corners = [0, 1, 2, 2, 1, 3];
+// 同一叶片的四个顶点拥有独立的 UV，两个三角形共享对角线。
+export function foliageIndices(quads: number) {
+  // 0xffff 在 WebGL2 是固定图元重启索引。
+  const result = quads * 4 < 65536 ? new Uint16Array(quads * 6) : new Uint32Array(quads * 6);
+  for (let i = 0; i < quads; i++) {
+    const a = i * 4,
+      b = i * 6;
+    result[b] = a;
+    result[b + 1] = a + 1;
+    result[b + 2] = result[b + 3] = a + 2;
+    result[b + 4] = a + 1;
+    result[b + 5] = a + 3;
+  }
+  return result;
+}
+
+function stream(device: Device, buffer: BufferSet) {
+  let capacity = 0;
+  return (data: Float32Array) => {
+    replaceBuffer(device, buffer, data, stride);
+    const quads = buffer.count / 4;
+    // 跨过草地格时只更新顶点。以 25% 的余量扩容，短批次只绘制有效前缀。
+    if (quads > capacity) {
+      capacity = Math.ceil(quads * 1.25);
+      device.indices(buffer, foliageIndices(capacity));
+    }
+    if (buffer.elements) buffer.elements.count = quads * 6;
+  };
+}
 
 class Leaves {
   constructor(
@@ -23,7 +51,7 @@ class Leaves {
     scale: number,
     variant: number,
   ) {
-    for (const k of corners) {
+    for (let k = 0; k < 4; k++) {
       this.items.push(
         center[0],
         center[1],
@@ -215,8 +243,11 @@ export function forest(
     }
   }
   const distant = device.buffer(new Float32Array(canopy.items), sizes);
+  device.indices(distant, foliageIndices(distant.count / 4));
   const local = device.buffer(new Float32Array(0), sizes, true);
   const flowers = device.buffer(new Float32Array(0), sizes, true);
+  const uploadTrees = stream(device, local),
+    uploadFlowers = stream(device, flowers);
   const range = high ? 25 : 16;
   let lastX = NaN,
     lastY = NaN,
@@ -262,8 +293,8 @@ export function forest(
           });
         }
     });
-    replaceBuffer(device, local, near, stride);
-    replaceBuffer(device, flowers, grass, stride);
+    uploadTrees(near);
+    uploadFlowers(grass);
   }
   return {
     range,
