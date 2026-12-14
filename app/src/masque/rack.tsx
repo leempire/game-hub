@@ -1,8 +1,9 @@
 import React, { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { masqueColors as p } from '../theme';
-import { DeckBack, MaskCard, PlayingCard, Suit } from './cards';
+import { DeckBack, faceUp, MaskCard, PlayingCard, Suit } from './cards';
 import { useRun } from './director';
+import type { Ability } from './types';
 import { spread, title } from './format';
 import { Line, Star, ui } from './ui';
 
@@ -87,8 +88,35 @@ export function Hand() {
   </View>;
 }
 
+function TurningCard({ face, night, speed, ...props }: Omit<React.ComponentProps<typeof MaskCard>, 'a'> & {
+  face: Ability; night: boolean; speed: number;
+}) {
+  const [turn] = useState(() => new Animated.Value(night ? 1 : 0));
+  useEffect(() => {
+    const toValue = night ? 1 : 0;
+    if (!speed) {
+      turn.setValue(toValue);
+      return;
+    }
+    const move = Animated.timing(turn, { toValue, duration: 390 / speed, easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web' });
+    move.start();
+    return () => move.stop();
+  }, [night, speed, turn]);
+  const back = face.reverse;
+  if (!back || !speed) return <MaskCard a={faceUp(face, night)} {...props} />;
+  return <View style={{ height: props.h, width: Math.round(props.h * .76) }} accessibilityElementsHidden
+    importantForAccessibility="no-hide-descendants">
+    {[face, back].map((a, side) => <Animated.View key={a.art} style={[StyleSheet.absoluteFill, {
+      opacity: turn.interpolate({ inputRange: [0, .499, .501, 1], outputRange: side ? [0, 0, 1, 1] : [1, 1, 0, 0] }),
+      transform: [{ perspective: 700 }, { rotateY: turn.interpolate({ inputRange: [0, 1],
+        outputRange: side ? ['-180deg', '0deg'] : ['0deg', '180deg'] }) }],
+    }]}><MaskCard a={a} {...props} /></Animated.View>)}
+  </View>;
+}
+
 export function Company({ h, max }: { h: number; max: number }) {
-  const { c, r, clip, lead, open, shape: { u } } = useRun();
+  const { c, r, clip, lead, open, speed, shape: { u } } = useRun();
   const width = Math.round(h * .76), line = spread(max, width, r.seats, u(11));
   const current = clip?.receipt.events[clip.step]?.key;
   return <View style={{ width: line.width, height: h }}>
@@ -102,12 +130,15 @@ export function Company({ h, max }: { h: number; max: number }) {
           <Star color={p.pale} size={width * .25} />
         </View>
       </Pressable>;
-      const a = c.masks[mask.key];
+      const a = faceUp(c.masks[mask.key], mask.night);
       return <Drag key={mask.key} kind="mask" index={i} step={line.step} width={width} height={h}
-        label={a.name + '，' + a.text} id={'masque-mask-' + mask.key} count={r.masks.length}
+        label={a.name + '，' + a.text + (mask.flip ? '，可翻面' : '')} id={'masque-mask-' + mask.key} count={r.masks.length}
         active={current === mask.key} styleY={current === mask.key ? -3 : 0} selected={lead === mask.key}
         onPress={() => open({ mask: mask.key })}>
-        <MaskCard h={h} a={a} foil={mask.foil} chosen={lead === mask.key} active={current === mask.key} />
+        {c.masks[mask.key].reverse
+          ? <TurningCard h={h} face={c.masks[mask.key]} night={!!mask.night} speed={speed}
+              foil={mask.foil} chosen={lead === mask.key} active={current === mask.key} />
+          : <MaskCard h={h} a={a} foil={mask.foil} chosen={lead === mask.key} active={current === mask.key} />}
       </Drag>;
     })}
   </View>;

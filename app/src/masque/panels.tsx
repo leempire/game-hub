@@ -2,7 +2,7 @@ import React, { type ReactNode, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { GAME_HELP } from '../help';
 import { masqueColors as p } from '../theme';
-import { Suit } from './cards';
+import { faceUp, Suit } from './cards';
 import { useRun, useStage } from './director';
 import { exact, short } from './format';
 import { Setup } from './lobby';
@@ -72,7 +72,7 @@ function Stats() {
           {t.won ? '通关' : t.endless ? '加演' : '谢幕'}　{c.troupes[t.troupe][0]} · {c.difficulty[t.difficulty][0]}　
           第 {t.stage + 1} 场　{t.seed}</Line>
         <Line>总分 {short(t.total, 9)}　·　单手最高 {short(t.best, 9)}</Line>
-        <Text style={ui.sub}>{t.masks.map(k => c.masks[k].name).join('　')}</Text>
+        <Text style={ui.sub}>{t.masks.map(k => faceUp(c.masks[k], t.night?.includes(k)).name).join('　')}</Text>
       </View>)}
   </Sheet>;
 }
@@ -156,7 +156,7 @@ export function Panels(props: Callbacks) {
   } else if ('mask' in panel) body = <AboutMask {...panel} />;
   else if ('card' in panel) body = <AboutCard id={panel.card} />;
   else if ('offer' in panel) body = <Product index={panel.offer} />;
-  else if ('sell' in panel) body = <Confirm title={'出售' + c.masks[panel.sell].name}
+  else if ('sell' in panel) body = <Confirm title={'出售' + faceUp(c.masks[panel.sell], r?.masks.find(m => m.key === panel.sell)?.night).name}
     body="出售后会腾出一个席位，这张戏面的成长和加饰也会消失。" yes="确认出售"
     press={() => void send({ op: 'sell', key: panel.sell })} />;
   else if ('restart' in panel) body = <Confirm title="开始新巡演" body="新巡演会覆盖这次进度。已收录的戏面和巡演记录会保留。"

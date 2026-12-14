@@ -7,6 +7,7 @@ import { Line, Star, ui } from './ui';
 
 export const backdrop = require('../../assets/masque/stage.webp');
 const sheets: Record<string, ImageSourcePropType> = {
+  dawn: require('../../assets/masque/dawn.webp'), dusk: require('../../assets/masque/dusk.webp'),
   velvet: require('../../assets/masque/velvet.webp'), court: require('../../assets/masque/court.webp'),
   ensemble: require('../../assets/masque/ensemble.webp'), wings: require('../../assets/masque/wings.webp'),
   seasons: require('../../assets/masque/seasons.webp'), magic: require('../../assets/masque/magic.webp'),
@@ -143,6 +144,20 @@ export const Portrait = memo(function Portrait({ a, size }: { a: Ability; size: 
   </View>;
 });
 
+export function faceUp(a: Ability, night?: boolean) {
+  return night && a.reverse ? a.reverse : a;
+}
+
+function SunMoon({ night, size }: { night: boolean; size: number }) {
+  return <View style={{ position: 'absolute', top: 2, left: 2, borderRadius: size, padding: 2, backgroundColor: p.ink }}>
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      {night ? <Path fill={p.lilac} d="M20.7 14.5A9.6 9.6 0 0 1 9.4 3 9.7 9.7 0 1 0 20.7 14.5Z" /> :
+        <G><Circle cx={12} cy={12} r={5.6} fill={p.gold} /><Path stroke={p.gold} strokeWidth={2}
+          strokeLinecap="round" d="M12 1V3M12 21V23M1 12H3M21 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4" /></G>}
+    </Svg>
+  </View>;
+}
+
 type MaskProps = { wing?: boolean; a: Ability; h: number; foil?: string; chosen?: boolean; active?: boolean };
 
 export const MaskCard = memo(function MaskCard({ a, h, foil, chosen, active, wing }: MaskProps) {
@@ -158,6 +173,7 @@ export const MaskCard = memo(function MaskCard({ a, h, foil, chosen, active, win
           <Star key={k} size={width * (k % 2 ? .08 : .12)} color={p.gold} />)}</View> :
           <Line size={Math.max(9, Math.floor(width * .19))} color={chosen ? p.ink : p.ivory}>{a.name}</Line>}
       </View>
+      {(a.art === 'dusk' || a.reverse) && <SunMoon night={a.art === 'dusk'} size={Math.round(width * .22)} />}
       {!!foil && <View style={s.foil}><Star size={Math.round(width * .24)}
         color={foil === 'gold' ? p.gold : foil === 'red' ? p.pink : p.lilac} /></View>}
       {chosen && <View style={s.lead}><Line size={Math.max(9, width * .145)} color={p.ink}>领演</Line></View>}

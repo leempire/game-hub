@@ -1,5 +1,5 @@
 """每个加成以 (底分，整数加倍率，百分比乘倍率) 表示，外层负责有序结算。"""
-from .masks import MASKS
+from .masks import DUALS, MASKS
 from .poker import FLUSHES, face, lit, points
 
 NONE = (0, 0, 100)
@@ -54,6 +54,23 @@ _RANK = {
 
 def on_card(key, card, prev, light, g):
     r, s = card['rank'], card['suit']
+    if key in DUALS:
+        night = key in g['night']
+        if key == 'plume':
+            if night and r >= 12:
+                return 0, 5, 100
+            if not night and 9 <= r <= 11:
+                return 15, 3, 100
+        if key == 'brocade' and prev and (prev['rank'] == r) == night:
+            return (0, 0, 145) if night else (12, 2, 100)
+        if key == 'honey':
+            if night and card['mark']:
+                return 9, 0, 128
+            if not night and r % 3 == 0:
+                return 0, 5, 100
+        if key == 'martin' and prev and (r < prev['rank'] if night else r > prev['rank']):
+            return 0, 0, 129
+        return NONE
     if key in _CARD:
         suit, effect = _CARD[key]
         card_suit = s % 2 if key in ('fox', 'panther') else s
@@ -76,8 +93,15 @@ def on_card(key, card, prev, light, g):
     return NONE
 
 
-def hold(key, card, low, lamp):
+def hold(key, card, low, lamp, night=False):
     r = card['rank']
+    if key == 'canopy' and (card['suit'] % 2 == int(night) or card['mark'] == 'wild'):
+        return (0, 0, 118) if night else (16, 0, 100)
+    if key == 'medusa':
+        if night and r >= 11:
+            return 24, 0, 100
+        if not night and 7 <= r <= 9:
+            return 0, 6, 100
     if key == 'queen' and r == 12:
         return 0, 7, 100
     if key == 'bear' and card is low:
@@ -93,7 +117,9 @@ def hold(key, card, low, lamp):
     return NONE
 
 
-def extra(key, card, i, count, first_lit, light, final):
+def extra(key, card, i, count, first_lit, light, final, night=False):
+    if key == 'pulse':
+        return (2 if night else 1) if i % 2 == int(night) else 0
     if key == 'phoenix' and first_lit:
         return 2
     if key == 'frog' and card['rank'] == 7:
@@ -126,6 +152,47 @@ def finale(key, seat, g, hand, cards, held, size, lead, growth):
     suits = [c['suit'] for c in cards]
     reds = sum(s % 2 == 0 for s in suits)
     same = max(map(ranks.count, ranks), default=0)
+    if key in DUALS:
+        night = key in g['night']
+        if key == 'daybreak':
+            if night:
+                return (14, 8, 100) if 1 <= n <= 2 else NONE
+            return 9 * n, n, 100
+        if key == 'pride':
+            if night:
+                return (0, 0, 260) if same >= 3 else NONE
+            return (0, 0, 240) if sum(ranks.count(r) >= 2 for r in set(ranks)) >= 2 else NONE
+        if key == 'latch':
+            if night:
+                return 15 * g['swapped'], 3 * g['swapped'], 100
+            return 0, 3 * g['discards'], 100
+        if key == 'orchard':
+            lights = any(lit(c, g['lamp']) for c in cards)
+            if night:
+                return NONE if lights else (0, 9, 100)
+            return (16 * n, 0, 100) if lights else NONE
+        if key == 'leopard':
+            if night:
+                return (0, 0, 210) if len(set(ranks)) == 1 else NONE
+            return (0, 0, 200) if len(set(ranks)) == n >= 3 else NONE
+        if key == 'strings':
+            if night and seat == len(ids) - 1:
+                return 0, 0, 100 + 32 * seat
+            if not night and seat == 0:
+                return 0, 5 * (len(ids) - 1), 100
+        if key == 'inventor':
+            if night:
+                return 0, 0, 100 + 45 * len(g['night'])
+            return 0, 9 * sum(k in DUALS and k not in g['night'] for k in ids), 100
+        if key == 'hourglass':
+            if night:
+                return 0, 0, 100 + 75 * len(g['played'])
+            return (0, 6, 100) if g['played'] else (0, 0, 260)
+        if key == 'lyric':
+            if night:
+                return 0, 0, 400 if lead and lead != key else 180
+            return 0, 0, 190 if lead else 340
+        return NONE
     if key in GROWTH:
         return grown(key, growth.get(key, 0))
     if key == 'macaw' and len(set(suits)) >= 3:

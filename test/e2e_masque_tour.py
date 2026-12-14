@@ -9,7 +9,7 @@ from e2e_masque import assert_numbers, drag, geometry
 from balance_masque import act, masque, shop_action
 
 
-def main():
+def main(troupe='light', seed='B006'):
     assert 'GAMEHUB_TEST_API' in os.environ
     errors = []
     OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -39,6 +39,9 @@ def main():
                     geometry(page, 'play', 'points', 'combo')
                     assert_numbers(page)
                 tap(op)
+            elif op == 'flip':
+                tap('mask-' + arg['key'])
+                tap('flip')
             elif op == 'sell':
                 tap('mask-' + arg['key'])
                 tap('sell')
@@ -64,13 +67,14 @@ def main():
         tap('sound')
         tap('close')
         tap('setup')
+        tap('troupe-' + troupe)
         tap('seed')
-        item('code').fill('B006')
+        item('code').fill(seed)
         with reply() as res:
             tap('begin')
         assert res.value.ok
         data = dict(run=None, revision=1, book=masque.empty_book())
-        masque.apply(data, 'start', dict(mode='seed', seed='B006', troupe='light', difficulty='tour'))
+        masque.apply(data, 'start', dict(mode='seed', seed=seed, troupe=troupe, difficulty='tour'))
         g = data['run']
         for n in range(2, 260):
             if g['phase'] == 'clear':
@@ -102,7 +106,7 @@ def main():
                 raise
         expect(item('curtain')).to_have_text('巡演圆满')
         assert g['won'] and g['clears'] == 18 and not errors, errors
-        page.screenshot(path=OUTPUT / 'masque-clear.png')
+        page.screenshot(path=OUTPUT / ('masque-' + troupe + '-clear.png'))
         tap('encore')
         tap('next')
         tap('enter')

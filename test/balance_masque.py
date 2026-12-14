@@ -15,7 +15,7 @@ from app.game.masque.masks import MASKS
 from app.game.masque.poker import classify, sealed
 from app.game.masque.scoring import evaluate
 
-CAST = ['light', 'twins', 'silk', 'star', 'coin', 'solo']
+CAST = ['light', 'twins', 'silk', 'star', 'coin', 'solo', 'dual']
 
 
 def candidates(g):
@@ -80,6 +80,18 @@ def swap(g):
 def act(g):
     points, cards, lead, _ = choose(g)
     need = g['target'] - g['score']
+    if points < need and g['troupe'] == 'dual':
+        # 只比较当前手牌，每次试翻一张，再从新的公开局面开始决策。
+        options = []
+        for key in g['masks']:
+            if tour.can_flip(g, key):
+                trial = dict(g, turned=g['turned'].copy(), night=g['night'].copy())
+                tour.flip(trial, key)
+                options.append((choose(trial)[0], key))
+        if options:
+            best, key = max(options)
+            if best >= need or best * 100 >= points * 115 and best > points:
+                return 'flip', dict(key=key)
     if points * 100 < need * 56 and g['discards']:
         dropped = swap(g)
         if dropped:
@@ -89,6 +101,10 @@ def act(g):
 
 def mask_weight(g, k):
     value = 6 + MASKS[k]['rarity'] * 3
+    if k in ('lyric', 'hourglass', 'inventor', 'leopard', 'strings'):
+        return 22
+    if k in ('latch', 'plume', 'daybreak', 'medusa', 'canopy', 'brocade'):
+        return 14
     if k in ('anchor', 'dragon', 'sphinx', 'eagle', 'captain', 'cage', 'shadow', 'pearl', 'clock'):
         return 23
     if k in ('tide', 'river', 'paint', 'serpent', 'tiger') and g['troupe'] == 'silk':
@@ -202,7 +218,10 @@ if __name__ == '__main__':
     p.add_argument('-d', default='tour', choices=['tour', 'rehearse', 'gala'])
     p.add_argument('-j', type=int, default=6)
     p.add_argument('--casual', action='store_true')
+    p.add_argument('--troupe', choices=CAST)
     args = p.parse_args()
+    if args.troupe:
+        CAST = [args.troupe]
     cases = [('B%03d' % i, troupe, args.d, args.casual) for i in range(args.n) for troupe in CAST]
     with Pool(args.j) as pool:
         results = pool.map(simulate, cases)

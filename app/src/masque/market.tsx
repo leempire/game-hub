@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { masqueColors as p } from '../theme';
-import { MaskCard, PlayingCard, rarity } from './cards';
+import { Pair } from './Pair';
+import { faceUp, MaskCard, PlayingCard, rarity } from './cards';
 import { useRun } from './director';
 import { title } from './format';
 import { Company } from './rack';
@@ -144,16 +145,18 @@ export function Product({ index }: { index: number }) {
   if (!item) return null;
   const goods = article(c, item, r.levels[item.key]);
   const blocked = !!item.blocked || (!!item.target && target === undefined);
-  const what = item.target === 'mask' ? c.masks[String(target)]?.name :
+  const dual = item.kind === 'mask' && c.masks[item.key]?.reverse;
+  const what = item.target === 'mask' && typeof target === 'string'
+    ? faceUp(c.masks[target], r.masks.find(m => m.key === target)?.night).name :
     item.target === 'card' ? r.deck.find(f => f.id === target) : '';
   const buy = item.price ? '购买 · ' + item.price + ' 金币' : '确认选取';
-  return <Sheet title={goods.name} wide={!!item.target} actions={<>
+  return <Sheet title={dual ? goods.name + '　/　' + dual.name : goods.name} wide={!!item.target || !!dual} actions={<>
     <Button text="返回" onPress={close} />
     <Button id="masque-buy" disabled={blocked} tone="gold"
       text={item.blocked || (what ? (typeof what === 'string' ? what : title(c, what)) + ' · ' + buy : buy)}
       onPress={() => void send({ op: 'buy', index, target })} style={{ minWidth: 135, maxWidth: '72%' }} />
   </>}>
-    <View style={[ui.row, { gap: 16 }]}>
+    {dual ? <Pair mask={item.key} foil={item.foil} /> : <View style={[ui.row, { gap: 16 }]}>
       <Ticket h={u(119, 86)} item={item} />
       <View style={[ui.fill, { gap: 7 }]}>
         <View style={[ui.row, { gap: 8 }]}>
@@ -164,12 +167,12 @@ export function Product({ index }: { index: number }) {
         {!!item.target && <Line color={p.mint}>{item.target === 'card'
           ? '选择要修改的牌' : '选择要加饰的戏面，会覆盖旧加饰'}</Line>}
       </View>
-    </View>
+    </View>}
     {item.target === 'mask' && <View style={ui.wrap}>
       {r.masks.map(m => <Pressable key={m.key} disabled={!item.targets.includes(m.key)}
-        accessibilityRole="button" accessibilityLabel={c.masks[m.key].name} testID={'masque-to-' + m.key}
+        accessibilityRole="button" accessibilityLabel={faceUp(c.masks[m.key], m.night).name} testID={'masque-to-' + m.key}
         style={!item.targets.includes(m.key) && ui.off} onPress={() => select(m.key)}>
-        <MaskCard a={c.masks[m.key]} h={u(109, 90)} foil={m.foil} active={target === m.key} />
+        <MaskCard a={faceUp(c.masks[m.key], m.night)} h={u(109, 90)} foil={m.foil} active={target === m.key} />
         <Line style={{ textAlign: 'center' }} color={p.gold}>{target === m.key ? '已选' :
           m.foil ? c.finishes[m.foil][0] : ''}</Line>
       </Pressable>)}

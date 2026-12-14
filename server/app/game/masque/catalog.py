@@ -65,6 +65,7 @@ TROUPES = {
     'silk': ('水袖班', 'river', '擅长同花。开局 4 张 2 都带万彩', 3),
     'coin': ('金铃班', 'chime', '擅长攒钱。多带 7 金币，靠利息慢慢成型', 13),
     'star': ('星轨班', 'bridge', '顺子起始等级 2，每场多一次弃牌', 5),
+    'dual': ('昼夜班', 'daybreak', '每场可翻面一次。夜市和面具匣首位必出双面戏面', 5),
     'solo': ('独幕班', 'monolog', '每场多一次出牌，少一次弃牌，手牌少一张', 5),
 }
 DIFFICULTY = {
@@ -105,9 +106,20 @@ def hand_base(key, level):
     return chips + dc * (level - 1), mult + dm * (level - 1)
 
 
-def catalog():
-    from .masks import MASKS
+def catalog(faces=1, legacy=None):
+    from .masks import DUALS, MASKS, active
+    masks, troupes = MASKS, TROUPES
+    if faces != 2:
+        # 旧客户端没有昼夜图集和翻面按钮。跨设备续局保留当前生效的说明和座位。
+        masks = {k: v for k, v in MASKS.items() if k not in DUALS}
+        troupes = {k: v for k, v in TROUPES.items() if k != 'dual'}
+        if legacy and any(k in DUALS for k in legacy['book']['found']):
+            troupes = TROUPES
+            night = (legacy['run'] or {}).get('night', [])
+            for key in sorted(DUALS):
+                face = active(key, night)
+                masks[key] = dict(face, art='velvet', text=face['text'] + '。升级应用可翻面')
     return dict(suits=SUITS, ranks=RANKS, hands=HANDS, marks=MARKS, finishes=FINISHES,
-                tools=TOOLS, props=PROPS, packs=PACKS, troupes=TROUPES, masks=MASKS,
+                tools=TOOLS, props=PROPS, packs=PACKS, troupes=troupes, masks=masks,
                 bosses=BOSSES, difficulty=DIFFICULTY, rules=RULES,
                 rarity=['常见', '珍奇', '稀有', '传奇'])

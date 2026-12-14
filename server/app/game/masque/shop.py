@@ -3,7 +3,7 @@ import random
 
 from .catalog import FINISHES, HANDS, MARKS, PACKS, PROPS, RULES, TOOLS
 from .effects import grow
-from .masks import MASKS
+from .masks import DUALS, MASKS
 
 # 各稀有度的总权重与该类戏面的数量无关。
 WEIGHTS = (55, 32, 11, 2)
@@ -25,17 +25,20 @@ def refresh_cost(g):
 
 def _cast(g, rng, count, *, premium=False):
     options = [[] for _ in WEIGHTS]
+    double = [[] for _ in WEIGHTS]
     for k, v in MASKS.items():
         if k not in g['masks']:
-            options[v['rarity']].append(k)
+            pool = double if k in DUALS else options
+            pool[v['rarity']].append(k)
     result = []
     for i in range(count):
         weights = list(WEIGHTS)
         if premium and not i:
             weights[0] = 0
-        tier = rng.choices(range(4), [w if options[j] else 0 for j, w in enumerate(weights)])[0]
-        k = rng.choice(options[tier])
-        options[tier].remove(k)
+        pool = double if not i and g['troupe'] == 'dual' else options
+        tier = rng.choices(range(4), [w if pool[j] else 0 for j, w in enumerate(weights)])[0]
+        k = rng.choice(pool[tier])
+        pool[tier].remove(k)
         foil = rng.choices(['', *FINISHES], [84, 7, 6, 3])[0]
         result.append(dict(kind='mask', key=k, foil=foil,
                            price=MASKS[k]['price'] + 2 * bool(foil)))
@@ -195,6 +198,9 @@ def sell(g, key):
         raise ValueError('没有这张戏面')
     g['money'] += price_to_sell(g, key)
     g['masks'].remove(key)
+    for state in ('night', 'turned'):
+        if key in g.get(state, []):
+            g[state].remove(key)
     g['growth'].pop(key, None)
     g['finish'].pop(key, None)
     grow(g, 'morph')
