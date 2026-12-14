@@ -15,6 +15,8 @@ function handle<T>(h: T | null): T {
 
 export class Program {
   private uniforms = new Map<string, WebGLUniformLocation | null>();
+  // Uniform 值随程序保留。逐帧不变的画质参数和同一帧重复的开关不跨原生桥重复提交。
+  private scalars = new Map<string, number>();
   private id: WebGLProgram;
   constructor(
     private gl: GL,
@@ -66,7 +68,10 @@ export class Program {
   }
   set(key: string, value: number) {
     const u = this.location(key);
-    if (u != null) this.gl.uniform1f(u, value);
+    if (u != null && this.scalars.get(key) !== value) {
+      this.gl.uniform1f(u, value);
+      this.scalars.set(key, value);
+    }
   }
   pair(key: string, x: number, y: number) {
     const u = this.location(key);
@@ -87,7 +92,7 @@ export class Program {
 
 export interface BufferSet {
   id: WebGLBuffer;
-  elements?: { count: number; type: number };
+  elements?: { count: number; type: number; id: WebGLBuffer };
   count: number;
   array: WebGLVertexArrayObject;
 }
@@ -143,12 +148,12 @@ export class Device {
     gl.bindVertexArray(null);
   }
   indices(buffer: BufferSet, indices: Uint32Array | Uint16Array) {
-    const gl = this.gl, elements = handle(gl.createBuffer());
-    this.releaseItems.push(() => gl.deleteBuffer(elements));
+    const gl = this.gl, elements = buffer.elements?.id ?? handle(gl.createBuffer());
+    if (!buffer.elements) this.releaseItems.push(() => gl.deleteBuffer(elements));
     gl.bindVertexArray(buffer.array);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-    buffer.elements = { count: indices.length, type: indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT };
+    buffer.elements = { id: elements, count: indices.length, type: indices.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT };
     gl.bindVertexArray(null);
   }
   draw(buffer: BufferSet, mode: number = this.gl.TRIANGLES) {

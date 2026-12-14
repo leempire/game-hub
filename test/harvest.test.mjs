@@ -444,7 +444,7 @@ test('远端采收不会更新近景穗，六辆车分散时只重写对应的�
     vertexAttribDivisor: noop,
     enableVertexAttribArray: noop,
     vertexAttribPointer: noop,
-    drawArraysInstanced: noop,
+    drawElementsInstanced: noop,
     drawElements: noop,
     bufferSubData: (_, offset, data) => writes.push([target, offset, data.byteLength, data[0]]),
   };
@@ -485,6 +485,19 @@ test('远端采收不会更新近景穗，六辆车分散时只重写对应的�
   render();
   assert.equal(writes[0][2], Farm.size * 32);
   assert.equal(writes[1][0], near);
+  // 对着反方向不再提交原来可见的麦穗，转回时恢复完整近景。
+  const bytes = writes[1][2];
+  writes.length = 0;
+  const turn = (visible) => draw([], [0, 4, 131], { clock: 0, trip: { tick: 4 } }, visible, [], []);
+  turn(() => false);
+  assert.equal(writes.length, 0);
+  turn((x) => x > 0);
+  assert.equal(writes.length, 1);
+  assert.ok(writes[0][2] > 0 && writes[0][2] < bytes);
+  turn((x) => x > 0);
+  assert.equal(writes.length, 1);
+  render();
+  assert.equal(writes[1][2], bytes);
 });
 
 test('共用磨坊，选择配方按个人修订提交，旧局不显示工坊', () => {

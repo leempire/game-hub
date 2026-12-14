@@ -87,18 +87,20 @@ function run(factories) {
     const pixel = new Uint8Array(4);
     let triangles = 0,
       calls = 0;
-    for (const method of ['drawElements', 'drawArrays', 'drawArraysInstanced']) {
+    for (const method of ['drawElements', 'drawArrays', 'drawArraysInstanced', 'drawElementsInstanced']) {
       const invoke = gl[method].bind(gl);
       gl[method] = (...args) => {
         calls++;
-        const vertices = method === 'drawElements' ? args[1] : args[2];
+        const vertices = method.startsWith('drawElements') ? args[1] : args[2];
         const faces =
           args[0] === gl.TRIANGLE_STRIP
             ? Math.max(0, vertices - 2)
             : args[0] === gl.TRIANGLES
               ? vertices / 3
               : 0;
-        triangles += faces * (method === 'drawArraysInstanced' ? args[3] : 1);
+        triangles +=
+          faces *
+          (method === 'drawElementsInstanced' ? args[4] : method === 'drawArraysInstanced' ? args[3] : 1);
         return invoke(...args);
       };
     }
