@@ -10,8 +10,8 @@
 #      - app/app.json (android.versionCode + root version)
 #      - server/config/config.json (app.version_code + app.version_name)
 #   3. Runs expo prebuild --platform android --clean
-#   4. Runs gradle assembleRelease
-#   5. Copies APK to server/data/app-release/gamehub-latest.apk
+#   4. Builds universal and device-specific APKs together
+#   5. Verifies and publishes all APKs under server/data/app-release/
 #   6. Curls /api/app/version to verify
 
 set -euo pipefail
@@ -88,19 +88,15 @@ npx expo prebuild --platform android --clean
 echo ""
 echo "=== Building release APK ==="
 cd "$APP_DIR/android"
-ANDROID_HOME=/opt/android-sdk ./gradlew assembleRelease --no-daemon
+export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
+./gradlew assembleRelease --no-daemon -PgameHubApkSplits=true
 
-# Find the APK
-APK_SRC=$(find "$APP_DIR/android/app/build/outputs/apk" -name "*.apk" -type f | head -1)
-if [ -z "$APK_SRC" ]; then
-    echo "ERROR: No APK found in build outputs"
+# 不依赖文件系统遍历顺序。通用下载地址始终对应两种 ARM 架构。
+APK_SRC="$APP_DIR/android/app/build/outputs/apk/release/app-universal-release.apk"
+if [ ! -s "$APK_SRC" ]; then
+    echo "ERROR: 缺少通用安装包"
     exit 1
 fi
-
-echo ""
-echo "Found APK: $APK_SRC"
-APK_SIZE=$(stat -c%s "$APK_SRC")
-echo "APK size: $((APK_SIZE / 1024 / 1024)) MB"
 
 # 防呆：确认地址**真的**进了包（release 是 Hermes 字节码，字符串表里仍能捞到）。
 # 地址打错的包要等装到手机上才发现，那时已经发出去了。
@@ -116,12 +112,7 @@ fi
 
 # 只发布图片与音频。保留旧摘要，避免旧客户端补下载时得到新版文件或 404。
 node "$APP_DIR/pack-assets.cjs" --publish
-python3 "$APP_DIR/../bin/check-pack-apk.py" "$APK_SRC"
-
-# Copy APK
-mkdir -p "$(dirname "$APK_DEST")"
-cp "$APK_SRC" "$APK_DEST.$$.tmp"
-mv -f "$APK_DEST.$$.tmp" "$APK_DEST"
+python3 "$SCRIPT_DIR/publish_apks.py"
 echo "Copied to $APK_DEST"
 
 # Verify via API (server might not be running, so just try)

@@ -2,7 +2,7 @@
   "expo": {
     "name": "GameHub",
     "slug": "gamehub",
-    "version": "1.53.4",
+    "version": "1.53.5",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -30,6 +30,7 @@
     },
     "plugins": [
       "./withGameHubLaunch.cjs",
+      "./withGameHubApks.cjs",
       [
         "expo-build-properties",
         {

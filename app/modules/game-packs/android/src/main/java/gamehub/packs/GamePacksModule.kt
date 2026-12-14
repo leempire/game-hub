@@ -1,6 +1,7 @@
 package gamehub.packs
 
 import android.net.Uri
+import android.os.Build
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -15,6 +16,11 @@ class GamePacksModule : Module() {
     Name("GameHubPacks")
     Events("progress")
     Constant("root") { Uri.fromFile(store.dir).toString() }
+    Constant("deviceAbi") { Build.SUPPORTED_ABIS.firstOrNull() ?: "" }
+    AsyncFunction("verifyApk") { filename: String, sha256: String ->
+      val cache = requireNotNull(appContext.reactContext).cacheDir
+      verifyCachedApk(cache, filename, sha256)
+    }
     AsyncFunction("missing") { files: List<String> -> store.missing(files) }
     AsyncFunction("installed") { store.installed() }
     AsyncFunction("remember") { game: String -> store.remember(game) }

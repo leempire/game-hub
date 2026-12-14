@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from './src/auth';
 import AppNavigation, { setNavigationRef } from './src/navigation';
 import { ToastHost } from './src/toast';
+import { clearInstalledApks } from './src/appUpdate';
 import { initBackGuard } from './src/backGuard';
 import { takePendingRoute, destinationAlreadyOpen } from './src/deepLink';
 
@@ -98,6 +99,7 @@ export default function App() {
 
   useEffect(() => {
     setNavigationRef(navigationRef);
+    void clearInstalledApks().catch(() => {});
     initBackGuard(() => navigationRef.current?.getCurrentRoute()?.name);
   }, []);
 

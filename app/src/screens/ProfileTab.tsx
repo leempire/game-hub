@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { AppModal, FormInput } from '../ui';
 import { Ionicons } from '@expo/vector-icons';
-import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../auth';
 import { getMe, updateNickname, changePassword, fetchMyStats, MyStats } from '../api';
 import { colors, spacing, radius, fontSize, shadow } from '../theme';
@@ -45,26 +45,22 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
   const downloadHandleRef = useRef<ReturnType<typeof downloadApk> | null>(null);
   const [stats, setStats] = useState<MyStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
-  const isFocused = useIsFocused();
   const autoCheckedRef = useRef(false);
 
   // 战绩卡：回到「我的」时刷新一次（打完一局回来就能看到新数字）
-  const loadStats = useCallback(async () => {
+  useFocusEffect(useCallback(() => {
     if (!token) return;
-    try {
-      const [nextStats, currentUser] = await Promise.all([fetchMyStats(token), getMe(token)]);
-      setStats(nextStats);
-      updateUser(currentUser);
-    } catch {
-      // 网络失败保留上一次的数字；首次失败显示「暂时无法加载」
-    } finally {
-      setStatsLoading(false);
-    }
-  }, [token, updateUser]);
-
-  useEffect(() => {
-    if (isFocused) void loadStats();
-  }, [isFocused, loadStats]);
+    let current = true;
+    void Promise.all([fetchMyStats(token), getMe(token)])
+      .then(([nextStats, currentUser]) => {
+        if (!current) return;
+        setStats(nextStats);
+        updateUser(currentUser);
+      })
+      .catch(() => {}) // 网络失败时保留原有数据
+      .finally(() => { if (current) setStatsLoading(false); });
+    return () => { current = false; };
+  }, [token, updateUser]));
 
   // Auto-check for update on native mount (silent - only notify if update available)
   useEffect(() => {
@@ -108,7 +104,7 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
     setDownloadError(null);
     setDownloadProgress(null);
     setDownloading(true);
-    const handle = downloadApk(updateInfo.download_url, updateInfo.version_code, setDownloadProgress);
+    const handle = downloadApk(updateInfo.download_url, updateInfo.version_code, setDownloadProgress, updateInfo.installer);
     downloadHandleRef.current = handle;
     try {
       const fileUri = await handle.promise;
@@ -161,9 +157,9 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
     const written = (downloadProgress.written / 1024 / 1024).toFixed(1);
     if (downloadProgress.total > 0) {
       const total = (downloadProgress.total / 1024 / 1024).toFixed(1);
-      return `${written} / ${total} MB（${downloadProgress.percent}%）`;
+      return `${written} / ${total} MiB（${downloadProgress.percent}%）`;
     }
-    return `已下载 ${written} MB`;
+    return `已下载 ${written} MiB`;
   })();
 
   if (!user || !token) {
@@ -417,9 +413,18 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
       <Text style={styles.updateVersionText}>
         v{updateInfo?.version_name}
       </Text>
-      <Text style={styles.updateTip}>
-        当前版本 v{getCurrentVersion().versionName}，是否立即下载安装？
+      <Text style={styles.updateTip} numberOfLines={1} adjustsFontSizeToFit>
+        当前版本 v{getCurrentVersion().versionName}
       </Text>
+      {updateInfo?.installer && (
+        <View style={styles.packageInfo}>
+          <Text numberOfLines={1} adjustsFontSizeToFit testID="update-package-size" style={styles.packageSize}>
+            {updateInfo.installer.abi === 'universal' ? '通用安装包' : '适配本机的安装包'}
+            {'　'}{(updateInfo.installer.size / 1048576).toFixed(2)} MiB
+          </Text>
+          <Text style={styles.progressHint}>保留本机游戏资源。进入游戏时只补新增或改动的文件。</Text>
+        </View>
+      )}
       {downloading ? (
         <View style={styles.progressBlock}>
           <View
@@ -434,7 +439,7 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
           >
             <View style={[styles.progressFill, { width: `${Math.max(2, downloadProgress?.percent ?? 0)}%` }]} />
           </View>
-          <Text style={styles.progressText}>{progressLabel}</Text>
+          <Text style={styles.progressText} numberOfLines={1} adjustsFontSizeToFit>{progressLabel}</Text>
           <Text style={styles.progressHint}>下载中断会自动续传，请保持网络连接</Text>
         </View>
       ) : null}
@@ -450,7 +455,7 @@ export default function ProfileTab({ onNavigateToAdmin, onNavigateToHistory }: P
           </TouchableOpacity>
           {downloadError ? (
             <TouchableOpacity style={[styles.modalBtn, styles.modalBtnSecondary]} onPress={handleDownloadInBrowser}>
-              <Text style={styles.modalBtnSecondaryText}>用浏览器下载</Text>
+              <Text style={styles.modalBtnSecondaryText}>用浏览器下载通用包</Text>
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity style={[styles.modalBtn, styles.modalBtnSecondary]} onPress={() => setUpdateInfo(null)}>
@@ -564,12 +569,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: spacing.xs,
   },
+  packageInfo: { marginBottom: 12, gap: 4 },
+  packageSize: { fontSize: 15, fontVariant: ['tabular-nums'], textAlign: 'center', color: colors.text, fontWeight: '700' },
   progressBlock: { alignSelf: 'stretch', gap: spacing.xs, marginTop: spacing.xs },
   progressTrack: {
     height: 6, borderRadius: 3, backgroundColor: colors.disabled, overflow: 'hidden',
   },
   progressFill: { height: '100%', borderRadius: 3, backgroundColor: colors.primary },
-  progressText: { fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center' },
+  progressText: { fontVariant: ['tabular-nums'], fontSize: fontSize.sm, color: colors.textSecondary, textAlign: 'center' },
   progressHint: { fontSize: fontSize.xs, color: colors.textMuted, textAlign: 'center' },
   updateTip: {
     fontSize: fontSize.sm,

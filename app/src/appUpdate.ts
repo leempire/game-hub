@@ -5,12 +5,19 @@ import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { API_BASE } from './config';
 import { notify } from './utils';
+import { packStorage } from './packSource';
+
+type Abi = 'arm64-v8a' | 'armeabi-v7a' | 'universal';
+type PackageFile = { download_url: string; size: number; sha256: string };
+type Installer = PackageFile & { abi: Abi };
 
 export interface VersionInfo {
   version_code: number;
   version_name: string;
   download_url: string;
   has_update: boolean;
+  packages?: Partial<Record<Abi, PackageFile>>;
+  installer?: Installer;
 }
 
 export interface DownloadProgress {
@@ -85,18 +92,53 @@ export function getCurrentVersion(): { versionCode: number; versionName: string 
   return { versionCode: vc, versionName: vn };
 }
 
+// 只信任这次版本检查所列的目标文件。未知处理器及旧版服务保留通用下载路径。
+export function chooseInstaller(info: VersionInfo, preferred?: string): Installer | undefined {
+  const files = info.packages;
+  if (!files || !info.has_update || !info.download_url) return;
+  const choices: Abi[] = ['universal'];
+  if (preferred === 'arm64-v8a' || preferred === 'armeabi-v7a') choices.unshift(preferred);
+  for (const abi of choices) {
+    const file = files[abi];
+    if (!file || !Number.isSafeInteger(file.size) || file.size < 1 || !/^[a-f0-9]{64}$/.test(file.sha256)) continue;
+    const target = abi === 'universal' ? info.download_url :
+      info.download_url.replace(/gamehub-latest\.apk(\?|$)/, `gamehub-${info.version_code}-${abi}.apk$1`);
+    if (file.download_url === target) return { ...file, abi };
+  }
+}
+
+// 只回收本应用已经装过的安装文件，未完成的新版本下载留给断点续传。
+export async function clearInstalledApks() {
+  if (Platform.OS !== 'android' || !LegacyFS.cacheDirectory || Application.applicationId !== 'com.gamehub.app') return;
+  const code = Number(Application.nativeBuildVersion);
+  if (!Number.isSafeInteger(code) || code <= 0) return;
+  const dir = LegacyFS.cacheDirectory;
+  const files = await LegacyFS.readDirectoryAsync(dir);
+  for (const name of files) {
+    const match = /^gamehub-update-(\d+)(?:-(?:universal|arm64-v8a|armeabi-v7a))?\.apk$/.exec(name);
+    if (match && Number(match[1]) <= code) {
+      const path = dir + name;
+      const stat = await LegacyFS.getInfoAsync(path);
+      if (stat.exists && !stat.isDirectory) await LegacyFS.deleteAsync(path, { idempotent: true });
+    }
+  }
+}
+
 // Check server for latest version
 export async function checkLatestVersion(): Promise<VersionInfo> {
   const res = await fetch(`${API_BASE}/api/app/version`);
   if (!res.ok) {
     throw new Error(`Failed to check version: ${res.status}`);
   }
-  return res.json();
+  const info: VersionInfo = await res.json();
+  const installer = packStorage?.verifyApk ? chooseInstaller(info, packStorage.deviceAbi) : undefined;
+  return { ...info, installer };
 }
 
-function apkFileUri(versionCode: number): string {
+function apkFileUri(versionCode: number, pkg?: Installer): string {
   // 文件名带版本号：新版本重新下载，不会把上一版的残留当成断点续传
-  return `${LegacyFS.cacheDirectory}${DOWNLOAD_DIR_NAME}-${versionCode}.apk`;
+  if (!Number.isSafeInteger(versionCode) || versionCode <= 0 || !LegacyFS.cacheDirectory) throw new Error('安装包版本或缓存目录无效');
+  return `${LegacyFS.cacheDirectory}${DOWNLOAD_DIR_NAME}-${versionCode}${pkg ? '-' + pkg.abi : ''}.apk`;
 }
 
 async function downloadedBytes(fileUri: string): Promise<number> {
@@ -123,6 +165,7 @@ export function downloadApk(
   downloadUrl: string,
   versionCode: number,
   onProgress?: (progress: DownloadProgress) => void,
+  pkg?: Installer,
 ): ApkDownloadHandle {
   let cancelled = false;
   let active: LegacyFS.DownloadResumable | null = null;
@@ -131,19 +174,25 @@ export function downloadApk(
     if (Platform.OS !== 'android') {
       throw new Error('此功能仅在 Android 应用内可用');
     }
-    const fileUri = apkFileUri(versionCode);
-    const expected = await remoteBytes(downloadUrl);
-    let local = await downloadedBytes(fileUri);
+    const url = pkg?.download_url ?? downloadUrl;
+    const fileUri = apkFileUri(versionCode, pkg);
+    const expected = pkg?.size ?? await remoteBytes(url);
+    const verified = async () => {
+      if (!pkg) return true;
+      return packStorage?.verifyApk?.(fileUri.slice(fileUri.lastIndexOf('/') + 1), pkg.sha256);
+    };
+    const local = await downloadedBytes(fileUri);
+    if (cancelled) throw new DownloadCancelledError();
 
     // 上次已经下完了（用户取消安装后再次点下载）：直接复用，不再发 Range 请求
-    if (expected > 0 && local === expected) {
+    if (expected > 0 && local === expected && await verified()) {
+      if (cancelled) throw new DownloadCancelledError();
       onProgress?.({ written: local, total: expected, percent: 100 });
       return fileUri;
     }
-    // 本地缓存比服务端还大 —— 服务端换过包，旧缓存不能当断点
-    if (expected > 0 && local > expected) {
+    // 长度相同但摘要不匹配的缓存也要丢弃。
+    if (expected > 0 && local >= expected) {
       await LegacyFS.deleteAsync(fileUri, { idempotent: true }).catch(() => {});
-      local = 0;
     }
 
     let lastError: Error | null = null;
@@ -151,14 +200,20 @@ export function downloadApk(
       if (cancelled) throw new DownloadCancelledError();
       const offset = await downloadedBytes(fileUri);
       try {
-        return await runDownloadAttempt(
-          downloadUrl,
+        const result = await runDownloadAttempt(
+          url,
           fileUri,
           offset,
           onProgress,
           (task) => { active = task; },
           () => cancelled,
         );
+        if (cancelled) throw new DownloadCancelledError();
+        if ((expected > 0 && await downloadedBytes(result) !== expected) || !await verified()) {
+          throw new DownloadInterruptedError('安装包校验失败', true);
+        }
+        if (cancelled) throw new DownloadCancelledError();
+        return result;
       } catch (err) {
         lastError = err as Error;
         if (cancelled) throw new DownloadCancelledError();
@@ -235,7 +290,7 @@ async function runDownloadAttempt(
       );
     }
     // 断点续传时服务端返回 206，完整下载返回 200；416 = 本地断点已越界
-    if (result.status === 416) {
+    if ((offset > 0 && result.status === 200) || result.status === 416) {
       throw new DownloadInterruptedError('断点已失效', true);
     }
     if (result.status !== 200 && result.status !== 206) {
