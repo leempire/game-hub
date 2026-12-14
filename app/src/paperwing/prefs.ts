@@ -10,6 +10,7 @@ export type Options = {
   guides: boolean;
   ghost: boolean;
   album: Postcard[];
+  stamps: string[];
 };
 
 export function preferences(raw: string | null): Options {
@@ -30,5 +31,12 @@ export function preferences(raw: string | null): Options {
     guides: value.guides !== false,
     ghost: value.ghost !== false,
     album: album(value.album),
+    stamps: Array.isArray(value.stamps)
+      ? [
+          ...new Set(
+            value.stamps.filter((k): k is string => typeof k === 'string' && /^[a-z0-9_]{1,24}$/.test(k)),
+          ),
+        ].slice(0, 64)
+      : [],
   };
 }

@@ -3,6 +3,8 @@ from functools import lru_cache
 import math
 import random
 
+from . import waterfront as bank
+
 
 WEST, EAST, END = -1420, 1890, 1710
 CEILING = 770
@@ -104,12 +106,15 @@ def _streets():
     return buildings
 
 
-BUILDINGS = _streets()
+LEGACY_BUILDINGS = _streets()
+BUILDINGS = [b for b in LEGACY_BUILDINGS if not bank.on_water(b)]
+BUILDINGS += list(bank.arcades(BUILDINGS))
+BRIDGE = bank.bridge(river)
 
 
 # 近似柱体由中心和半径组成，避开开口上方的天桥和下方主体。
 # 碰撞数据同样传给客户端，第三人称跟随镜头也使用这套净空判断。
-def _solids():
+def _solids(sites):
     # 支撑之间可以从天桥下飞过。分段包络不占用环岛中间的空间。
     for i in range(64):
         a = math.tau * i / 64
@@ -117,7 +122,7 @@ def _solids():
         yield [x, z, 5, 5, 11, 14, 1]
         if i % 4 == 0:
             yield [x, z, 1.4, 1.4, 2, 11, 1]
-    for kind, x, z, w, d, h, style in BUILDINGS:
+    for kind, x, z, w, d, h, style in sites:
         if kind == 'window':
             b, t, a = PORTAL.values()
             yield [x, z, w / 2, d / 2, 0, b, 0]
@@ -151,17 +156,19 @@ def _solids():
             yield [x, z, w/2, d/2, 0, h, int(kind == 'round')]
 
 
-SOLIDS = list(_solids())
+LEGACY_SOLIDS = list(_solids(LEGACY_BUILDINGS))
+SOLIDS = [*_solids(BUILDINGS), *bank.structure(BRIDGE)]
 
 
 @lru_cache(maxsize=1024)
-def _bucket(ix, iz):
-    return [s for s in SOLIDS if abs(ix*128 + 64 - s[0]) < 67 + s[2]
+def _bucket(ix, iz, legacy):
+    solids = LEGACY_SOLIDS if legacy else SOLIDS
+    return [s for s in solids if abs(ix*128 + 64 - s[0]) < 67 + s[2]
             and abs(iz*128 + 64 - s[1]) < 67 + s[3]]
 
 
-def obstacle(x, y, z):
-    for bx, bz, w, d, bottom, top, shape in _bucket(math.floor(x/128), math.floor(z/128)):
+def obstacle(x, y, z, legacy=False):
+    for bx, bz, w, d, bottom, top, shape in _bucket(math.floor(x/128), math.floor(z/128), legacy):
         if y < bottom - 1 or y > top + 1 or abs(x-bx) > w+1 or abs(z-bz) > d+1:
             continue
         if shape:

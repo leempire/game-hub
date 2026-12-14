@@ -377,3 +377,117 @@ test('同飞与保存互不干扰，续飞和重试不丢轨迹，取景时收�
   assert.ok(game.tick(0.1).shadow);
   game.dispose();
 });
+
+test('观景册十二个地点都可从推荐地点用键盘飞到，沿路也能盖章，计时航程不变', () => {
+  const saved = model.spawn(catalog, 'neon');
+  // 键盘按下的起始帧、持续帧数、按键。其余七枚章都能随风滑翔抵达。
+  const paths = {
+    circle: [
+      [30, 160, 's'],
+      [30, 3, 'a'],
+    ],
+    park: [[0, 90, 'w']],
+    globe: [[540, 8, 'a']],
+    jin: [
+      [400, 20, 'd'],
+      [430, 30, ' '],
+    ],
+    river: [[410, 2, 'd']],
+  };
+  let raw = null;
+  for (const sight of catalog.sights) {
+    const { game: g, calls, memory, progress } = harness(saved, raw);
+    g.select('free', 0, 'sunset');
+    g.open('journal');
+    g.navigate(sight.key, true);
+    assert.equal(g.get().page, 'fly');
+    assert.equal(g.get().sky, 'sunset');
+    assert.equal(g.get().spot, sight.spot);
+    assert.equal(g.tick(0).sight.key, sight.key);
+    for (let i = 0; i < 1800 && g.get().sight; i++) {
+      for (const [at, size, key] of paths[sight.key] ?? []) {
+        if (i === at) g.keyDown(key, false);
+        if (i === at + size) g.keyUp(key);
+      }
+      g.tick(1 / catalog.rules.hz);
+      assert.equal(g.get().run.hits, 0, sight.key);
+    }
+    assert.equal(g.get().sight, undefined, sight.key);
+    assert.ok(g.get().opts.stamps.includes(sight.key), sight.key);
+    if (sight.key === 'creek') assert.ok(g.get().opts.stamps.includes('bridge'));
+    assert.equal(calls.length, 0);
+    assert.equal(progress.run, saved);
+    raw = memory.at(-1) ?? raw;
+    g.dispose();
+  }
+  assert.equal(preferences(raw).stamps.length, 12);
+});
+
+test('自由飞行改道保留位置，取消、重访与取景不重复盖章', () => {
+  const raw = JSON.stringify({ stamps: ['bad word', 4, null, 'clock', 'gone', 'clock'] });
+  const { game: g, calls, memory } = harness(null, raw);
+  assert.deepEqual([...g.get().opts.stamps], ['clock']);
+  assert.equal(g.keyDown('j', false), false);
+  g.select('free', 5);
+  g.open('journal');
+  g.navigate('clock');
+  g.start();
+  assert.equal(g.get().spot, 5);
+  g.tick(0.2);
+  const state = JSON.stringify(g.get().run);
+  g.keyDown('j', false);
+  g.navigate('missing');
+  assert.equal(g.get().panel, 'journal');
+  g.navigate('bridge', true);
+  assert.equal(g.get().panel, 'journal');
+  g.navigate('river');
+  assert.equal(JSON.stringify(g.get().run), state);
+  g.open('photo');
+  assert.equal(g.tick(0.2).sight, undefined);
+  g.close();
+  g.open('chart');
+  g.navigate();
+  assert.equal(g.get().sight, undefined);
+  assert.equal(JSON.stringify(g.get().run), state);
+  for (let i = 0; i < 40; i++) g.tick(0.2);
+  assert.deepEqual([...g.get().opts.stamps], ['clock', 'bridge']);
+  g.recover();
+  g.keyDown('j', false);
+  g.navigate('bridge');
+  for (let i = 0; i < 40; i++) g.tick(0.2);
+  assert.equal(g.get().sight, undefined);
+  assert.match(g.get().note, /抵达/);
+  assert.equal(memory.length, 1);
+  assert.equal(calls.length, 0);
+  g.dispose();
+});
+
+test('游船沿苏州河双向通航，两次调头无瞬移且能从三座支桥下穿过', () => {
+  const { launchPose } = load('./waterfront');
+  const b = catalog.bridge;
+  const passes = new Set();
+  const city = new model.Airspace(catalog);
+  let prior = launchPose(b, 0, 0);
+  for (let i = 1; i <= 7000; i++) {
+    const now = launchPose(b, i / 10, 0);
+    const x = now[12],
+      z = now[14];
+    const dx = x - prior[12],
+      dz = z - prior[14];
+    assert.ok(Math.hypot(dx, dz) < 0.49 && -now[8] * dx - now[10] * dz > 0.4);
+    const index = b.creek.findIndex(([left], k) => k > 0 && x >= left);
+    const [x0, y0, w0] = b.creek[index - 1],
+      [x1, y1, w1] = b.creek[index];
+    const t = Math.max(0, (x - x0) / (x1 - x0));
+    const lateral = Math.abs(z - (y0 + t * (y1 - y0)));
+    assert.ok(lateral + 12 < w0 + t * (w1 - w0));
+    for (const lane of b.lanes) {
+      if (Math.abs(x - lane.x) < lane.half) {
+        passes.add(lane.x);
+        assert.ok(!city.inside(x, 5.5, z));
+      }
+    }
+    prior = now;
+  }
+  assert.equal(passes.size, 3);
+});

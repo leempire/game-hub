@@ -20,6 +20,7 @@ import {
 import { Airspace, bearing, coord, position, type Sky } from './flight';
 import { lighting, type Camera } from './camera';
 import { createCity, visible, type Progress } from './city';
+import { launchPose } from './waterfront';
 import { shores } from './blocks';
 import { M, Mesh } from './mesh';
 import {
@@ -30,6 +31,7 @@ import {
   swirl,
   track,
   ring,
+  waymark,
   paperBurst,
   riversideTraffic,
 } from './props';
@@ -95,7 +97,8 @@ export async function scene(
   const sails = [ferry(0).upload(d), ferry(1).upload(d)];
   const planes = [0, 1, 2].map((i) => glider(i).upload(d));
   const active = target(true).upload(d),
-    next = target(false).upload(d);
+    next = target(false).upload(d),
+    sign = waymark().upload(d);
   const aura = new Mesh();
   ring(aura, 0.946, 0.153, colors.yellow);
   ring(aura, 0.45, 0.014, colors.white);
@@ -189,12 +192,19 @@ export async function scene(
   function drawCity(f: Frame, cam: Camera, mirror: boolean) {
     constants(city, f, cam);
     city.set('mirror', mirror ? -1 : 1);
+    const bridge = c.bridge;
+    city.set('bridgeRise', bridge?.rise ?? 0);
+    if (bridge) city.vec('crossing', [bridge.north, bridge.south, bridge.ramp]);
     city.matrix('light', light);
     city.set('shadowStep', shadow && f.sky !== 'night' && !mirror ? 0.52 / shadow.width : 0);
     city.matrix('pose', identity);
     city.vec('size', unit);
     city.set('opacity', 1);
     cityBatch(cam, mirror);
+    if (bridge && cam.eye[0] < 980 && cam.eye[2] < 820) {
+      for (const start of [1277, 714, 1805])
+        model(sails[0], launchPose(bridge, f.time, start), [0.54, 0.4, 0.58]);
+    }
     for (let i = 0; i < 6; i++) {
       const b = surfaceBoat(f.time, i);
       model(sails[i % 2], boatPose(f.time, i, b));
@@ -285,6 +295,14 @@ export async function scene(
           model(thermal, pose([x, 1 + floating, z], f.time * 0.63), [r, y, r], 0.34 * (1 - dist / 820));
         }
       }
+    if (f.sight && run.route === 'free') {
+      const p = f.sight.point;
+      const delta = sub(p, cam.eye);
+      const r = Math.max(f.sight.radius, Math.hypot(...delta) * 0.052);
+      const pitch = Math.atan2(delta[1], Math.hypot(delta[0], delta[2]));
+      const a = bearing(cam.eye, p);
+      model(sign, pose(p, a, pitch), [r, r, r], 0.91);
+    }
     if (course && ring) {
       const previous = run.leg ? course.rings[run.leg - 1] : course.start;
       const a = bearing(previous, ring),
@@ -310,6 +328,7 @@ export async function scene(
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     if (ring) return project(cam.vp, coord(ring));
+    if (f.sight && run.route === 'free') return project(cam.vp, f.sight.point);
   }
 
   return (f: Frame, cam: Camera, level: number) => {

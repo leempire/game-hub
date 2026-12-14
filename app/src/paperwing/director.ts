@@ -20,6 +20,7 @@ import {
   type Progress,
   type Run,
   type Sky,
+  type Sight,
   type Event,
 } from './flight';
 import type { Options } from './prefs';
@@ -37,6 +38,7 @@ export type Panel =
   | 'replace'
   | 'sync'
   | 'photo'
+  | 'journal'
   | 'splits';
 export type Lens = 'trail' | 'nose' | 'wide';
 export type Aim = { x: number; y: number; w: number };
@@ -61,6 +63,7 @@ export type Snapshot = {
   warning: string;
   note: string;
   aim?: Aim;
+  sight?: Sight;
   assist: boolean;
   photo?: Postcard;
   photoIndex: number;
@@ -68,6 +71,7 @@ export type Snapshot = {
 };
 export type Frame = {
   shadow?: Shadow;
+  sight?: Sight;
   run: Run;
   preview: boolean;
   sky: Sky;
@@ -83,7 +87,7 @@ export type Frame = {
 };
 
 const movement = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ']);
-const supported = new Set([...movement, 'r', 'c', 'm', 'p', 'escape']);
+const supported = new Set([...movement, 'r', 'c', 'm', 'j', 'p', 'escape']);
 const messages: Record<Event, string> = {
   water: '触水了 · 重新放飞',
   building: '碰到楼宇 · 重新放飞',
@@ -133,6 +137,7 @@ export class Director {
   private until = 0;
   private light = 0;
   private aim?: Aim;
+  private sight?: Sight;
   private orders: Order[] = [];
   private count = 0;
   private editing = false;
@@ -152,7 +157,13 @@ export class Director {
     this.trace = saved.ghost;
     this.c = chart;
     this.space = new Airspace(chart);
-    this.opts = options;
+    this.opts = {
+      ...options,
+      // 旧服务短暂滚动时没有观景点，保留本机记录。
+      stamps: chart.sights
+        ? options.stamps.filter((k) => chart.sights?.some((q) => q.key === k))
+        : options.stamps,
+    };
     this.run = spawn(chart, this.mode);
     this.publish();
   }
@@ -188,6 +199,7 @@ export class Director {
       saving: !!(this.sending || this.count || this.again),
       note: this.time < this.until ? this.note : '',
       aim: this.aim,
+      sight: this.mode === 'free' ? this.sight : undefined,
       assist: this.assisting,
       photo: this.panel === 'photo' ? this.photo : undefined,
       photoIndex: this.photoIndex,
@@ -248,6 +260,7 @@ export class Director {
   select(mode: Mode, spot = this.spot, sky = this.sky) {
     if (this.editing || this.page !== 'port') return;
     this.mode = mode;
+    if (mode !== 'free') this.sight = undefined;
     this.spot = spot;
     this.sky = mode === 'free' ? sky : this.c.routes[mode].sky;
     this.run = spawn(this.c, mode, spot);
@@ -259,6 +272,7 @@ export class Director {
     this.resetView();
     this.page = 'fly';
     this.mode = run.route;
+    if (run.route !== 'free') this.sight = undefined;
     this.reference = run.route === 'free' ? undefined : this.progress.records[run.route]?.fast?.splits;
     if (run.route !== 'free') this.sky = this.c.routes[run.route].sky;
     this.run = copyRun(run);
@@ -296,6 +310,7 @@ export class Director {
   open(panel: Panel) {
     if (this.panel === 'sync' || this.editing) return;
     if (this.page !== 'fly' && panel === 'pause') return;
+    if (panel === 'journal' && (this.mode !== 'free' || !this.c.sights?.length)) return;
     if (panel === 'photo') {
       if (!this.ready) return;
       const browse = this.page === 'port';
@@ -323,6 +338,53 @@ export class Director {
     if (!this.panel) this.play();
     this.publish();
   }
+  // 可自选起点，也可直接从服务器建议的地点放飞。途中切换目标时保留纸机姿态。
+  navigate(key?: string, depart = false) {
+    if ((this.panel !== 'journal' && this.panel !== 'chart') || this.mode !== 'free' || this.editing)
+      return;
+    const sight = this.c.sights?.find((item) => item.key === key);
+    if (key && !sight) return;
+    if (
+      depart &&
+      (!sight || !this.ready || this.page !== 'port' || this.sending || this.again || this.count)
+    )
+      return;
+    this.sight = sight;
+    this.aim = undefined;
+    if (depart && sight) {
+      this.spot = sight.spot;
+      this.start();
+      return;
+    }
+    this.lastPanel = undefined;
+    this.close();
+  }
+
+  // 漫游没有积分，印章和邮册一样只保存在本机。跳过重生帧，不从碰撞前的位置跨越判定。
+  private visit() {
+    const p = this.run.plane;
+    for (const sight of this.c.sights ?? []) {
+      const [x, y, z] = sight.point;
+      if ((x - p.x) ** 2 + (y - p.y) ** 2 + (z - p.z) ** 2 > sight.radius ** 2) continue;
+      const found = this.opts.stamps.includes(sight.key);
+      if (this.sight?.key === sight.key) {
+        this.sight = undefined;
+        this.aim = undefined;
+      } else if (found) continue;
+      this.light = this.time + 0.69;
+      this.sound.cue(found ? 'ring' : 'center');
+      const stamps = this.opts.stamps;
+      this.show(
+        (found ? '抵达' : '新章 ' + (stamps.length + 1) + '/' + this.c.sights!.length) +
+          ' · ' +
+          sight.name,
+        2.8,
+      );
+      if (!found) this.setOption({ stamps: [...stamps, sight.key] });
+      return;
+    }
+  }
+
   compose(change: ViewChange) {
     if (this.panel !== 'photo' || !this.photo || this.photoIndex >= 0) return;
     this.photo = editView(this.photo, change);
@@ -474,6 +536,10 @@ export class Director {
     if (movement.has(key)) this.held.add(key);
     if (key === 'p' || key === 'escape') this.open('pause');
     if (key === 'm') this.open('chart');
+    if (key === 'j') {
+      if (this.mode !== 'free' || !this.c.sights?.length) return false;
+      this.open('journal');
+    }
     if (key === 'c') this.cycleLens();
     if (key === 'r') this.recover();
     return true;
@@ -534,7 +600,7 @@ export class Director {
         if (official) {
           this.count++;
           compress(this.orders, input);
-        }
+        } else if (!event) this.visit();
         if (event) {
           if (event === 'edge' || event === 'water' || event === 'building') {
             this.before = undefined;
@@ -593,6 +659,7 @@ export class Director {
     const tick = run.ticks - (rolling && this.before ? 1 - this.display : 0);
     return {
       run,
+      sight: this.page === 'fly' && run.route === 'free' ? this.sight : undefined,
       shadow:
         rolling && this.opts.ghost && run.route !== 'free' && !complete(this.c, run)
           ? shadow(this.trace, tick, position(run.plane), this.c.rules.hz)

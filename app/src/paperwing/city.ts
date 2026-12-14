@@ -4,6 +4,7 @@ import { wingCity as c } from '../theme';
 import type { Camera } from './camera';
 import { M, Mesh } from './mesh';
 import { bund, ground, shores, tower, tree } from './blocks';
+import { arcade, creek, truss } from './waterfront';
 import { garden, roundabout } from './garden';
 import { landmark } from './landmarks';
 import type { Chart } from './flight';
@@ -31,7 +32,15 @@ export async function createCity(d: Device, catalog: Chart, high: boolean, progr
     lite = new Mesh(),
     bank = new Mesh(),
     reflection = new Mesh();
-  ground(floor, water, rng, high, (x, z) => district(x, z).main);
+  ground(floor, water, rng, high, (x, z) => district(x, z).main, catalog.bridge);
+  if (catalog.bridge) {
+    const bridge = catalog.bridge;
+    creek(floor, water, bridge, (x, z) => district(x, z).main, high);
+    const steel = district(bridge.sections[0][0], bridge.north);
+    truss(steel.main, bridge, high);
+    truss(steel.low, bridge, false);
+    truss(reflection, bridge, false, true);
+  }
   const land = floor.upload(d),
     river = water.upload(d);
   await progress(25);
@@ -62,6 +71,13 @@ export async function createCity(d: Device, catalog: Chart, high: boolean, progr
       continue;
     }
     // 江面只需要楼群的轮廓。单独合批，省去每个街区重复提交和树冠、屋顶等细节。
+    if (kind === 'arcade') {
+      const { main, low } = district(x, z);
+      arcade(main, site, high);
+      arcade(low, site, false);
+      arcade(reflection, site, false);
+      continue;
+    }
     const historic = ['bund', 'clock', 'dome', 'spire'].includes(kind);
     reflection.box(
       x,
@@ -113,6 +129,7 @@ export async function createCity(d: Device, catalog: Chart, high: boolean, progr
       const z = rng() * 5460 - 2730;
       const x = s * ((s > 0 ? 2262 : 1910) + rng() * 1150);
       if (Math.abs(z) > 2100 && x < shores(z)[1] + 94 && x > shores(z)[0] - 94) continue;
+      if (catalog.bridge && x < 0 && z > -937 && z < -479) continue;
       const gray = c.glass[i % 6];
       bank.box(x, -1, z, 60 + 67 * rng(), 36 + rng() ** 2 * 218, 98, gray, M.house);
     }

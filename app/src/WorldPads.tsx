@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Platform, StyleSheet, View, type ViewProps, type GestureResponderEvent } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { BattlePad, PadContext } from './StarfallTouch';
+import { BattlePad, PadContext, usePadTouchSurface } from './StarfallTouch';
 import { createBattlePads, changedContacts } from './starfallInput';
 import { ridgeColors as c } from './theme';
 import { clamp } from './ridge/world';
@@ -60,18 +60,7 @@ export function WorldPads(props: Controls) {
   const { game, width, height, prefix, children, pointerOnly } = props;
   const [layer] = useState(createBattlePads);
   useEffect(() => () => layer.clear(), [layer]);
-  const surface = useRef<View>(null);
-  // 控制层用 Pointer Events 多指操作。移动浏览器在抬手后还会向原坐标补发
-  // 鼠标点击，若此时新面板已打开，可能误触购买或带路。仅取消此层的兼容点击。
-  useLayoutEffect(() => {
-    if (!pointerOnly || Platform.OS !== 'web' || !surface.current) return;
-    const node = surface.current as unknown as HTMLElement;
-    const contact = (e: TouchEvent) => {
-      if (e.cancelable) e.preventDefault();
-    };
-    node.addEventListener('touchstart', contact, { passive: false });
-    return () => node.removeEventListener('touchstart', contact);
-  }, [pointerOnly]);
+  const surface = usePadTouchSurface(pointerOnly);
   function native(kind: 'start' | 'move' | 'end' | 'cancel', e: GestureResponderEvent) {
     for (const { id, x, y } of changedContacts(e.nativeEvent)) {
       if (kind === 'start') {
