@@ -701,3 +701,31 @@ export const masqueColors = {
   rail: 'rgba(7, 29, 36, 0.92)', wash: 'rgba(13, 48, 54, 0.76)',
   frost: 'rgba(173, 223, 207, 0.12)', glow: 'rgba(255, 211, 131, 0.15)',
 } as const;
+
+/** 沪上纸翼。暖纸、蓝墨与朱红邮戳，高对比标记便于看清江面和夜景。 */
+export const wingColors = {
+  ink: '#0F253C', navy: '#153552', night: '#081729', blue: '#2763AE',
+  paper: '#FFF5DF', light: '#FFFDFA', shade: '#E7DDC7', muted: '#AAC5DB',
+  cloud: '#E1EBF9', seal: '#CC4128', coral: '#FF7851', red: '#B8382A',
+  amber: '#FFC861', brass: '#9C6933', jade: '#205E60', mint: '#6FF4CC',
+  sky: '#3987B6', fold: '#81A6D2', white: '#FFFFFF', violet: '#8B66BB',
+  dim: 'rgba(6,19,34,0.60)', glass: 'rgba(9,29,49,0.87)', soft: 'rgba(14,37,60,0.70)',
+  line: 'rgba(236,245,255,0.34)', lineDark: 'rgba(21,53,82,0.24)',
+  faint: 'rgba(226,243,255,0.14)', shadow: 'rgba(7,16,32,0.84)', clear: 'transparent',
+} as const;
+
+// 沪上纸翼三维材质的基色。玻璃和金属另受天空和光照影响。
+export const wingCity = {
+  white: 0xfffaf1, pale: 0xd8e0e7, snow: 0xf3f4ec, smoke: 0x7b929e, silver: 0xafc6d1,
+  shadow: 0x526577, ink: 0x243c51, blue: 0x377798, glazing: 0x36809c, paleGlass: 0x8ec4cd,
+  glass: [0x4884a9, 0x6c91a5, 0x2e6b8c, 0x426990, 0x74a5b2, 0x4c91a5],
+  stone: [0xffdeb0, 0xceac87, 0xdac3a6, 0xd89a7b, 0xe0c39a, 0xf7d690],
+  gold: 0xffc263, cream: 0xffe8c2, brass: 0xac7535, orange: 0xff6436, scarlet: 0xd94039,
+  rose: 0xd54a64, ruby: 0xb6224a, pink: 0xff6593, lilac: 0x9a77ee,
+  roof: 0x617473, rust: 0x974b35, copper: 0x62857b, red: 0xc72d32,
+  leaf: [0x47795a, 0x739455, 0x43674f, 0x9dab5b], lawn: 0x71936c, grass: 0x809773,
+  city: 0x998e7c, walk: 0xdfc8a9, grey: 0x9099a4, road: 0x4b5664, matte: 0x64767b,
+  cyan: 0x75eafa, mint: 0x6ffbd6, ocean: 0x166694, whiteBlue: 0xe2f4ff, yellow: 0xffda6b,
+  trim: [0xf14425, 0x126fd8, 0x14a57e], seam: [0x98352a, 0x254a84, 0x196753],
+  wing: [0xfffaf1, 0xffedbb, 0xd2fff4], underside: [0xc3cbdb, 0xe4b176, 0x7fc0c7],
+} as const;

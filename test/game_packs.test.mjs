@@ -30,6 +30,9 @@ test('按内容发布，旧资源仍可用。图片有尺寸，音频和共享�
       assert.equal(digest(data), name.slice(0, 64));
       for (const game of games) assert.equal(packs[game][name], data.length);
       if (!/\.(wav|mp3)$/.test(key)) assert(size.width > 0 && size.height > 0);
+      if (key.startsWith('paperwing/') || key === 'cape/clouds.jpg') {
+        assert.equal(packs.paperwing[name], data.length);
+      }
       if (key.startsWith('ridge/') && !key.endsWith('.wav') || key === 'cape/clouds.jpg') {
         for (const game of ['wild', 'ridge', 'harvest']) assert.equal(packs[game][name], data.length);
       }

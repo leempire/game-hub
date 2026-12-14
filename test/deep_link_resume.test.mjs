@@ -54,7 +54,7 @@ test('Cape restores a solo voyage link exactly once, including after login', asy
   }
 });
 
-for (const name of ['Ridge', 'Wild']) test(name+' restores a solo journey link once, including after login', async () => {
+for (const name of ['Ridge', 'Wild', 'Paperwing', 'Masque']) test(name+' restores a solo journey link once, including after login', async () => {
   const route = name.toLowerCase();
   for (const path of ['/' + route, 'gamehub://' + route, 'exp://host/--/' + route]) {
     const entry = {};

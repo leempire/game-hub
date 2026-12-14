@@ -1,0 +1,323 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { runInNewContext } from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const ts = createRequire(new URL('../app/package.json', import.meta.url))('typescript');
+const src = readFileSync(new URL('../app/src/paperwing/flight.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(src, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+const model = {};
+runInNewContext(compiled, { exports: model });
+const fixtures = JSON.parse(
+  execFileSync(
+    'python3',
+    [
+      '-c',
+      `
+import json,random
+from app.game import paperwing as w
+rng=random.Random(7221)
+tests=[]
+for key in w.ROUTES:
+    for n in range(5):
+        run=w.new_run(key)
+        orders=[[300, 0, 0, 0] for _ in range(3)] if not n else [
+            [rng.randint(1,38),rng.randint(-100,100),rng.randint(-100,100),rng.randint(0,1)] for _ in range(100)]
+        w.advance(run,orders)
+        tests.append([key,orders,run])
+print(json.dumps([w.chart(),tests]))
+`,
+    ],
+    { cwd: fileURLToPath(new URL('../server/', import.meta.url)) },
+  ),
+);
+
+test('纸翼三条航线的转弯、借风、撞楼、过环与分段回放均与后端一致', () => {
+  const [chart, runs] = fixtures;
+  const city = new model.Airspace(chart);
+  assert.equal(runs.length, 15);
+  let hits = 0,
+    passed = 0;
+  for (const [key, orders, reference] of runs) {
+    const first = model.spawn(chart, key);
+    const half = model.replay(city, first, orders.slice(0, 20));
+    const run = model.replay(city, half, orders.slice(20));
+    assert.equal(first.ticks, 0);
+    for (const field of ['leg', 'ticks', 'hits', 'centers', 'resets'])
+      assert.equal(run[field], reference[field], field);
+    for (const field in reference.plane) {
+      const value = reference.plane[field];
+      if (typeof value === 'number')
+        assert.ok(Math.abs(run.plane[field] - value) < 1e-6, key + ' ' + field);
+      else assert.equal(value, run.plane[field]);
+    }
+    assert.ok(Math.abs(run.distance - reference.distance) < 1e-6);
+    hits += run.hits;
+    passed += run.leg;
+  }
+  assert.ok(hits > 0 && passed > 2);
+});
+
+test('自由飞行起点不碰楼，光环天窗可通行，复位保持游览模式', () => {
+  const [chart] = fixtures;
+  const city = new model.Airspace(chart);
+  for (let i = 0; i < chart.spots.length; i++) {
+    const run = model.spawn(chart, 'free', i);
+    assert.ok(!city.inside(...model.position(run.plane)));
+    const previous = { ...run.plane };
+    run.plane.x = -10000;
+    assert.equal(model.move(city, run, i, [0, 0, 0]), 'edge');
+    assert.equal(run.route, 'free');
+    assert.deepEqual({ ...run.plane }, previous);
+  }
+  assert.ok(!city.inside(1110, 437, 192) && city.inside(1110, 437, 235));
+  const seq = [];
+  for (let i = 0; i < 310; i++) model.compress(seq, [0, 0, 0]);
+  model.compress(seq, [0, 0, 1]);
+  assert.deepEqual(
+    seq.map((x) => x[0]),
+    [300, 10, 1],
+  );
+});
+
+const mods = new Map([['./flight', model]]);
+function load(id) {
+  if (mods.has(id)) return mods.get(id);
+  const source = readFileSync(new URL('../app/src/paperwing/' + id + '.ts', import.meta.url), 'utf8');
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  mods.set(id, exports);
+  runInNewContext(code, { exports, require: load });
+  return exports;
+}
+
+const { Director } = load('./director');
+const { preferences } = load('./prefs');
+const { camera } = load('./camera');
+const { createCity } = load('./city');
+const { project } = load('../cape/space');
+const [catalog] = fixtures;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function harness(previous = null, prefs = null) {
+  const calls = [],
+    audio = [],
+    memory = [];
+  const progress = { revision: 0, records: {}, run: previous };
+  const game = new Director(
+    { chart: catalog, ...progress },
+    preferences(prefs),
+    (cmd) => new Promise((resolve, reject) => calls.push({ cmd, resolve, reject })),
+    (opts) => memory.push(JSON.stringify(opts)),
+    {
+      resume() {
+        audio.push('music');
+      },
+      silence() {
+        audio.push('stop');
+      },
+      dispose() {
+        audio.push('dispose');
+      },
+      update() {},
+      cue(id) {
+        audio.push(id);
+      },
+    },
+  );
+  game.setReady(true);
+  async function accept(result) {
+    const call = calls.at(-1),
+      cmd = call.cmd;
+    assert.equal(cmd.revision, progress.revision);
+    if (cmd.route) progress.run = model.spawn(catalog, cmd.route);
+    if (cmd.orders) progress.run = model.replay(game.space, progress.run, cmd.orders);
+    if (cmd.recover) {
+      progress.run = model.copyRun(progress.run);
+      game.space.reset(progress.run, 0);
+    }
+    if (result) progress.run.result = result;
+    progress.revision++;
+    call.resolve({ ...progress });
+    await settle();
+  }
+  return { game, calls, audio, memory, accept, progress };
+}
+
+test('候机、暂停、失焦和画质切换不产生隐形输入，离场后不再播放', () => {
+  const { game: g, calls, audio } = harness();
+  g.select('free', 4, 'night');
+  g.start();
+  assert.equal(g.get().sky, 'night');
+  g.keyDown(' ', false);
+  g.keyDown('d', false);
+  g.moveStick(0.5, 0.8);
+  g.tick(0.18);
+  assert.ok(g.get().run.plane.lifting);
+  g.suspend(true);
+  assert.equal(g.tick(0.2), undefined);
+  g.suspend(false);
+  const stop = g.get().run.ticks;
+  g.tick(0.2);
+  assert.equal(g.get().run.ticks, stop);
+  assert.equal(g.get().steer, 0);
+  g.close();
+  g.tick(0.17);
+  assert.ok(!g.get().run.plane.lifting);
+  g.setReady(false, 13);
+  assert.equal(g.get().panel, 'pause');
+  g.setReady(true);
+  assert.equal(g.get().panel, 'pause');
+  g.recover();
+  assert.equal(g.get().run.plane.y, catalog.spots[4][2]);
+  g.dispose();
+  assert.equal(g.tick(0.2), undefined);
+  assert.equal(audio.at(-1), 'dispose');
+  assert.equal(calls.length, 0);
+});
+
+test('保存丢回执时操纵分段保留，重试、排队复位与一个版本只写一次', async () => {
+  const { game: g, calls, accept, progress } = harness();
+  g.start();
+  g.start();
+  assert.equal(calls.length, 1);
+  await accept();
+  for (let j = 0; j < 7; j++) g.tick(0.2);
+  assert.equal(calls.length, 2);
+  assert.equal(g.get().run.ticks, 42);
+  g.recover();
+  assert.equal(g.get().panel, 'pause');
+  calls.at(-1).reject(Error('暂时离线'));
+  await settle();
+  assert.equal(g.get().panel, 'sync');
+  g.close();
+  assert.equal(g.get().panel, 'sync');
+  g.retry();
+  g.retry();
+  assert.equal(calls[2].cmd, calls[1].cmd);
+  await accept();
+  assert.deepEqual(
+    [...calls.at(-1).cmd.orders].map((order) => order[0]),
+    [12],
+  );
+  await accept();
+  assert.equal(calls.at(-1).cmd.recover, true);
+  await accept();
+  assert.equal(progress.run.ticks, 42);
+  assert.equal(g.get().run.resets, 1);
+  assert.equal(g.get().panel, undefined);
+  assert.equal(g.get().saving, false);
+  g.open('pause');
+  g.port();
+  g.select('neon');
+  g.start();
+  assert.equal(g.get().panel, 'replace');
+  g.close();
+  g.resume();
+  assert.equal(g.get().run.route, 'letter');
+  assert.equal(g.get().run.ticks, 42);
+  g.dispose();
+});
+
+test('仅凭客户端预测到终点不会提前结算，后端回包才交付分数', async () => {
+  const last = model.spawn(catalog, 'letter');
+  last.leg = catalog.routes.letter.rings.length - 1;
+  const r = catalog.routes.letter.rings[last.leg];
+  Object.assign(last.plane, { x: r[0] + 1, y: r[1], z: r[2], heading: -Math.PI / 2 });
+  const { game: g, calls, accept, audio } = harness(last);
+  g.resume();
+  g.tick(0.16);
+  assert.equal(calls.length, 1);
+  assert.equal(g.get().page, 'fly');
+  g.tick(0.2);
+  assert.equal(g.get().run.ticks, 1);
+  assert.equal(audio.includes('finish'), false);
+  await accept({ ticks: 1, stars: 3, score: 951, centers: 1 });
+  assert.equal(g.get().page, 'result');
+  assert.equal(g.get().run.result.score, 951);
+  assert.equal(audio.filter((c) => c === 'finish').length, 1);
+  g.dispose();
+});
+
+test('取景不消耗计时，明信片可重绘、翻阅、删除和限量，损坏选项可以恢复', () => {
+  const { game: g, memory, calls } = harness();
+  g.select('free', 2, 'sunset');
+  g.start();
+  g.tick(0.18);
+  g.open('pause');
+  const original = g.get().run;
+  g.open('photo');
+  for (let i = 0; i < 14; i++) {
+    g.compose({ sky: 'night', spin: i, tilt: i / 20, zoom: i, wing: i % 2 === 1 });
+    g.storeView();
+    g.storeView();
+    g.tick(0.2);
+  }
+  assert.equal(g.get().opts.album.length, 12);
+  assert.equal(memory.length, 14);
+  assert.ok(memory.at(-1).length < 9600);
+  const shot = g.tick(0.2);
+  assert.equal(shot.sky, 'night');
+  assert.ok(shot.photo.zoom <= 2.1);
+  g.close();
+  assert.equal(g.get().panel, 'pause');
+  assert.equal(g.get().sky, 'sunset');
+  assert.deepEqual(g.get().run, original);
+  assert.equal(calls.length, 0);
+  const { game: h } = harness(null, memory.at(-1));
+  h.open('photo');
+  assert.equal(h.get().photoIndex, 0);
+  assert.equal(h.tick(0.18).sky, 'night');
+  assert.equal(h.tick(0.18).time, shot.time);
+  h.browse(-1);
+  assert.equal(h.get().photoIndex, 11);
+  for (let i = 0; i < 12; i++) h.browse(0, true);
+  assert.equal(h.get().panel, undefined);
+  assert.equal(h.get().opts.album.length, 0);
+  assert.equal(preferences('null').skin, 0);
+  assert.equal(preferences('{"album":[{},2,null],"skin":999}').album.length, 0);
+  g.dispose();
+  h.dispose();
+});
+
+test('城市所有模型和顶点索引有效，旋转后的追尾镜头不会穿过楼体', async () => {
+  const dev = {
+    buffer(data) {
+      assert.equal(data.length % 12, 0);
+      assert.ok(data.every(Number.isFinite));
+      return { count: data.length / 12 };
+    },
+    indices(b, inds) {
+      assert.ok(inds.length > 0 && inds.length % 3 === 0 && inds.every((i) => i >= 0 && i < b.count));
+      b.tris = inds.length / 3;
+    },
+  };
+  for (const high of [true, false]) {
+    const scene = await createCity(dev, catalog, high, async () => {});
+    assert.ok(scene.river.tris > 100);
+    assert.ok(scene.landmarks.tris >= scene.distant.tris);
+    assert.ok(scene.pieces.length > 10);
+    assert.ok(scene.reflection.tris < 12000);
+  }
+  const { game } = harness();
+  game.select('free');
+  game.start();
+  const f = game.tick(0);
+  for (const aspect of [0.59, 1.78, 2.17]) {
+    const cam = camera(game.space, f, aspect);
+    const pos = project(cam.vp, model.position(f.run.plane));
+    assert.ok(pos.w > 0 && Math.abs(pos.x) < 0.05 && pos.y > -0.74 && pos.y < 0);
+  }
+  // 贴近环球西墙并向西飞。若保持原跟随距离，镜头会穿进墙里。
+  Object.assign(f.run.plane, { x: 1066, z: 192, y: 120, heading: -Math.PI / 2 });
+  const cam = camera(game.space, f, 2);
+  assert.ok(cam.near < 5 && !game.space.inside(...cam.eye, 0.5));
+  game.dispose();
+});

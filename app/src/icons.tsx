@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, Ellipse, G, Line, LinearGradient, Path, Polygon, Rec
 // UNO 的牌色直接取 theme（「颜色只有 theme.ts 一个来源」是硬规则——本文件其余
 // 图标用的是各自的局部常量，UNO 不再复制一份 hex）
 import { unoColors, unoWild, unoInk, unoOnWild, colors, spiderTable, abyssColors, fishColors, fruitBellColors,
-  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors, capeColors, ridgeColors, wildColors, harvestColors, masqueColors } from './theme';
+  starfallColors, goldMinerColors, duelColors, revolutionColors, isleColors, capeColors, ridgeColors, wildColors, harvestColors, masqueColors, wingColors } from './theme';
 // 深空休眠的整套令牌也一律从 theme 取（同上：不在图标里写死 hex）
 // **v5 起只剩这一组**：各单位的贴图搬到 `stasisArt.tsx` 了（那边的贴图是
 // 「整格 44px 的俯视 sprite」，与这里 64px 的「正面图标」不是一套画法）。
@@ -37,6 +37,21 @@ export function HarvestIcon({ size = 56 }: { size?: number }) {
     </G>
     <Circle cx="32" cy="24" r="3" fill={c.rust} stroke={c.ink} strokeWidth="2"/>
     <Path d="M12 48Q31 39 55 45M19 55Q36 45 52 49M32 59Q38 53 46 54" stroke={c.ochre} strokeWidth="3" fill="none" />
+  </Svg>;
+}
+
+export function PaperwingIcon({ size = 56 }: { size?: number }) {
+  const p = wingColors;
+  return <Svg width={size} height={size} viewBox="0 0 64 64">
+    <Rect x="2" y="2" width="60" height="60" rx="18" fill={p.navy}/>
+    <Circle cx="25" cy="24" r="16" fill={p.coral}/>
+    <Path d="M12 46V35H17V46H22V40H30V45H38V37L43 32V45H46V28H51V45H55" fill={p.blue}/>
+    <Path d="M8 49Q20 45 32 49T55 49M12 54Q21 51 29 54T48 55" fill="none" stroke={p.mint} strokeWidth={1.8}/>
+    <Path d="M8 25L55 11 35 47 27 34 17 38 19 30Z" fill={p.paper} stroke={p.ink} strokeLinejoin="round" strokeWidth={2}/>
+    <Path d="M55 11 19 30 17 38 26 31 35 47Z" fill={p.fold}/>
+    <Path d="M17 38 55 11 26 31 27 34Z" fill={p.blue}/>
+    <Path d="M26 31 55 11 35 47Z" fill={p.white}/>
+    <Path d="M32 42 41 36 35 47Z" fill={p.seal}/>
   </Svg>;
 }
 

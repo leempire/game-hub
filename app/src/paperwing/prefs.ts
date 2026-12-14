@@ -1,0 +1,32 @@
+import { album, type Postcard } from './postcard';
+export type Options = {
+  sound: boolean;
+  music: boolean;
+  steady: boolean;
+  invert: boolean;
+  assist: boolean;
+  high: boolean;
+  skin: number;
+  guides: boolean;
+  album: Postcard[];
+};
+
+export function preferences(raw: string | null): Options {
+  let value: Record<string, unknown> = {};
+  try {
+    value = JSON.parse(raw ?? '{}') ?? {};
+  } catch {
+    // 下载新包或重置偏好后采用同一套起始参数。
+  }
+  return {
+    sound: value.sound !== false,
+    music: value.music !== false,
+    steady: value.steady === true,
+    invert: value.invert === true,
+    assist: value.assist !== false,
+    high: value.high !== false,
+    skin: value.skin === 1 || value.skin === 2 ? value.skin : 0,
+    guides: value.guides !== false,
+    album: album(value.album),
+  };
+}

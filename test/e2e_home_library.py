@@ -19,7 +19,7 @@ def main():
         expect(query).to_be_visible()
         expect(by("game-card-revolution")).to_be_visible()
         total = cards.count()
-        assert total >= 34
+        assert total >= 35
 
         def tap(key):
             by(key).tap()
@@ -84,7 +84,7 @@ def main():
         expect(by("game-card-starfall")).to_be_visible()
         tap("home-reset")
         tap("home-category-single")
-        standalone = ("lighthouse", "revolution", "cape", "ridge", "wild", "masque")
+        standalone = ("lighthouse", "revolution", "cape", "ridge", "wild", "masque", "paperwing")
         expect(cards).to_have_count(len(standalone))
         for solo in standalone:
             expect(by("game-card-" + solo)).to_be_visible()

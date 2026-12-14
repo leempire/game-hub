@@ -49,6 +49,7 @@ import { getSocialSummary } from './contacts';
 import useForegroundPolling from './useForegroundPolling';
 import AdminScreen from './screens/AdminScreen';
 import HistoryScreen from './screens/HistoryScreen';
+import PaperwingScreenWrapper from './screens/PaperwingScreen';
 import MasqueScreenWrapper from './screens/MasqueScreen';
 import WildScreenWrapper from './screens/WildScreen';
 import RidgeScreenWrapper from './screens/RidgeScreen';
@@ -67,6 +68,7 @@ export type RootStackParamList = {
   Auth: undefined;
   MainTabs: undefined;
   Cape: undefined;
+  Paperwing: undefined;
   Masque: undefined;
   Wild: undefined;
   Ridge: undefined;
@@ -616,6 +618,12 @@ export default function AppNavigation() {
       ) : (
         <>
           <Stack.Screen name="MainTabs" component={MainTabs} />
+          <Stack.Screen
+            name="Paperwing"
+            component={PaperwingScreenWrapper}
+            options={{ headerShown: false, title: '沪上纸翼', orientation: 'landscape',
+              navigationBarHidden: true, gestureEnabled: false }}
+          />
           <Stack.Screen
             name="Masque"
             component={MasqueScreenWrapper}

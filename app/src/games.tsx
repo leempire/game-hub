@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   GomokuIcon, MineIcon, ReversiIcon, BattleshipIcon, DotsIcon, LudoIcon,
   Game2048Icon, XiangqiIcon, ConnectFourIcon, TetrisIcon, UnoIcon, StasisIcon,
-  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon, RidgeIcon, WildIcon, HarvestIcon, MasqueIcon,
+  LuzhanqiIcon, SpiderIcon, UltimateTicTacToeIcon, AbyssIcon, TurtleSoupIcon, UndercoverIcon, DoudizhuIcon, GuandanIcon, FishIcon, ConcentrationIcon, FruitBellIcon, GoldMinerIcon, StarfallIcon, ColorDuelIcon, IslePackIcon, RevolutionIcon, CapeIcon, RidgeIcon, WildIcon, HarvestIcon, MasqueIcon, PaperwingIcon,
 } from './icons';
 
 /**
@@ -146,10 +146,12 @@ export const HOME_GAME_CATEGORIES: typeof GAME_CATEGORIES = [
   { key: 'single', name: '单机游戏', blurb: '一个人玩，随时续玩' },
 ];
 
-export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque' };
+export type HomeGameEntry = Omit<GameEntry, 'key'> & { key: GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque' | 'paperwing' };
 
 export const HOME_GAMES: HomeGameEntry[] = [
   ...GAMES,
+  { key: 'paperwing', title: '沪上纸翼', short: '沪上纸翼', desc: '驾驶纸飞机穿越浦江，借风绕行陆家嘴',
+    ...playerBadge(1, 1, '3D 飞行'), category: 'single', ionicon: 'paper-plane-outline', Icon: PaperwingIcon },
   { key: 'masque', title: '奇面剧场', short: '奇面剧场', desc: '用扑克搭配百变戏面，叠加倍率，巡演六站',
     ...playerBadge(1, 1, '扑克构筑'), category: 'single', ionicon: 'layers-outline', Icon: MasqueIcon },
   { key: 'cape', title: '岬湾航线', short: '岬湾航线', desc: '驾驶巡航艇出港、接客与搜救',

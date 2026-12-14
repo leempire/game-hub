@@ -42,7 +42,17 @@ export const FRUIT_BELL_HELP = {
   },
 } satisfies Record<'classic' | 'simple', HelpEntry>;
 
-export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque', HelpEntry> = {
+export const GAME_HELP: Record<GameKey | 'lighthouse' | 'revolution' | 'cape' | 'ridge' | 'wild' | 'masque' | 'paperwing', HelpEntry> = {
+  paperwing: {
+    title: '沪上纸翼 · 放飞指南',
+    sections: [
+      { heading: '从外滩出发', body: '选「江上初信」点放飞。纸机会自己向前滑翔，先别碰摇杆，观察第一道光环。接近第三环时向左偏一点，过环后松手回正。穿过内圈算穿心，有额外分数。' },
+      { heading: '借风抬头', body: '左手拖动控制盘，左右转向，上推抬头，下拉俯冲。按住右边的借风会加速爬高，松开恢复风量。光带盘旋的地方有上升气流。碰到建筑或落水会返回上一环。' },
+      { heading: '自由飞行', body: '自行挑选起飞点和天色，拖动画面环顾两岸。自由飞行没有限时，不覆盖已保存的航线。正式航线按账号保存，暂停可查看地图、换纸机、调整音效和画质。' },
+      { heading: '收藏明信片', body: '暂停后点「取景」，拖动环顾、调整远近、切换天色和隐藏纸机。轻点画面可隐藏或恢复按钮。收进邮册后，选航线页右上方会出现相册按钮。本机保留最近 12 个取景角度。' },
+      { heading: '网页按键', body: 'WASD 或方向键操控，空格借风，C 更换镜头，M 地图，R 回到上一环，P 暂停。' },
+    ],
+  },
   masque: {
     title: '奇面剧场 · 巡演手册',
     sections: [

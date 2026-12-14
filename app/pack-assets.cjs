@@ -24,6 +24,7 @@ const groups = {
   isle_pack: ['isle_pack'],
   abyss: ['abyss'],
   masque: ['masque'],
+  paperwing: ['paperwing', 'cape/clouds.jpg'],
 };
 
 function contains(group, file) {
