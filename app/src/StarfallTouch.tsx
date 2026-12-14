@@ -68,3 +68,20 @@ export function BattlePad({ priority=3, disabled, press, drag, style, ...props }
     style={[style, Platform.OS === 'web' && webStyle,
       active && !disabled && {opacity:.74}]}/>;
 }
+
+/** 只在所有按钮均由 BattlePad 处理的控制层启用。 */
+export function usePadTouchSurface(pointerOnly = false) {
+  const surface = useRef<View>(null);
+  // 控制层用 Pointer Events 多指操作。移动浏览器在抬手后还会向原坐标补发
+  // 鼠标点击，若此时新面板已打开，可能误触购买或带路。仅取消此层的兼容点击。
+  useLayoutEffect(() => {
+    if (!pointerOnly || Platform.OS !== 'web' || !surface.current) return;
+    const node = surface.current as unknown as HTMLElement;
+    const contact = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    node.addEventListener('touchstart', contact, { passive: false });
+    return () => node.removeEventListener('touchstart', contact);
+  }, [pointerOnly]);
+  return surface;
+}

@@ -36,7 +36,28 @@ export type Rules = {
   maxSpeed: number;
   range: [number, number, number, number];
 };
+export type Bridge = {
+  north: number;
+  south: number;
+  rise: number;
+  ramp: number;
+  rail: number;
+  lanes: { x: number; half: number; path: [number, number][] }[];
+  sections: [number, number, number, number][];
+  creek: [number, number, number][];
+};
+export type Sight = {
+  key: string;
+  group: string;
+  name: string;
+  note: string;
+  point: V3;
+  radius: number;
+  spot: number;
+};
 export type Chart = {
+  bridge?: Bridge;
+  sights?: Sight[];
   routes: Record<Key, Route>;
   buildings: Site[];
   spots: Spot[];

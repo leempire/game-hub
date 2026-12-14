@@ -1,7 +1,7 @@
 """沪上纸翼。游戏只接收分段的操纵量，由固定步重放决定飞行状态。"""
 import math
 
-from . import city, trail
+from . import city, trail, waterfront
 
 FPS = 30
 RULES = dict(hz=FPS, cruise=34, yaw=1.21, climb=.52, dive=.77, glide=.029,
@@ -64,14 +64,19 @@ TAKEOFFS = [
     ['外滩钟楼', -696, 128, -24, math.pi/2],
     ['东方明珠', 263, 278, -531, 2.26],
     ['上海中心', 991, 671, 426, -1.14],
-    ['环球天窗', 1515, 450, 192, -math.pi/2],
+    # 顺路的上升气流会把松杆的纸机抬高约 31 米，让它从开口中线穿入。
+    ['环球天窗', 1515, 406, 192, -math.pi/2],
     ['浦江水面', 67, 16, 760, -.10],
 ]
 
 
-def chart():
-    return dict(routes=ROUTES, spots=TAKEOFFS, buildings=city.BUILDINGS, solids=city.SOLIDS,
-                rules=RULES, portal=city.PORTAL, pearls=city.PEARLS, thermals=city.THERMALS)
+def chart(legacy=False):
+    result = dict(routes=ROUTES, rules=RULES, portal=city.PORTAL, pearls=city.PEARLS,
+                  thermals=city.THERMALS)
+    if legacy:
+        return dict(result, spots=TAKEOFFS, buildings=city.LEGACY_BUILDINGS, solids=city.LEGACY_SOLIDS)
+    return dict(result, spots=[*TAKEOFFS, waterfront.TAKEOFF], buildings=city.BUILDINGS,
+                solids=city.SOLIDS, bridge=city.BRIDGE, sights=waterfront.SIGHTS)
 
 
 def _heading(a, b):
@@ -167,13 +172,13 @@ def _fly(p, turn, pitch, lift):
     return math.hypot(horizontal, dy)
 
 
-def _step(run, turn, pitch, lift):
+def _step(run, turn, pitch, lift, legacy=False):
     p = run['plane']
     before = p['x'], p['z']
     run['ticks'] += 1
     run['distance'] += _fly(p, turn, pitch, lift)
     x, y, z = p['x'], p['y'], p['z']
-    if not city.WEST <= x <= city.EAST or abs(z) > city.END or y < 2 or city.obstacle(x, y, z):
+    if not city.WEST <= x <= city.EAST or abs(z) > city.END or y < 2 or city.obstacle(x, y, z, legacy):
         recover(run, True)
         return
     i = run['leg']
@@ -190,12 +195,12 @@ def _step(run, turn, pitch, lift):
             run['result'] = _finish(run, route)
 
 
-def advance(run, orders):
+def advance(run, orders, legacy=False):
     for frames, turn, pitch, lift in orders:
         for _ in range(frames):
             if run['result']:
                 return
-            _step(run, turn / 100, pitch / 100, lift)
+            _step(run, turn / 100, pitch / 100, lift, legacy)
             trail.sample(run)
 
 

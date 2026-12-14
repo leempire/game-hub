@@ -3,7 +3,7 @@ import { Platform, View, StyleSheet, type ViewProps, type GestureResponderEvent 
 import Svg, { Circle, Path, G } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { wingColors as p } from '../theme';
-import { PadContext, BattlePad } from '../StarfallTouch';
+import { PadContext, BattlePad, usePadTouchSurface } from '../StarfallTouch';
 import { createBattlePads, changedContacts } from '../starfallInput';
 import { bearing, position, wrap, clamp } from './flight';
 import { Line, u, fmt, id, type Props, type Icon } from './ui';
@@ -143,7 +143,7 @@ function Readouts({ s, g, w, h }: Props) {
   const left = route
     ? Math.min(route.rings.length, run.leg + 1) + (slim ? '/' : ' / ') + route.rings.length
     : '漫游';
-  const label = target?.[4] || (route ? '抵达终点' : '自由飞行');
+  const label = s.sight?.name || target?.[4] || (route ? '抵达终点' : '自由飞行');
   const elapsed = seconds < 6000 ? fmt(seconds) : Math.floor(seconds / 60) + ' 分';
   const [west, east, end, top] = g.c.rules.range;
   const near = plane.x - west < 115 || east - plane.x < 115 || end - Math.abs(plane.z) < 115;
@@ -205,7 +205,7 @@ function Readouts({ s, g, w, h }: Props) {
           </Line>
         </View>
       </View>
-      {target && <Target {...{ g, s, w, h }} />}
+      {(target || s.sight) && <Target {...{ g, s, w, h }} />}
       <View
         style={[
           u.dark,
@@ -260,8 +260,7 @@ function Readouts({ s, g, w, h }: Props) {
 }
 function Target({ g, s, w, h }: Pick<Props, 'g' | 's' | 'w' | 'h'>) {
   const r = s.run;
-  if (r.route === 'free') return null;
-  const ring = g.c.routes[r.route].rings[r.leg];
+  const ring = r.route === 'free' ? s.sight?.point : g.c.routes[r.route].rings[r.leg];
   if (!ring) return null;
   const pos = position(r.plane);
   const off = wrap(bearing(pos, ring) - r.plane.heading);
@@ -273,15 +272,16 @@ function Target({ g, s, w, h }: Pick<Props, 'g' | 's' | 'w' | 'h'>) {
   const width = slim ? 211 : clamp(w * 0.263, 171, 242);
   const direction = Math.abs(off) < 0.075 ? '正前' : (off < 0 ? '左' : '右') + Math.abs(deg(off)) + '°';
   const vertical = a && a.w > 0 && Math.abs(a.y) > 0.82 && Math.abs(a.x) < 0.88;
-  const aim = front
-    ? undefined
-    : vertical
-      ? a.y > 0
-        ? 'chevron-up'
-        : 'chevron-down'
-      : off < 0
-        ? 'chevron-back'
-        : 'chevron-forward';
+  const aim =
+    front || !a
+      ? undefined
+      : vertical
+        ? a.y > 0
+          ? 'chevron-up'
+          : 'chevron-down'
+        : off < 0
+          ? 'chevron-back'
+          : 'chevron-forward';
   return (
     <>
       <View style={[aStyle.tag, u.row, { width, left: (w - width) / 2, top: slim ? 75 : 10 }]}>
@@ -318,6 +318,7 @@ function Target({ g, s, w, h }: Pick<Props, 'g' | 's' | 'w' | 'h'>) {
 export function Fly(props: Props) {
   const { g, s, w, h } = props;
   const [pads] = useState(createBattlePads);
+  const surface = usePadTouchSurface(true);
   const previous = useRef<number[] | null>(null);
   useEffect(() => () => pads.clear(), [pads]);
   function native(kind: 'down' | 'move' | 'end' | 'cancel', e: GestureResponderEvent) {
@@ -361,7 +362,7 @@ export function Fly(props: Props) {
   );
   return (
     <PadContext.Provider value={pads}>
-      <View style={StyleSheet.absoluteFill} {...hooks} testID={id('fly')}>
+      <View ref={surface} style={StyleSheet.absoluteFill} {...hooks} testID={id('fly')}>
         <BattlePad
           priority={0}
           style={StyleSheet.absoluteFill}
@@ -380,8 +381,12 @@ export function Fly(props: Props) {
             'camera-reverse-outline',
             '切换视角',
             () => g.cycleLens(),
-            w > 620 ? viewNames[s.lens] : undefined,
+            w > (s.mode === 'free' ? 680 : 620) ? viewNames[s.lens] : undefined,
           )}
+          {s.mode === 'free' &&
+            !!g.c.sights?.length &&
+            w > 611 &&
+            tool('journal', 'ribbon-outline', '观景册', () => g.open('journal'))}
           {tool('map', 'map-outline', '航线地图', () => g.open('chart'))}
           {tool('pause', 'pause', '暂停', () => g.open('pause'))}
         </View>

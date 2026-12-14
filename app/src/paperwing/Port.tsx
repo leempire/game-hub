@@ -131,7 +131,7 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
           </Line>
           {lineHeight >= 51 && (
             <Line size={11} color={dim} style={{ marginTop: 2 }}>
-              {r ? r.title + ' · ' + r.rings.length + ' 环' : '五处起点 · 无时限'}
+              {r ? r.title + ' · ' + r.rings.length + ' 环' : g.c.spots.length + ' 处起点 · 无时限'}
             </Line>
           )}
         </View>
@@ -203,9 +203,11 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
       style={({ pressed }) => [u.dark, u.row, a.swatch, pressed && u.down]}
     >
       <Ionicons name="paper-plane" color={p.light} size={17} />
-      <Line color={p.light} size={12}>
-        {names[s.opts.skin]}
-      </Line>
+      {((narrow ? w : w - fit) > 345 || s.mode !== 'free') && (
+        <Line color={p.light} size={12}>
+          {names[s.opts.skin]}
+        </Line>
+      )}
       {hues.map((tone, k) => (
         <View
           key={tone}
@@ -213,6 +215,22 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
         />
       ))}
     </Pressable>
+  );
+  const journal = s.mode === 'free' && !!g.c.sights?.length && (
+    <Action
+      name="journal"
+      title={
+        s.sight
+          ? s.sight.name
+          : (narrow ? w : w - fit) < 307
+            ? '观景册'
+            : '观景册　' + s.opts.stamps.length + '/' + g.c.sights.length
+      }
+      icon="ribbon-outline"
+      size={13}
+      tone={s.sight ? 'amber' : 'glass'}
+      onPress={() => g.open('journal')}
+    />
   );
   const times =
     s.mode === 'free' ? (
@@ -348,7 +366,10 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
         <View style={{ flex: 1, minHeight: 0, maxHeight: 180 }} />
         {times}
         {pane}
-        {palette}
+        <View style={[u.row, { gap: 6 }]}>
+          {journal}
+          {palette}
+        </View>
       </ScrollView>
     );
   const outside = clamp(h * 0.031, 7, 26);
@@ -366,7 +387,10 @@ export function Port({ g, s, w, h, full, fullscreen, leave }: Props) {
         style={{ position: 'absolute', bottom: outside, right: outside, alignItems: 'flex-end', gap: 8 }}
       >
         {times}
-        {(!grid || !times) && palette}
+        <View style={[u.row, { gap: 6 }]}>
+          {journal}
+          {(!grid || !times) && palette}
+        </View>
       </View>
       {hasRun && !grid && w > 766 && s.mode !== 'free' && (
         <View

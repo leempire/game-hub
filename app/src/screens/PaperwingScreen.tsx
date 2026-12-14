@@ -30,7 +30,7 @@ import Surface from '../paperwing/Surface';
 
 const CityView = memo(Surface);
 const session: SessionAdapter<City, Command, Progress, Director> = {
-  path: '/api/paperwing',
+  path: '/api/paperwing?waterfront=2',
   prefs: 'paperwing.options.v1',
   create(data, raw, send, remember) {
     const game = new Director(data, preferences(raw), send, remember, effects());

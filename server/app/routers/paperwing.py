@@ -3,7 +3,7 @@ import hashlib
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
@@ -15,6 +15,8 @@ router = APIRouter(prefix="/api/paperwing", tags=["paperwing"])
 Axis = Annotated[StrictInt, Field(ge=-100, le=100)]
 Frames = Annotated[StrictInt, Field(ge=1, le=300)]
 Wind = Annotated[StrictInt, Field(ge=0, le=1)]
+# 旧包在苏州河口仍绘制原版街区。加载城市和重放控制帧必须使用同一代几何。
+Waterfront = Annotated[int, Query(ge=1, le=2)]
 
 
 class Command(BaseModel):
@@ -57,17 +59,18 @@ def _view(data, path=False):
 
 
 @router.get('')
-def load(uid: int = Depends(get_current_user_id)):
+def load(uid: int = Depends(get_current_user_id), waterfront: Waterfront = 1):
     conn = get_conn()
     try:
-        return dict(_view(_load(conn, uid)[0], True), chart=wing.chart())
+        return dict(_view(_load(conn, uid)[0], True), chart=wing.chart(legacy=waterfront == 1))
     finally:
         conn.close()
 
 
 @router.post('')
-def command(action: Command, uid: int = Depends(get_current_user_id)):
-    digest = hashlib.sha256(action.model_dump_json().encode()).hexdigest()
+def command(action: Command, uid: int = Depends(get_current_user_id), waterfront: Waterfront = 1):
+    payload = action.model_dump_json()
+    digest = hashlib.sha256((payload if waterfront == 1 else '2:' + payload).encode()).hexdigest()
     conn = get_conn()
     try:
         data, last = _load(conn, uid)
@@ -85,7 +88,7 @@ def command(action: Command, uid: int = Depends(get_current_user_id)):
             if action.recover:
                 wing.recover(run)
             else:
-                wing.advance(run, action.orders)
+                wing.advance(run, action.orders, legacy=waterfront == 1)
             if run['result']:
                 wing.record(data['records'], run)
 

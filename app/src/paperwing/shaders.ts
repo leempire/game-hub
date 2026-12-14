@@ -106,6 +106,8 @@ uniform mat4 vp;
 uniform mat4 pose;
 uniform vec3 size;
 uniform vec3 eye;
+uniform vec3 crossing;
+uniform float bridgeRise;
 uniform float mirror;
 uniform float time;
 out vec3 pos;
@@ -127,6 +129,10 @@ void main(){
    float x=-39.+.000215*z*z+46.*sin(z*.0033)+shore*(322.+16.*cos(z*.004))+st.x;
    mat2 rot=mat2(1.,-slope,slope,1.)*(-dir*inversesqrt(1.+slope*slope));
    pos.xz=vec2(x,z)+rot*vert.xz;
+   if(shore<0. && bridgeRise>0.) {
+     float toBank=max(crossing.x-pos.z,pos.z-crossing.y);
+     pos.y+=bridgeRise*clamp(1.-toBank/crossing.z,0.,1.);
+   }
    n.xz=rot*normal.xz;
  } else if(m==16) {
    float a=st.y+time*(.053+.008*mod(st.x,3.));

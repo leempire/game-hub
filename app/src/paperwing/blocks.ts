@@ -1,5 +1,5 @@
 import { wingCity as c } from '../theme';
-import type { Site } from './flight';
+import type { Bridge, Site } from './flight';
 import { M, Mesh, UP, TAU } from './mesh';
 
 export function bund(m: Mesh, site: Site) {
@@ -171,6 +171,7 @@ export function ground(
   rng: () => number,
   detail: boolean,
   foliage: (x: number, z: number) => Mesh,
+  bridge?: Bridge,
 ) {
   for (let i = -132; i < 132; i++) {
     const a = i * 42,
@@ -206,7 +207,14 @@ export function ground(
           style,
           [-s, 0, 0],
         );
-      strip(0, 5800, 2, k ? c.lawn : c.city, M.field);
+      if (!k && bridge && a >= bridge.north - 126 && b <= bridge.south + 126) {
+        const end = bridge.creek[0][0];
+        if (a >= bridge.north && b <= bridge.south) {
+          sea.quad([end, 0, a], [l[0] - 1, 0, a], [r[0] - 1, 0, b], [end, 0, b], c.blue, M.stone, UP);
+          continue;
+        }
+        m.quad([x0, 2, a], [end, 2, a], [end, 2, b], [x1, 2, b], c.city, M.field, UP);
+      } else strip(0, 5800, 2, k ? c.lawn : c.city, M.field);
       if (Math.abs(i) > 56) continue;
       strip(0, 14, 2.65, c.walk);
       strip(14, 29, 2.52, c.grass);

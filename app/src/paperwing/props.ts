@@ -149,6 +149,25 @@ export function ring(
   }
 }
 
+// 观景点只需要接近。四方邮戳与计时航线的圆环区分开。
+export function waymark() {
+  const m = new Mesh();
+  ring(m, 0.73, 0.046, c.mint, 4);
+  ring(m, 0.776, 0.023, c.ocean, 4);
+  ring(m, 0.22, 0.048, c.cream, 26);
+  for (let i = 0; i < 4; i++) {
+    const a = (TAU * i) / 4;
+    const p = (x: number, y: number): V3 => [
+      x * Math.cos(a) - y * Math.sin(a),
+      y * Math.cos(a) + x * Math.sin(a),
+      0,
+    ];
+    m.triangle(p(0.6, 0), p(0.88, 0.092), p(0.88, -0.092), c.yellow, M.light);
+    m.quad(p(0.97, 0.036), p(1.14, 0.036), p(1.14, -0.036), p(0.97, -0.036), c.mint, M.sign);
+  }
+  return m;
+}
+
 export function target(main: boolean) {
   const m = new Mesh();
   const color = main ? c.yellow : c.whiteBlue;

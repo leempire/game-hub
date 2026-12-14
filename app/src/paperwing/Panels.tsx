@@ -3,7 +3,8 @@ import { View, Text, ScrollView, StyleSheet, Platform } from 'react-native';
 import { wingColors as p } from '../theme';
 import { GAME_HELP } from '../help';
 import { PostcardView } from './PostcardView';
-import { MapView } from './Map';
+import { MapView, SightMap } from './Map';
+import { Journal } from './Journal';
 import { Splits } from './Splits';
 import { u, id, Line, PostEdge, Rating, Action, fmt, names, type Props, type Icon } from './ui';
 import type { Options } from './prefs';
@@ -22,7 +23,7 @@ const headings = {
 
 function Preferences({ g, s, full, fullscreen }: Props) {
   const toggle = (
-    k: Exclude<keyof Options, 'skin' | 'album'>,
+    k: Exclude<keyof Options, 'skin' | 'album' | 'stamps'>,
     title: string,
     icon: Icon,
     pair = ['关闭', '开启'],
@@ -146,11 +147,13 @@ export function Panels(props: Props) {
   const k = s.panel ?? (s.page === 'result' ? 'result' : undefined);
   if (!k) return null;
   if (k === 'photo') return <PostcardView {...props} />;
+  if (k === 'journal') return <Journal {...props} />;
+  if (k === 'chart' && s.run.route === 'free' && g.c.sights?.length) return <SightMap {...props} />;
   const unready = !s.ready || s.editing;
   const disabled = s.saving || s.editing;
   const small = h < 367;
   const dismiss = () => g.close();
-  const sub = (panel: 'help' | 'settings' | 'chart', label: string, icon: Icon) => (
+  const sub = (panel: 'help' | 'settings' | 'chart' | 'journal', label: string, icon: Icon) => (
     <Action
       name={'open-' + panel}
       icon={icon}
@@ -223,6 +226,9 @@ export function Panels(props: Props) {
                 <>
                   <View style={u.group}>
                     {sub('chart', '地图', 'map-outline')}
+                    {s.run.route === 'free' &&
+                      !!g.c.sights?.length &&
+                      sub('journal', '观景册', 'ribbon-outline')}
                     {sub('settings', '设置', 'options-outline')}
                     {sub('help', '操作', 'help-circle-outline')}
                   </View>
