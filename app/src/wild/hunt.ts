@@ -3,6 +3,7 @@ import type { Quality } from '../ridge/view';
 import type { LandscapeArt } from '../ridge/scene';
 import { approach, arc, ledge } from './climb';
 import { echo } from './pack';
+import { copyWeather } from './weather';
 import { copyPup } from './young';
 import { destination, copyTrail, medals, duration } from './trails';
 import { marked, timeOfDay } from './cycle';
@@ -52,6 +53,7 @@ export type Panel =
   | 'cycle'
   | 'trials'
   | 'young'
+  | 'weather'
   | 'learn'
   | 'sync'
   | 'settings'
@@ -258,6 +260,7 @@ const keys = new Set([
   't',
   'h',
   'y',
+  'l',
   'p',
   'escape',
   'x',
@@ -375,6 +378,7 @@ export class Hunt {
       this.pending ||
       this.inflight?.learn != null ||
       this.inflight?.travel != null ||
+      this.inflight?.forecast != null ||
       this.inflight?.nurture != null ||
       this.inflight?.trial != null
     );
@@ -393,6 +397,7 @@ export class Hunt {
         ...(this.s.water ? { water: { ...this.s.water, shells: this.s.water.shells.slice() } } : {}),
         ...(this.s.sail ? { sail: { ...this.s.sail } } : {}),
         ...(this.s.air ? { air: { ...this.s.air, used: this.s.air.used.slice() } } : {}),
+        ...(this.s.weather ? { weather: copyWeather(this.s.weather) } : {}),
         ...(this.s.pup ? { pup: copyPup(this.s.pup) } : {}),
         ...(this.s.trail ? { trail: copyTrail(this.s.trail) } : {}),
         cycle: { offset: this.s.cycle.offset, marks: this.s.cycle.marks.slice() },
@@ -802,6 +807,9 @@ export class Hunt {
       case 't':
         this.open('cycle');
         break;
+      case 'l':
+        if (this.s.weather) this.open('weather');
+        break;
       case 'y':
         if (this.s.pup) this.open('young');
         break;
@@ -1029,6 +1037,7 @@ export class Hunt {
     const prints = cat?.prints.length,
       drops = cat?.drops,
       previousShelf = cat?.shelf ?? -1;
+    const front = p.weather?.run;
     const restores = p.pup?.restores;
     step(w, p, ax, az, flags);
     if (p.pup && restores !== p.pup.restores) this.hint(w.data.cycle.pup!.name + ' · 同行恢复体力', 1.7);
@@ -1296,7 +1305,25 @@ export class Hunt {
           this.hint((waypoint === -1 ? '捕猎成功' : '已到站') + ' · 前往' + w.data.places[next].name, 2.6);
       }
     }
+    if (front && !p.weather?.run && p.weather?.last) {
+      const last = p.weather.last;
+      this.hint(
+        last.fast
+          ? '速通达成 · 经验 +' +
+              (w.data.cycle.weather!.speed_xp + (last.first ? w.data.cycle.weather!.xp : 0))
+          : last.win
+            ? last.first
+              ? '挑战完成 · 经验 +' + w.data.cycle.weather!.xp
+              : last.record
+                ? '风雪行踪 · 新纪录'
+                : '风雪行踪 · 完成'
+            : '天气转晴 · 可再次挑战',
+        4,
+      );
+      this.emit(last.win ? 'reunion' : 'sniff');
+    }
     if (
+      (front && !p.weather?.run) ||
       waypoint !== next ||
       this.count >= 76 ||
       howl ||
@@ -1438,6 +1465,11 @@ export class Hunt {
       this.publish();
     }
   }
+  forecast(index: number) {
+    if (this.panel !== 'weather' || this.state.busy || !this.s.weather) return;
+    this.pending = { forecast: index };
+    this.flush();
+  }
   nurture(index: number) {
     if (this.panel !== 'young' || this.state.busy || !this.s.pup) return;
     if (index >= 0 && (!this.s.pup.stage || this.s.pup.mode === index)) return;
@@ -1523,6 +1555,24 @@ export class Hunt {
             } else this.hint(phase.name + ' · 回到' + this.v.data.places[home].name);
           }
           this.emit('howl');
+        } else if (cmd.forecast != null) {
+          this.mark = -1;
+          this.route = [];
+          this.quarry = -1;
+          this.filter = -1;
+          const run = this.s.weather?.run;
+          if (run && !run.id) {
+            this.yaw = run.course;
+            this.sniff = false;
+          }
+          if (run?.id) {
+            this.sniff = true;
+            this.lock();
+          }
+          this.panel = this.back = null;
+          this.sound();
+          this.hint(run ? this.v.data.cycle.weather!.fronts[run.id].task : '天气转晴 · 自由探索', 2.7);
+          this.emit(run ? 'howl' : 'sniff');
         } else if (cmd.trial === -1) {
           this.mark = -1;
           this.route = [];

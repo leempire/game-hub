@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.database import get_conn
 from app.game import wild, wild_sky, wild_lake, wild_pack, wild_cycle
-from app.game import wild_frost, wild_ocean, wild_trails, wild_young
+from app.game import wild_frost, wild_ocean, wild_trails, wild_young, wild_weather
 from app.game.wild_falcon_world import Isles
 from app.game.wild_ocean_world import Ocean
 from app.game.wild_frost_world import Massif
@@ -68,15 +68,18 @@ class Command(BaseModel):
     learn: StrictInt | None = Field(None, ge=0, lt=len(HUNT['talents']))
     trial: StrictInt | None = Field(None, ge=-1, lt=wild_trails.COUNT)
     nurture: StrictInt | None = Field(None, ge=-1, le=2)
+    forecast: StrictInt | None = Field(None, ge=-1, lt=wild_weather.COUNT)
     rest: StrictInt | None = Field(None, ge=0, lt=len(wild_cycle.PHASES))
 
     @model_validator(mode='after')
     def validate_batch(self):
         if self.rest is not None and self.travel is None:
             raise ValueError('选时需要回到已发现的巢穴')
-        if sum(x is not None for x in (self.travel, self.learn, self.trial, self.nurture)) > 1:
+        choices = (self.travel, self.learn, self.trial, self.nurture, self.forecast)
+        count = sum(x is not None for x in choices)
+        if count > 1:
             raise ValueError('请分开执行')
-        if not self.orders and self.travel is None and self.learn is None and self.trial is None and self.nurture is None:
+        if not self.orders and not count:
             raise ValueError('缺少操作')
         if sum(order[0] for order in self.orders) > 200:
             raise ValueError('单次最多提交 200 帧')
@@ -92,6 +95,8 @@ def _load(conn, uid, animal):
         engine, world = ENGINES[animal]
         return dict(revision=0, state=engine.start(world())), ''
     state = json.loads(row['state_json'])
+    if 'weather' not in state:
+        state['weather'] = wild_weather.start()
     if 'pup' not in state:
         state['pup'] = wild_young.start(state['meters'])
     if 'trail' not in state:
@@ -136,7 +141,8 @@ def _apply(action, uid, animal):
     if animal in ("eagle", "otter") and any(flags & 8 for _, _, _, flags in action.orders):
         raise HTTPException(422, '这种动物不能使用这个动作')
     # 没有选时的旧请求沿用原来的摘要，升级前丢失的回执仍能重试。
-    payload = action.model_dump_json(exclude={k for k in ('rest', 'trial', 'nurture') if getattr(action, k) is None})
+    optional = ('rest', 'trial', 'nurture', 'forecast')
+    payload = action.model_dump_json(exclude={k for k in optional if getattr(action, k) is None})
     digest = hashlib.sha256(payload.encode()).hexdigest()
     conn = get_conn()
     try:
@@ -148,6 +154,10 @@ def _apply(action, uid, animal):
         state = data['state']
         engine.advance(world(), state, action.orders)
         try:
+            if action.forecast is not None:
+                wild_weather.begin(state, action.forecast)
+            if action.travel is not None or (action.trial is not None and action.trial >= 0):
+                wild_weather.begin(state, -1)
             if action.nurture is not None:
                 wild_young.train(world(), state, action.nurture)
             if action.trial is not None:

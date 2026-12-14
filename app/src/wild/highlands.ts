@@ -1,5 +1,6 @@
 import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, skeleton, tint } from '../ridge/sculpt';
+import { atmosphere } from './rain';
 import type { Actor, LandscapeArt } from '../ridge/scene';
 import type { WildFrame } from './art';
 import { follower } from './follower';
@@ -229,6 +230,7 @@ export const skyArt: LandscapeArt = {
   plateau: true,
   textures: { coat: require('../../assets/wild/pelt.png') },
   diurnal: true,
+  atmosphere,
   sun: norm([0.615, 0.59, -0.426]),
   cast(device, valley, high) {
     const w = valley as Habitat;

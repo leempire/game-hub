@@ -1,3 +1,4 @@
+import { weatherCatch, advanceWeather, copyWeather, type Weather } from './weather';
 import { grow, observe, copyPup, type Pup } from './young';
 import type { Pod, PodRules } from './pod';
 import { spring, land, type Leopard, type Crags } from './climb';
@@ -78,6 +79,7 @@ export interface Wolf {
   sail?: Sail;
   trail?: Trail;
   pup?: Pup;
+  weather?: Weather;
   cat?: Leopard;
   air?: Flight;
   pack?: Pack;
@@ -119,13 +121,15 @@ export interface Command {
   rest?: number;
   trial?: number;
   nurture?: number;
+  forecast?: number;
   learn?: number;
 }
-export type Intent = Pick<Command, 'travel' | 'learn' | 'rest' | 'trial' | 'nurture'>;
+export type Intent = Pick<Command, 'travel' | 'learn' | 'rest' | 'trial' | 'nurture' | 'forecast'>;
 export const clone = (s: Wolf): Wolf => ({
   ...s,
   ...(s.sail ? { sail: { ...s.sail } } : {}),
   ...(s.trail ? { trail: copyTrail(s.trail) } : {}),
+  ...(s.weather ? { weather: copyWeather(s.weather) } : {}),
   ...(s.pup ? { pup: copyPup(s.pup) } : {}),
   cycle: { offset: s.cycle.offset, marks: s.cycle.marks.slice() },
   ...(s.cat
@@ -221,6 +225,7 @@ function capture(w: Habitat, s: Wolf, a: Beast, kind: number, surprise: boolean)
   s.carry += prey.rations;
   claim(w, s, a);
   observe(w, s, kind);
+  weatherCatch(w, s, kind);
   s.xp += prey.xp + (surprise ? w.data.hunt.hiddenBonus : 0);
   s.food = Math.min(100, s.food + prey.restore);
   s.energy = Math.min(100, s.energy + w.data.hunt.recoverHunt);
@@ -326,6 +331,7 @@ function pack(w: Habitat, s: Wolf) {
 export function step(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {
   move(w, s, ax, az, flags);
   grow(w, s);
+  if (advanceWeather(w, s)) story(w, s);
   if (s.trail?.run && advanceTrail(w, s)) story(w, s);
 }
 function move(w: Habitat, s: Wolf, ax: number, az: number, flags: number) {

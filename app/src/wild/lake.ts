@@ -2,6 +2,7 @@ import { follower } from './follower';
 import { identity, norm, pose, seeded, type V3 } from '../cape/space';
 import { Material as M, Sculpt, skeleton, tint } from '../ridge/sculpt';
 import { clamp, angle } from '../ridge/world';
+import { atmosphere } from './rain';
 import type { Actor, LandscapeArt } from '../ridge/scene';
 import type { WildFrame } from './art';
 import type { Habitat } from './sim';
@@ -95,6 +96,7 @@ export const lakeArt: LandscapeArt = {
   lake: true,
   textures: { coat: require('../../assets/wild/pelt.png') },
   diurnal: true,
+  atmosphere,
   sun: norm([0.38, 0.89, -0.42]),
   field: kelp,
   cast(device, valley, high) {
